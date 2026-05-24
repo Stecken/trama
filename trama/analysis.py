@@ -21,6 +21,7 @@ class AnalysisReport:
     effects: EffectsReport = field(default_factory=EffectsReport)
     obligation_coverage: List[ObligationCoverage] = field(default_factory=list)
     simulation: Any = None
+    hdl_equivalence: Any = None
     notes: List[str] = field(default_factory=list)
 
     @property

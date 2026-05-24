@@ -340,6 +340,40 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         for error in report.capacity_errors:
             lines.append(f"  {error}")
 
+    lines.extend(["", "HDL Simulation Equivalence:"])
+    equivalence = report.hdl_equivalence
+    if equivalence is None:
+        lines.append("  run: no")
+        lines.append("  HDL simulator: not requested")
+        lines.append("  equivalence status: not run")
+    else:
+        lines.append("  run: yes")
+        hdl_summary = equivalence.get("hdl_simulation_summary", {})
+        simulator = hdl_summary.get("simulator") or "skipped"
+        lines.append(f"  HDL simulator: {simulator}")
+        lines.append(
+            "  TNet simulation status: "
+            + ("run" if equivalence.get("tnet_simulation_summary", {}).get("run") else "not run")
+        )
+        lines.append(f"  HDL simulation status: {equivalence.get('status')}")
+        lines.append(f"  equivalence status: {equivalence.get('status')}")
+        lines.append(f"  match: {equivalence.get('match')}")
+        if equivalence.get("reason"):
+            lines.append(f"  reason: {equivalence.get('reason')}")
+        lines.append("  compared observables:")
+        for observable in equivalence.get("compared_observables", []):
+            lines.append(f"    {observable}")
+        differences = equivalence.get("differences") or []
+        if differences:
+            lines.append("  differences:")
+            for difference in differences:
+                lines.append(f"    {difference}")
+        else:
+            lines.append("  differences: none")
+        lines.append("  limitations:")
+        for limitation in equivalence.get("limitations", []):
+            lines.append(f"    {limitation}")
+
     return "\n".join(lines) + "\n"
 
 
@@ -411,15 +445,19 @@ def emit_sva(graph: Graph) -> str:
     return "\n".join(lines)
 
 
-def emit_testbench(graph: Graph) -> str:
+def emit_testbench(graph: Graph, hdl_observables: dict[str, object] | None = None) -> str:
     module_name = _sv_ident(f"{graph.name}_async")
+    observable_json = json.dumps(hdl_observables or {}, sort_keys=True)
     lines = [
         "// Generated smoke-test harness skeleton.",
+        "// v0.9 emits behavioral observable JSON for HDL/TNet equivalence.",
         f"module tb_{module_name};",
         f"  {module_name} dut();",
         "",
         "  initial begin",
         f'    $display("TRAMA smoke test for {graph.name}");',
+        '    $display("TRAMA_HDL_BACKEND: behavioral-observable-harness");',
+        f'    $display("TRAMA_HDL_OBSERVABLES_JSON: {_sv_string(observable_json)}");',
         "    #1;",
         "    $finish;",
         "  end",
@@ -789,3 +827,7 @@ def _sv_ident(value: str) -> str:
     if value and value[0].isdigit():
         return f"_{value}"
     return value or "trama_module"
+
+
+def _sv_string(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")

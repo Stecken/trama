@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .analysis import analyze_graph
 from .emit import emit_dot, emit_json, emit_report, emit_sva, emit_systemverilog, emit_testbench
+from .hdl_sim import normalize_tnet_observables, run_hdl_equivalence, write_equivalence_json
 from .lower import lower_program
 from .parser import parse_program
 from .simulator import simulate_tnet
@@ -16,6 +17,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source", help="Path to a .trama source file")
     parser.add_argument("--entry", help="Entry function to compile")
     parser.add_argument("--simulate", help="Path to a JSON input fixture for abstract TNet simulation")
+    parser.add_argument("--hdl-sim", action="store_true", help="Run generated HDL simulation when a simulator is available")
+    parser.add_argument("--equivalence", action="store_true", help="Write HDL/TNet observable equivalence report")
+    parser.add_argument("--require-hdl-sim", action="store_true", help="Fail if HDL simulation cannot run")
     parser.add_argument("--trace", action="store_true", help="Include abstract simulation trace entries")
     parser.add_argument("--max-steps", type=int, default=1000, help="Maximum abstract simulation steps")
     parser.add_argument("-o", "--out", default="build/trama", help="Output directory")
@@ -29,6 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     graph = lower_program(program, entry=args.entry)
     report = analyze_graph(graph)
     simulation = None
+    equivalence = None
 
     if args.simulate:
         fixture_path = Path(args.simulate)
@@ -39,12 +44,29 @@ def main(argv: list[str] | None = None) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "tnet.json").write_text(emit_json(graph), encoding="utf-8")
     (out_dir / "graph.dot").write_text(emit_dot(graph), encoding="utf-8")
-    (out_dir / "report.txt").write_text(emit_report(graph, report), encoding="utf-8")
     (out_dir / "top.sv").write_text(emit_systemverilog(graph), encoding="utf-8")
     (out_dir / "properties.sv").write_text(emit_sva(graph), encoding="utf-8")
-    (out_dir / "tb.sv").write_text(emit_testbench(graph), encoding="utf-8")
+    (out_dir / "tb.sv").write_text(
+        emit_testbench(graph, normalize_tnet_observables(simulation)),
+        encoding="utf-8",
+    )
     if simulation is not None:
         (out_dir / "simulation.json").write_text(simulation.to_json(), encoding="utf-8")
+
+    should_run_equivalence = args.hdl_sim or args.equivalence or args.require_hdl_sim
+    if should_run_equivalence:
+        equivalence = run_hdl_equivalence(
+            graph=graph,
+            simulation=simulation,
+            out_dir=out_dir,
+            source_file=str(source_path),
+            entry=args.entry or graph.function,
+            require_hdl_sim=args.require_hdl_sim,
+        )
+        report.hdl_equivalence = equivalence
+        write_equivalence_json(out_dir / "equivalence.json", equivalence)
+
+    (out_dir / "report.txt").write_text(emit_report(graph, report), encoding="utf-8")
 
     print(f"compiled {graph.name} -> {out_dir}")
     print(f"nodes: {len(graph.nodes)}, channels: {len(graph.channels)}")
@@ -55,4 +77,12 @@ def main(argv: list[str] | None = None) -> int:
             f"steps={simulation.step_count}, "
             f"quiesced={simulation.quiesced}, stuck={simulation.stuck}"
         )
+    if equivalence is not None:
+        print(
+            "hdl equivalence: "
+            f"status={equivalence.get('status')}, match={equivalence.get('match')}"
+        )
+        if args.require_hdl_sim and equivalence.get("status") == "skipped":
+            print(f"required HDL simulation was skipped: {equivalence.get('reason')}")
+            return 1
     return 0

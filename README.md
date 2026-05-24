@@ -47,6 +47,9 @@ TRAMA v0.7 adds a first speculative/committed discipline and a built-in
 TRAMA v0.8 adds a tiny processor-like execution pipeline over instruction
 tokens. See [docs/MINIMAL_EXECUTION_PIPELINE.md](docs/MINIMAL_EXECUTION_PIPELINE.md).
 
+TRAMA v0.9 adds HDL/TNet observable simulation equivalence infrastructure. See
+[docs/HDL_SIMULATION_EQUIVALENCE.md](docs/HDL_SIMULATION_EQUIVALENCE.md).
+
 Run an example:
 
 ```powershell
@@ -59,6 +62,7 @@ python -m trama examples/event_pipeline.trama --simulate examples/event_pipeline
 python -m trama examples/counter.trama --simulate examples/counter.inputs.json -o build/counter
 python -m trama examples/commit_writeback.trama --simulate examples/commit_writeback.inputs.json -o build/commit_writeback
 python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json -o build/minipipe
+python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json --hdl-sim --equivalence -o build/minipipe
 ```
 
 Run tests:

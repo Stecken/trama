@@ -148,3 +148,7 @@ do not prove:
 
 TRAMA currently provides traceable obligations, executable graph semantics, and
 local property artifacts as a foundation for later formal backends.
+
+TRAMA v0.9 adds HDL/TNet observable simulation equivalence. That comparison
+uses the obligation-aligned simulation outputs as observables, but it does not
+turn local monitor skeletons into a full RTL proof.

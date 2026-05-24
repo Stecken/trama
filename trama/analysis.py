@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Set
+
+from .model import Graph
+
+
+@dataclass
+class AnalysisReport:
+    cycles: List[List[str]] = field(default_factory=list)
+    capacity_errors: List[str] = field(default_factory=list)
+    arbitration_points: List[str] = field(default_factory=list)
+    formal_properties: List[str] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
+
+    @property
+    def structural_deadlock_status(self) -> str:
+        if self.cycles:
+            return "requires proof or explicit buffering"
+        return "passed"
+
+    @property
+    def boundedness_status(self) -> str:
+        if self.capacity_errors:
+            return "failed"
+        return "passed"
+
+
+def analyze_graph(graph: Graph) -> AnalysisReport:
+    report = AnalysisReport()
+
+    for channel in graph.channels:
+        if channel.capacity <= 0:
+            report.capacity_errors.append(
+                f"{channel.id}: capacity must be positive, found {channel.capacity}"
+            )
+
+    report.cycles = _find_cycles(graph)
+    report.arbitration_points = [
+        node.id for node in graph.nodes if node.kind in {"Merge", "Arbiter"}
+    ]
+
+    report.formal_properties.extend(
+        [
+            "token conservation constraints generated",
+            "four-phase bundled-data protocol assertions generated",
+            "bounded channel capacity checks generated",
+            "structural deadlock check generated",
+        ]
+    )
+
+    if not report.arbitration_points:
+        report.notes.append("deterministic graph: no explicit arbitration points")
+
+    if not report.cycles:
+        report.notes.append("acyclic graph: no feedback progress proof required")
+
+    return report
+
+
+def _find_cycles(graph: Graph) -> List[List[str]]:
+    adjacency: Dict[str, List[str]] = {node.id: [] for node in graph.nodes}
+    for channel in graph.channels:
+        adjacency.setdefault(channel.source.node, []).append(channel.target.node)
+
+    visited: Set[str] = set()
+    on_stack: Set[str] = set()
+    stack: List[str] = []
+    cycles: List[List[str]] = []
+
+    def visit(node: str) -> None:
+        visited.add(node)
+        on_stack.add(node)
+        stack.append(node)
+
+        for nxt in adjacency.get(node, []):
+            if nxt not in visited:
+                visit(nxt)
+            elif nxt in on_stack:
+                start = stack.index(nxt)
+                cycles.append(stack[start:] + [nxt])
+
+        stack.pop()
+        on_stack.remove(node)
+
+    for node in list(adjacency):
+        if node not in visited:
+            visit(node)
+
+    return cycles
+

@@ -1,0 +1,24 @@
+type Op =
+  | Add
+  | Sub
+  | And
+  | Or
+
+fn alu(x: UInt<32>, y: UInt<32>, op: Op) -> UInt<32> pure {
+  match op {
+    Add => x + y
+    Sub => x - y
+    And => x & y
+    Or  => x | y
+  }
+}
+
+fn execute(
+  a: Stream<UInt<32>>,
+  b: Stream<UInt<32>>,
+  op: Stream<Op>
+) -> Stream<UInt<32>> {
+  zip(a, b, op)
+    |> map(fn (x, y, o) => alu(x, y, o))
+}
+

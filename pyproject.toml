@@ -1,0 +1,13 @@
+[project]
+name = "trama"
+version = "0.1.0"
+description = "Prototype compiler for Typed Resource Asynchronous Mesh Architecture"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+trama = "trama.cli:main"
+
+[tool.setuptools]
+packages = ["trama"]
+

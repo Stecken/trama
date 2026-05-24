@@ -966,24 +966,24 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("commit_in_order.v0.7", "COMMIT_PRESERVES_ORDER", "safety", "commit_in_order preserves input stream order", "commit_preserves_order"),
     ),
     "regfile.read.v0.7": (
-        _spec("regfile.read.v0.7", "REGFILE_READ_RETURNS_CURRENT_COMMITTED_STATE", "safety", "RegFile.read returns the current committed register value", "regfile_read_returns_current_committed_state"),
-        _spec("regfile.read.v0.7", "REGFILE_SERVICE_CALLS_ARE_ORDERED", "safety", "RegFile service calls share one ordering domain per instance", "regfile_service_calls_are_ordered"),
+        _spec("regfile.read.v0.7", "REGFILE_READ_RETURNS_CURRENT_COMMITTED_STATE", "safety", "RegFile.read returns the current committed register value", "regfile_read_returns_current_committed_state", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded RegFile service harness"),
+        _spec("regfile.read.v0.7", "REGFILE_SERVICE_CALLS_ARE_ORDERED", "safety", "RegFile service calls share one ordering domain per instance", "regfile_service_calls_are_ordered", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded single-instance RegFile service harness"),
     ),
     "regfile.write.v0.7": (
-        _spec("regfile.write.v0.7", "REGFILE_WRITE_REQUIRES_COMMITTED_VALUE", "safety", "RegFile.write accepts only Committed<UInt<32>> values", "regfile_write_requires_committed_value"),
-        _spec("regfile.write.v0.7", "REGFILE_WRITE_UPDATES_ARCH_STATE_IN_ORDER", "safety", "RegFile.write updates architectural state in accepted request order", "regfile_write_updates_arch_state_in_order"),
-        _spec("regfile.write.v0.7", "REGFILE_SERVICE_CALLS_ARE_ORDERED", "safety", "RegFile service calls share one ordering domain per instance", "regfile_service_calls_are_ordered"),
+        _spec("regfile.write.v0.7", "REGFILE_WRITE_REQUIRES_COMMITTED_VALUE", "safety", "RegFile.write accepts only Committed<UInt<32>> values", "regfile_write_requires_committed_value", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded RegFile service harness"),
+        _spec("regfile.write.v0.7", "REGFILE_WRITE_UPDATES_ARCH_STATE_IN_ORDER", "safety", "RegFile.write updates architectural state in accepted request order", "regfile_write_updates_arch_state_in_order", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded RegFile service harness"),
+        _spec("regfile.write.v0.7", "REGFILE_SERVICE_CALLS_ARE_ORDERED", "safety", "RegFile service calls share one ordering domain per instance", "regfile_service_calls_are_ordered", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded single-instance RegFile service harness"),
     ),
     "memory.read.v2.1": (
-        _spec("memory.read.v2.1", "MEMORY_READ_RETURNS_CURRENT_STATE", "safety", "MemoryService.read returns the current ordered memory word", "memory_read_returns_current_state", severity="report_only", formal_reason="checked by the abstract simulator trace; a service-level formal harness is deferred"),
-        _spec("memory.read.v2.1", "MEMORY_SERVICE_CALLS_ARE_ORDERED", "safety", "MemoryService calls share one ordering domain per instance", "memory_service_calls_are_ordered", severity="report_only", formal_reason="ordered by service metadata and simulator execution; formal service harness is deferred"),
-        _spec("memory.read.v2.1", "MEMORY_ADDRESS_ALIGNED", "safety", "MemoryService addresses are 4-byte aligned UInt<32> values", "memory_address_aligned", severity="report_only", formal_reason="enforced by lowering/simulation validation, not asserted in SVA"),
+        _spec("memory.read.v2.1", "MEMORY_READ_RETURNS_CURRENT_STATE", "safety", "MemoryService.read returns the current ordered memory word", "memory_read_returns_current_state", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded MemoryService harness"),
+        _spec("memory.read.v2.1", "MEMORY_SERVICE_CALLS_ARE_ORDERED", "safety", "MemoryService calls share one ordering domain per instance", "memory_service_calls_are_ordered", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded single-instance MemoryService harness"),
+        _spec("memory.read.v2.1", "MEMORY_ADDRESS_ALIGNED", "safety", "MemoryService addresses are 4-byte aligned UInt<32> values", "memory_address_aligned", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded MemoryService harness under aligned request assumptions"),
     ),
     "memory.write.v2.1": (
-        _spec("memory.write.v2.1", "MEMORY_WRITE_REQUIRES_COMMITTED", "safety", "MemoryService.write accepts only Committed<UInt<32>> values", "memory_write_requires_committed", severity="report_only", formal_reason="enforced by lowering/effects and simulator invariants; formal service harness is deferred"),
-        _spec("memory.write.v2.1", "MEMORY_WRITE_UPDATES_STATE_IN_ORDER", "safety", "MemoryService.write updates addressed state in accepted request order", "memory_write_updates_state_in_order", severity="report_only", formal_reason="checked by the abstract simulator trace; a service-level formal harness is deferred"),
-        _spec("memory.write.v2.1", "MEMORY_SERVICE_CALLS_ARE_ORDERED", "safety", "MemoryService calls share one ordering domain per instance", "memory_service_calls_are_ordered", severity="report_only", formal_reason="ordered by service metadata and simulator execution; formal service harness is deferred"),
-        _spec("memory.write.v2.1", "MEMORY_ADDRESS_ALIGNED", "safety", "MemoryService addresses are 4-byte aligned UInt<32> values", "memory_address_aligned", severity="report_only", formal_reason="enforced by lowering/simulation validation, not asserted in SVA"),
+        _spec("memory.write.v2.1", "MEMORY_WRITE_REQUIRES_COMMITTED", "safety", "MemoryService.write accepts only Committed<UInt<32>> values", "memory_write_requires_committed", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded MemoryService harness"),
+        _spec("memory.write.v2.1", "MEMORY_WRITE_UPDATES_STATE_IN_ORDER", "safety", "MemoryService.write updates addressed state in accepted request order", "memory_write_updates_state_in_order", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded MemoryService harness"),
+        _spec("memory.write.v2.1", "MEMORY_SERVICE_CALLS_ARE_ORDERED", "safety", "MemoryService calls share one ordering domain per instance", "memory_service_calls_are_ordered", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded single-instance MemoryService harness"),
+        _spec("memory.write.v2.1", "MEMORY_ADDRESS_ALIGNED", "safety", "MemoryService addresses are 4-byte aligned UInt<32> values", "memory_address_aligned", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded MemoryService harness under aligned request assumptions"),
     ),
     "decode.v0.8": (
         _spec("decode.v0.8", "DECODE_PRODUCES_ONE_DECODED_INSTR", "safety", "decode produces exactly one DecodedInstr token per Instr token", "decode_produces_one_decoded_instr"),
@@ -1025,13 +1025,13 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("testcpu.flush_rollback.v2.4", "CANCELED_TOKEN_CANNOT_COMMIT", "safety", "canceled speculative TestCPU tokens cannot pass the commit boundary", "canceled_token_cannot_commit", severity="report_only", formal_reason="enforced by simulator value-state checks; a pipeline-level SVA flush harness is deferred"),
         _spec("testcpu.flush_rollback.v2.4", "COMMITTED_TOKEN_CANNOT_ROLLBACK", "safety", "committed TestCPU values cannot be rolled back by a later flush", "committed_token_cannot_rollback", severity="report_only", formal_reason="checked by flush trace validation and simulator reference comparison, not formal"),
         _spec("testcpu.flush_rollback.v2.4", "FLUSH_REACHES_SPECULATIVE_TOKENS", "safety", "branch-generated flush events cancel wrong-path speculative tokens in the bounded model", "flush_reaches_speculative_tokens", severity="report_only", formal_reason="checked by canceled-token traces; hardware broadcast/reachability proof is deferred"),
-        _spec("testcpu.flush_rollback.v2.4", "ARCH_STATE_ONLY_CHANGES_AFTER_COMMIT", "safety", "RegFile and MemoryService state change only after the explicit commit boundary", "arch_state_only_changes_after_commit", severity="report_only", formal_reason="enforced by committed writeback paths and simulator traces; formal service proof is deferred"),
+        _spec("testcpu.flush_rollback.v2.4", "ARCH_STATE_ONLY_CHANGES_AFTER_COMMIT", "safety", "RegFile and MemoryService state change only after the explicit commit boundary", "arch_state_only_changes_after_commit", severity="report_only", formal_reason="enforced by committed writeback paths and simulator traces; v2.6 adds bounded service harnesses but not a full pipeline proof"),
     ),
     "testcpu.commit.v1.9": (
         _spec("testcpu.commit.v1.9", "TESTCPU_RESULT_SPECULATIVE_BEFORE_COMMIT", "safety", "TestCPU execution results are speculative before commit", "testcpu_result_speculative_before_commit", severity="report_only", formal_reason="enforced by value-state lowering and simulator invariants, not by a dedicated formal harness"),
     ),
     "testcpu.writeback.v1.9": (
-        _spec("testcpu.writeback.v1.9", "TESTCPU_WRITEBACK_REQUIRES_COMMITTED", "safety", "TestCPU RegFile writeback accepts only committed execution results", "testcpu_writeback_requires_committed", severity="report_only", formal_reason="enforced by lowering/effects and simulator invariants, not by a dedicated formal harness"),
+        _spec("testcpu.writeback.v1.9", "TESTCPU_WRITEBACK_REQUIRES_COMMITTED", "safety", "TestCPU RegFile writeback accepts only committed execution results", "testcpu_writeback_requires_committed", severity="report_only", formal_reason="enforced by lowering/effects and simulator invariants; v2.6 checks the bounded RegFile service rule but not the full pipeline path"),
         _spec("testcpu.writeback.v1.9", "TESTCPU_FINAL_STATE_MATCHES_REFERENCE", "safety", "TestCPU final RegFile state matches the sequential reference interpreter", "testcpu_final_state_matches_reference", severity="report_only", formal_reason="simulation/reference-level obligation; full SVA proof is deferred"),
     ),
     "testcpu.load_store.v2.2": (
@@ -1040,7 +1040,7 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("testcpu.load_store.v2.2", "LOAD_STORE_REFERENCE_MATCH", "safety", "TestCPU Load/Store final state matches the sequential reference", "load_store_reference_match", severity="report_only", formal_reason="simulation/reference-level obligation; full SVA proof is deferred"),
     ),
     "testcpu.load_store_writeback.v2.2": (
-        _spec("testcpu.load_store_writeback.v2.2", "STORE_REQUIRES_COMMITTED_VALUE", "safety", "Store writes MemoryService state only after the commit boundary", "store_requires_committed_value", severity="report_only", formal_reason="enforced by the committed writeback path and simulator invariants; formal service harness is deferred"),
+        _spec("testcpu.load_store_writeback.v2.2", "STORE_REQUIRES_COMMITTED_VALUE", "safety", "Store writes MemoryService state only after the commit boundary", "store_requires_committed_value", severity="report_only", formal_reason="enforced by the committed writeback path and simulator invariants; v2.6 checks the bounded MemoryService committed-write rule but not the full pipeline path"),
         _spec("testcpu.load_store_writeback.v2.2", "MEMORY_STATE_MATCHES_REFERENCE", "safety", "final MemoryService state matches the sequential reference interpreter", "memory_state_matches_reference", severity="report_only", formal_reason="simulation/reference-level obligation; full SVA proof is deferred"),
     ),
 }

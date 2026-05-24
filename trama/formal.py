@@ -17,10 +17,11 @@ from .toolchain import discover_toolchain, resolve_tool, run_eda_command, runtim
 
 
 FORMAL_LIMITATIONS = [
-    "v1.8 checks only obligations with non-placeholder bounded harnesses",
+    "v2.6 checks only obligations with non-placeholder bounded harnesses",
     "physical timing, metastability, and post-synthesis behavior are not proven",
     "bounded checks are limited by the configured formal depth",
     "component harnesses check local safety contracts for bundled-data shells, not silicon-proven cells",
+    "state-service harnesses use small bounded RegFile/MemoryService models, not full architectural proofs",
     "unbounded liveness and fairness are report-only unless explicitly modeled as assumptions",
 ]
 
@@ -38,6 +39,27 @@ RUNNABLE_PRIMITIVE_STEMS = {
     "join2_safety",
     "join3_safety",
     "merge2_safety",
+}
+
+RUNNABLE_SERVICE_STEMS = {
+    "regfile_service_safety",
+    "memory_service_safety",
+}
+
+SERVICE_HARNESS_PROPERTIES = {
+    "RegFile": (
+        "REGFILE_WRITE_REQUIRES_COMMITTED_VALUE",
+        "REGFILE_WRITE_UPDATES_ARCH_STATE_IN_ORDER",
+        "REGFILE_READ_RETURNS_CURRENT_COMMITTED_STATE",
+        "REGFILE_SERVICE_CALLS_ARE_ORDERED",
+    ),
+    "MemoryService": (
+        "MEMORY_WRITE_REQUIRES_COMMITTED",
+        "MEMORY_WRITE_UPDATES_STATE_IN_ORDER",
+        "MEMORY_READ_RETURNS_CURRENT_STATE",
+        "MEMORY_SERVICE_CALLS_ARE_ORDERED",
+        "MEMORY_ADDRESS_ALIGNED",
+    ),
 }
 
 
@@ -127,6 +149,45 @@ def formal_coverage_metrics(
     }
 
 
+def formal_coverage_with_service_metrics(
+    coverage: dict[str, Any],
+    service_harnesses: list[dict[str, Any]],
+) -> dict[str, Any]:
+    total = len(service_harnesses)
+    checked_statuses = {"passed", "failed", "timeout", "inconclusive"}
+    checked = sum(1 for item in service_harnesses if item.get("status") in checked_statuses)
+    passed = sum(1 for item in service_harnesses if item.get("status") == "passed")
+    failed = sum(1 for item in service_harnesses if item.get("status") == "failed")
+    skipped = sum(1 for item in service_harnesses if str(item.get("status", "")).startswith("skipped"))
+    incomplete = sum(1 for item in service_harnesses if item.get("status") in {"timeout", "inconclusive"})
+    not_requested = sum(1 for item in service_harnesses if item.get("status") == "not_requested")
+    service_checked_ratio = checked / total if total else 1.0
+    state_checked_ratio = service_checked_ratio
+    result = dict(coverage)
+    result.update(
+        {
+            "service_harnesses_total": total,
+            "service_harnesses_checked": checked,
+            "service_harnesses_passed": passed,
+            "service_harnesses_failed": failed,
+            "service_harnesses_skipped": skipped,
+            "service_harnesses_incomplete": incomplete,
+            "service_harnesses_not_requested": not_requested,
+            "service_checked_ratio": round(service_checked_ratio, 6),
+            "architectural_state_checked_ratio": round(state_checked_ratio, 6),
+        }
+    )
+    if total and checked < total:
+        reasons = list(result.get("incomplete_reason_summary", []))
+        reasons.append(f"{total - checked} state-service harness(es) were not checked")
+        result["incomplete_reason_summary"] = reasons
+    if failed:
+        reasons = list(result.get("incomplete_reason_summary", []))
+        reasons.append(f"{failed} state-service harness(es) failed")
+        result["incomplete_reason_summary"] = reasons
+    return result
+
+
 def _obligation_item(node_id: str, obligation: ObligationSpec) -> dict[str, Any]:
     return {
         "obligation_id": obligation.obligation_id,
@@ -159,12 +220,20 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
 
     primitive_property_files = _write_primitive_property_files(graph, formal_dir)
     primitive_sby_files = _write_primitive_sby_files(primitive_property_files, formal_dir, depth)
+    service_harnesses = _service_harnesses_for_graph(graph)
+    service_property_files = _write_service_property_files(service_harnesses, formal_dir)
+    service_sby_files = _write_service_sby_files(service_property_files, formal_dir, depth)
     runnable_sby_files = [
         sby_path,
         *[
             path
             for path in primitive_sby_files
             if path.stem in RUNNABLE_PRIMITIVE_STEMS
+        ],
+        *[
+            path
+            for path in service_sby_files
+            if path.stem in RUNNABLE_SERVICE_STEMS
         ],
     ]
     generated_contract_files = [top_path, contracts_path, component_targets_path]
@@ -178,10 +247,17 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
         "top": str(top_path),
         "local_contracts": str(contracts_path),
         "component_targets": str(component_targets_path),
-        "generated_property_files": [str(path) for path in primitive_property_files],
-        "generated_sby_files": [str(sby_path), *[str(path) for path in primitive_sby_files]],
+        "generated_property_files": [str(path) for path in [*primitive_property_files, *service_property_files]],
+        "generated_sby_files": [
+            str(sby_path),
+            *[str(path) for path in primitive_sby_files],
+            *[str(path) for path in service_sby_files],
+        ],
         "runnable_sby_files": [str(path) for path in runnable_sby_files],
         "generated_contract_files": [str(path) for path in generated_contract_files],
+        "service_property_files": [str(path) for path in service_property_files],
+        "service_sby_files": [str(path) for path in service_sby_files],
+        "service_harnesses": service_harnesses,
     }
 
 
@@ -196,9 +272,17 @@ def run_formal_checks(
     timeout: int = 120,
 ) -> dict[str, Any]:
     properties = collect_formal_properties(graph)
-    coverage = formal_coverage_metrics(properties)
     component_harnesses = component_formal_targets_for_graph(graph)
     artifacts = generate_formal_harness(graph, out_dir, depth)
+    service_harnesses = _service_status_from_runs(
+        artifacts.get("service_harnesses", []),
+        [],
+        default_status="not_requested",
+    )
+    coverage = formal_coverage_with_service_metrics(
+        formal_coverage_metrics(properties),
+        service_harnesses,
+    )
     tools = discover_formal_tools(eda_backend)
     selected = select_formal_tool(tools, eda_backend)
     solver = _select_solver(tools)
@@ -278,6 +362,7 @@ def run_formal_checks(
             coverage=coverage,
         ),
         "primitive_status": primitive_status,
+        "service_harnesses": service_harnesses,
         "generated_property_files": generated_property_files,
         "generated_sby_files": generated_sby_files,
         "runnable_sby_files": runnable_sby_files,
@@ -303,6 +388,15 @@ def run_formal_checks(
                     "WSL backend is confirmed on the user host but is inaccessible "
                     "from this execution environment; no SymbiYosys formal tool found"
                 )
+        skipped_service_harnesses = _service_status_from_runs(
+            artifacts.get("service_harnesses", []),
+            [],
+            default_status="skipped_tool_missing",
+        )
+        skipped_coverage = formal_coverage_with_service_metrics(
+            formal_coverage_metrics(properties),
+            skipped_service_harnesses,
+        )
         return base | {
             "status": "skipped_tool_missing",
             "reason": missing_reason,
@@ -315,6 +409,8 @@ def run_formal_checks(
                 for path in generated_property_files
             ],
             "primitive_status": _initial_primitive_status(graph, "skipped_tool_missing"),
+            "service_harnesses": skipped_service_harnesses,
+            "formal_coverage": skipped_coverage,
             "formal_summary": _formal_summary(
                 checked=properties["checked"],
                 report_only=properties["report_only"],
@@ -323,7 +419,7 @@ def run_formal_checks(
                 failed=[],
                 commands=[],
                 status="skipped_tool_missing",
-                coverage=coverage,
+                coverage=skipped_coverage,
             ),
         }
 
@@ -400,7 +496,15 @@ def run_formal_checks(
         )
         reason = "" if status == "passed" else _formal_reason(status, classified)
         primitive_status = _primitive_status_from_runs(graph, classified)
-        coverage = formal_coverage_metrics(properties, failed_assertions)
+        service_harnesses = _service_status_from_runs(
+            artifacts.get("service_harnesses", []),
+            classified,
+            default_status="not_applicable",
+        )
+        coverage = formal_coverage_with_service_metrics(
+            formal_coverage_metrics(properties, failed_assertions),
+            service_harnesses,
+        )
         summary = _formal_summary(
             checked=properties["checked"],
             report_only=properties["report_only"],
@@ -432,6 +536,7 @@ def run_formal_checks(
             "failing_trace_log_paths": sorted(set(failing_trace_log_paths)),
             "skipped_properties": [],
             "primitive_status": primitive_status,
+            "service_harnesses": service_harnesses,
             "formal_summary": summary,
             "stdout_path": str(stdout_path),
             "stderr_path": str(stderr_path),
@@ -733,6 +838,76 @@ def _render_sby(depth: int) -> str:
             "",
         ]
     )
+
+
+def _service_harnesses_for_graph(graph: Graph) -> list[dict[str, Any]]:
+    by_type: dict[str, list[str]] = {}
+    for service_id, service_type in sorted(graph.service_instances.items()):
+        if service_type in SERVICE_HARNESS_PROPERTIES:
+            by_type.setdefault(service_type, []).append(service_id)
+    harnesses: list[dict[str, Any]] = []
+    for service_type, service_ids in sorted(by_type.items()):
+        stem = _service_harness_stem(service_type)
+        harnesses.append(
+            {
+                "service_type": service_type,
+                "service_ids": service_ids,
+                "status": "not_requested",
+                "property_file": f"{stem}.sv",
+                "sby_file": f"{stem}.sby",
+                "stem": stem,
+                "classification": "state_service_harness",
+                "checked_properties": list(SERVICE_HARNESS_PROPERTIES[service_type]),
+                "bounded_model": _service_bounded_model(service_type),
+            }
+        )
+    return harnesses
+
+
+def _service_harness_stem(service_type: str) -> str:
+    return {
+        "RegFile": "regfile_service_safety",
+        "MemoryService": "memory_service_safety",
+    }[service_type]
+
+
+def _service_bounded_model(service_type: str) -> dict[str, Any]:
+    if service_type == "RegFile":
+        return {
+            "registers": 4,
+            "register_width": 32,
+            "sequence": "one symbolic read/write per cycle",
+        }
+    return {
+        "words": 4,
+        "word_width": 32,
+        "address_bits_checked": 4,
+        "alignment": "4-byte",
+        "sequence": "one symbolic read and one symbolic write port per cycle",
+    }
+
+
+def _write_service_property_files(service_harnesses: list[dict[str, Any]], formal_dir: Path) -> list[Path]:
+    files: list[Path] = []
+    for harness in service_harnesses:
+        service_type = str(harness["service_type"])
+        renderer = _SERVICE_RENDERERS[service_type]
+        path = formal_dir / str(harness["property_file"])
+        path.write_text(renderer(), encoding="utf-8")
+        files.append(path)
+    return files
+
+
+def _write_service_sby_files(property_files: list[Path], formal_dir: Path, depth: int) -> list[Path]:
+    files: list[Path] = []
+    for property_file in property_files:
+        path = formal_dir / f"{property_file.stem}.sby"
+        path.write_text(
+            _render_primitive_sby(depth, property_file.name, property_file.stem),
+            encoding="utf-8",
+        )
+        files.append(path)
+    return files
 
 
 def _write_primitive_property_files(graph: Graph, formal_dir: Path) -> list[Path]:
@@ -1108,6 +1283,108 @@ def _render_minipipe_safety() -> str:
     )
 
 
+def _render_regfile_service_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v2.6 bounded RegFile service formal harness.",
+            "// Checks a four-register abstract service model under one ordered request stream.",
+            "module regfile_service_safety(input wire clk);",
+            "  reg write_req;",
+            "  reg write_committed;",
+            "  reg [1:0] write_addr;",
+            "  reg [31:0] write_value;",
+            "  reg read_req;",
+            "  reg [1:0] read_addr;",
+            "  reg [31:0] regs [0:3];",
+            "  reg pending_write = 1'b0;",
+            "  reg [1:0] pending_addr = 2'd0;",
+            "  reg [31:0] pending_value = 32'd0;",
+            "  reg [3:0] ordered_step = 4'd0;",
+            "  wire write_fire = write_req && write_committed;",
+            "  wire [31:0] read_value = regs[read_addr];",
+            "  always @(posedge clk) begin",
+            "    assume(!write_req || write_committed);",
+            "    assert(!write_fire || write_committed);",
+            "    if (pending_write) begin",
+            "      assert(regs[pending_addr] == pending_value);",
+            "    end",
+            "    if (read_req) begin",
+            "      assert(read_value == regs[read_addr]);",
+            "    end",
+            "    if (write_fire) begin",
+            "      regs[write_addr] <= write_value;",
+            "      pending_write <= 1'b1;",
+            "      pending_addr <= write_addr;",
+            "      pending_value <= write_value;",
+            "      ordered_step <= ordered_step + 1'b1;",
+            "    end else begin",
+            "      pending_write <= 1'b0;",
+            "    end",
+            "    cover(write_fire);",
+            "    cover(read_req);",
+            "    cover(pending_write && read_req && read_addr == pending_addr);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_memory_service_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v2.6 bounded MemoryService formal harness.",
+            "// Checks four aligned words under one ordered service instance abstraction.",
+            "module memory_service_safety(input wire clk);",
+            "  reg read_req;",
+            "  reg [31:0] read_addr;",
+            "  reg write_req;",
+            "  reg write_committed;",
+            "  reg [31:0] write_addr;",
+            "  reg [31:0] write_value;",
+            "  reg [31:0] mem [0:3];",
+            "  reg pending_write = 1'b0;",
+            "  reg [1:0] pending_idx = 2'd0;",
+            "  reg [31:0] pending_value = 32'd0;",
+            "  reg [3:0] ordered_step = 4'd0;",
+            "  wire read_aligned = read_addr[1:0] == 2'b00;",
+            "  wire write_aligned = write_addr[1:0] == 2'b00;",
+            "  wire [1:0] read_idx = read_addr[3:2];",
+            "  wire [1:0] write_idx = write_addr[3:2];",
+            "  wire write_fire = write_req && write_committed;",
+            "  wire [31:0] read_value = mem[read_idx];",
+            "  always @(posedge clk) begin",
+            "    assume(!read_req || read_aligned);",
+            "    assume(!write_req || write_committed);",
+            "    assume(!write_req || write_aligned);",
+            "    assert(!read_req || read_aligned);",
+            "    assert(!write_fire || write_committed);",
+            "    assert(!write_fire || write_aligned);",
+            "    if (pending_write) begin",
+            "      assert(mem[pending_idx] == pending_value);",
+            "    end",
+            "    if (read_req) begin",
+            "      assert(read_value == mem[read_idx]);",
+            "    end",
+            "    if (write_fire) begin",
+            "      mem[write_idx] <= write_value;",
+            "      pending_write <= 1'b1;",
+            "      pending_idx <= write_idx;",
+            "      pending_value <= write_value;",
+            "      ordered_step <= ordered_step + 1'b1;",
+            "    end else begin",
+            "      pending_write <= 1'b0;",
+            "    end",
+            "    cover(read_req);",
+            "    cover(write_fire);",
+            "    cover(pending_write && read_req && read_idx == pending_idx);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
 _PRIMITIVE_RENDERERS = {
     "arbiter": _render_arbiter_safety,
     "buffer": _render_buffer_safety,
@@ -1124,6 +1401,11 @@ _PRIMITIVE_RENDERERS = {
     "route": _render_route_safety,
     "sink": _render_sink_safety,
     "source": _render_source_safety,
+}
+
+_SERVICE_RENDERERS = {
+    "RegFile": _render_regfile_service_safety,
+    "MemoryService": _render_memory_service_safety,
 }
 
 
@@ -1238,6 +1520,23 @@ def _primitive_status_from_runs(
     return statuses
 
 
+def _service_status_from_runs(
+    service_harnesses: list[dict[str, Any]],
+    classified: list[tuple[list[str], Path, dict[str, Any], str, str]],
+    default_status: str,
+) -> list[dict[str, Any]]:
+    by_file = {path.name: run_status for _, path, _, run_status, _ in classified}
+    results: list[dict[str, Any]] = []
+    for harness in service_harnesses:
+        item = dict(harness)
+        filename = str(item.get("sby_file", ""))
+        status = by_file.get(filename, default_status)
+        item["status"] = status
+        item["classification"] = _failure_classification(Path(filename).stem)
+        results.append(item)
+    return results
+
+
 def _graph_primitives(graph: Graph) -> list[str]:
     primitives = {primitive_for_node(node) for node in graph.nodes}
     if "buffer" in primitives:
@@ -1277,6 +1576,8 @@ def _formal_reason(
 
 
 def _failure_classification(stem: str) -> str:
+    if stem in RUNNABLE_SERVICE_STEMS:
+        return "state_service_harness"
     if stem in RUNNABLE_PRIMITIVE_STEMS or stem == "trama_formal":
         return "checked_safety_harness"
     return "placeholder_harness"

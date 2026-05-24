@@ -123,6 +123,13 @@ TRAMA v2.5 adds a tiny RISC-V-like structured-token subset over TestCPU:
 It does not implement binary RISC-V decoding or full ISA semantics. See
 [docs/TINY_RISCV_SUBSET.md](docs/TINY_RISCV_SUBSET.md).
 
+TRAMA v2.6 adds bounded formal harnesses for architectural state services.
+RegFile and MemoryService service-level checks now run through generated `.sby`
+targets when SymbiYosys is available, and `formal.json` reports service and
+architectural-state checked ratios. These remain bounded local checks, not full
+CPU correctness proofs. See
+[docs/STATE_SERVICE_FORMALIZATION.md](docs/STATE_SERVICE_FORMALIZATION.md).
+
 Run an example:
 
 ```powershell
@@ -196,6 +203,6 @@ joule-level measurements and should not be read as silicon power claims.
 ## Roadmap And Version History
 
 The current development roadmap is tracked in
-[docs/ROADMAP.md](docs/ROADMAP.md). v2.5 closes the first architecture
-expansion path with a tiny RISC-V-like structured-token subset. The next work
-items move into stronger verification harnesses and graph-level invariants.
+[docs/ROADMAP.md](docs/ROADMAP.md). v2.6 begins the verification expansion path
+with bounded RegFile and MemoryService formal harnesses. The next work items
+move into commit-discipline, pipeline-level, and graph-level invariants.

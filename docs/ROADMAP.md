@@ -21,15 +21,15 @@ formal correctness unless those claims are backed by generated evidence.
 
 ## Current Version
 
-v2.5.0 adds a tiny RISC-V-like structured-token subset on top of TestCPU:
+v2.6.0 adds bounded formal harnesses for architectural state services:
 
-- `ADD`, `ADDI`, `SUB`, `AND`, `OR`, `XOR`
-- `LW`, `SW`
-- `BEQ`, `BNE`
+- RegFile committed-write, ordered-update, and read-current-state checks
+- MemoryService committed-write, aligned-address, ordered-update, and
+  read-current-state checks
+- service-level coverage metrics in `formal.json` and `report.txt`
 
-The implementation maps structured tokens to existing TestCPU semantics. It
-does not claim binary RISC-V decoding, full ISA coverage, traps, privilege,
-CSRs, atomics, compressed instructions, or a complete ISA formal proof.
+The checks are bounded service-level models. They do not claim full TestCPU CPU
+correctness, unbounded architectural-state proofs, or post-layout correctness.
 
 ## Path A: Architecture Expansion
 
@@ -41,7 +41,7 @@ CSRs, atomics, compressed instructions, or a complete ISA formal proof.
 
 ## Path B: Verification Expansion
 
-- v2.6.0: bounded RegFile and MemoryService formal harnesses.
+- v2.6.0: bounded RegFile and MemoryService formal harnesses. Status: implemented.
 - v2.7.0: selected commit-discipline formalization.
 - v2.8.0: bounded pipeline-level invariant checks.
 - v2.9.0: TRAMA-native graph invariant checker.

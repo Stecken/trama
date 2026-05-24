@@ -936,6 +936,19 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             lines.append(f"    failed obligations: {coverage.get('failed_obligations')}")
             lines.append(f"    checked ratio: {coverage.get('checked_ratio')}")
             lines.append(f"    required checked ratio: {coverage.get('required_checked_ratio')}")
+            lines.append(f"    service checked ratio: {coverage.get('service_checked_ratio')}")
+            lines.append(
+                "    architectural state checked ratio: "
+                f"{coverage.get('architectural_state_checked_ratio')}"
+            )
+            lines.append(
+                "    state-service harnesses: "
+                f"total={coverage.get('service_harnesses_total')} "
+                f"checked={coverage.get('service_harnesses_checked')} "
+                f"passed={coverage.get('service_harnesses_passed')} "
+                f"failed={coverage.get('service_harnesses_failed')} "
+                f"skipped={coverage.get('service_harnesses_skipped')}"
+            )
             lines.append("    incomplete reason summary:")
             for reason in coverage.get("incomplete_reason_summary", []):
                 lines.append(f"      {reason}")
@@ -996,6 +1009,15 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             for item in primitive_status:
                 lines.append(
                     f"    {item.get('primitive')}: {item.get('status')} "
+                    f"property={item.get('property_file')}"
+                )
+        service_harnesses = formal_result.get("service_harnesses") or []
+        if service_harnesses:
+            lines.append("  state-service harnesses:")
+            for item in service_harnesses:
+                lines.append(
+                    f"    {item.get('service_type')}: {item.get('status')} "
+                    f"services={','.join(item.get('service_ids', []))} "
                     f"property={item.get('property_file')}"
                 )
         failed_assertions = formal_result.get("failed_assertions") or []

@@ -787,7 +787,11 @@ def _lower_commit_in_order(builder: GraphBuilder, current: Endpoint) -> Endpoint
     if _is_testcpu_builder(builder):
         metadata.update(
             {
-                "semantic_versions": ["commit_in_order.v0.7", "testcpu.commit.v1.9"],
+                "semantic_versions": [
+                    "commit_in_order.v0.7",
+                    "testcpu.commit.v1.9",
+                    "testcpu.flush_rollback.v2.4",
+                ],
                 "demonstrator": "TestCPU",
                 "isa": "TestCPU",
             }

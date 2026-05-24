@@ -1,0 +1,32 @@
+{
+  "instrs": [
+    {"op": "MovImm", "rd": 1, "imm": 7},
+    {"op": "Beq", "rs1": 1, "rs2": 1, "target": 4},
+    {"op": "MovImm", "rd": 1, "imm": 99},
+    {"op": "AddImm", "rd": 2, "rs1": 1, "imm": 5},
+    {"op": "AddImm", "rd": 2, "rs1": 1, "imm": 1},
+    {"op": "Jump", "target": 7},
+    {"op": "MovImm", "rd": 3, "imm": 123},
+    {"op": "Add", "rd": 3, "rs1": 1, "rs2": 2}
+  ],
+  "max_steps": 32,
+  "flush_events": [
+    {"trigger_pc": 1, "cancel_pcs": [2, 3], "reason": "taken Beq skips sequential wrong-path work"},
+    {"trigger_pc": 5, "cancel_pcs": [6], "reason": "taken Jump skips sequential wrong-path work"}
+  ],
+  "services": {
+    "regs0": {
+      "registers": {"0": 0}
+    }
+  },
+  "expected": {
+    "final_registers": {
+      "0": 0,
+      "1": 7,
+      "2": 8,
+      "3": 15
+    },
+    "final_pc": 8,
+    "canceled_pcs": [2, 3, 6]
+  }
+}

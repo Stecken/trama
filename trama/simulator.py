@@ -94,6 +94,10 @@ class SimulationState:
     store_trace: list[dict[str, Any]]
     pc_trace: list[dict[str, Any]]
     branch_decision_trace: list[dict[str, Any]]
+    flush_trace: list[dict[str, Any]]
+    rollback_trace: list[dict[str, Any]]
+    canceled_token_trace: list[dict[str, Any]]
+    architectural_state_safety: dict[str, Any]
     reference_register_state: dict[str, dict[str, int]]
     reference_memory_state: dict[str, dict[str, int]]
     reference_final_pc: int | None
@@ -131,6 +135,10 @@ class SimulationResult:
     store_trace: list[dict[str, Any]] = field(default_factory=list)
     pc_trace: list[dict[str, Any]] = field(default_factory=list)
     branch_decision_trace: list[dict[str, Any]] = field(default_factory=list)
+    flush_trace: list[dict[str, Any]] = field(default_factory=list)
+    rollback_trace: list[dict[str, Any]] = field(default_factory=list)
+    canceled_token_trace: list[dict[str, Any]] = field(default_factory=list)
+    architectural_state_safety: dict[str, Any] = field(default_factory=dict)
     final_pc: int | None = None
     reference_final_pc: int | None = None
     pc_reference_match: bool | None = None
@@ -172,6 +180,10 @@ class SimulationResult:
             "store_trace": self.store_trace,
             "pc_trace": self.pc_trace,
             "branch_decision_trace": self.branch_decision_trace,
+            "flush_trace": self.flush_trace,
+            "rollback_trace": self.rollback_trace,
+            "canceled_token_trace": self.canceled_token_trace,
+            "architectural_state_safety": self.architectural_state_safety,
             "final_pc": self.final_pc,
             "reference_final_pc": self.reference_final_pc,
             "pc_reference_match": self.pc_reference_match,
@@ -244,6 +256,7 @@ def simulate_tnet(
     reference_match = None
     memory_reference_match = None
     pc_reference_match = None
+    architectural_state_safety = _architectural_state_safety(state)
     if reference_final_register_state:
         reference_match = final_register_state == reference_final_register_state
     if reference_final_memory_state:
@@ -252,6 +265,12 @@ def simulate_tnet(
     if state.reference_final_pc is not None:
         pc_reference_match = True
         reference_match = (reference_match is not False) and pc_reference_match
+    if not architectural_state_safety.get("arch_state_only_changes_after_commit", True):
+        reference_match = False
+    if architectural_state_safety.get("canceled_token_commits", 0):
+        reference_match = False
+    if architectural_state_safety.get("committed_rollbacks", 0):
+        reference_match = False
 
     return SimulationResult(
         outputs={
@@ -293,6 +312,10 @@ def simulate_tnet(
         store_trace=state.store_trace,
         pc_trace=state.pc_trace,
         branch_decision_trace=state.branch_decision_trace,
+        flush_trace=state.flush_trace,
+        rollback_trace=state.rollback_trace,
+        canceled_token_trace=state.canceled_token_trace,
+        architectural_state_safety=architectural_state_safety,
         final_pc=state.reference_final_pc,
         reference_final_pc=state.reference_final_pc,
         pc_reference_match=pc_reference_match,
@@ -404,6 +427,26 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
             copy.deepcopy(control_flow_reference.get("branch_trace", []))
             if control_flow_reference is not None
             else []
+        ),
+        flush_trace=(
+            copy.deepcopy(control_flow_reference.get("flush_trace", []))
+            if control_flow_reference is not None
+            else []
+        ),
+        rollback_trace=(
+            copy.deepcopy(control_flow_reference.get("rollback_trace", []))
+            if control_flow_reference is not None
+            else []
+        ),
+        canceled_token_trace=(
+            copy.deepcopy(control_flow_reference.get("canceled_token_trace", []))
+            if control_flow_reference is not None
+            else []
+        ),
+        architectural_state_safety=(
+            copy.deepcopy(control_flow_reference.get("architectural_state_safety", {}))
+            if control_flow_reference is not None
+            else {}
         ),
         reference_register_state=(
             {"regs0": copy.deepcopy(control_flow_reference["registers"])}
@@ -574,6 +617,9 @@ def _fire_decode(graph: Graph, state: SimulationState, node: Node) -> bool:
             decoded = decode_instruction(token.value)
     except (ReferenceError, TestCPUReferenceError) as exc:
         raise SimulationError(str(exc)) from exc
+    if isinstance(token.value, dict) and token.value.get("canceled"):
+        decoded["canceled"] = True
+        decoded["cancel_reason"] = token.value.get("cancel_reason", "input token was marked canceled")
     decoded["seq"] = token.id
     decoded["instr"] = copy.deepcopy(token.value)
     out_channel.push(_new_token(state, decoded))
@@ -624,6 +670,9 @@ def _fire_execute_alu(graph: Graph, state: SimulationState, node: Node) -> bool:
         raise SimulationError(str(exc)) from exc
     result["seq"] = token.value.get("seq")
     result["op"] = token.value.get("op")
+    if isinstance(token.value, dict) and token.value.get("canceled"):
+        result["canceled"] = True
+        result["cancel_reason"] = token.value.get("cancel_reason", "decoded token was marked canceled")
     out_channel.push(_new_token(state, result))
     return True
 
@@ -668,6 +717,8 @@ def _fire_commit(graph: Graph, state: SimulationState, node: Node) -> bool:
 
     token = in_channel.pop()
     value = _unwrap_tagged_value(token.value, "speculative")
+    if _is_canceled_value(value):
+        raise SimulationError("canceled speculative value cannot commit")
     out_channel.push(_new_token(state, {"state": "committed", "value": value}))
     return True
 
@@ -797,6 +848,8 @@ def _fire_service_call(graph: Graph, state: SimulationState, node: Node) -> bool
 
     if (service_type, method) == ("RegFile", "write"):
         committed = _unwrap_tagged_value(token.value, "committed")
+        if _is_canceled_value(committed):
+            raise SimulationError("canceled committed value cannot write architectural state")
         if node.metadata.get("register_id_source") == "token.rd":
             if not isinstance(committed, dict):
                 raise SimulationError("RegFile.write expected committed ExecResult")
@@ -841,6 +894,8 @@ def _fire_service_call(graph: Graph, state: SimulationState, node: Node) -> bool
 
     if (service_type, method) == ("MemoryService", "write"):
         committed = _unwrap_tagged_value(token.value, "committed")
+        if _is_canceled_value(committed):
+            raise SimulationError("canceled committed value cannot write architectural state")
         address = _memory_address_from_node(node, committed)
         try:
             value = int(committed)
@@ -987,6 +1042,16 @@ def _unwrap_tagged_value(value: Any, expected_state: str) -> Any:
     if not isinstance(value, dict) or value.get("state") != expected_state:
         raise SimulationError(f"expected {expected_state} value, found {value!r}")
     return value.get("value")
+
+
+def _is_canceled_value(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    if value.get("state") == "canceled" or bool(value.get("canceled")):
+        return True
+    if "value" in value:
+        return _is_canceled_value(value.get("value"))
+    return False
 
 
 def _regfile_registers(state: SimulationState, service_id: str) -> dict[str, int]:
@@ -1150,6 +1215,40 @@ def _initial_memory_for_reference(state: SimulationState) -> dict[str, int]:
     mem0_state = state.initial_service_states.get("mem0", {})
     memory = mem0_state.get("memory", {}) if isinstance(mem0_state, dict) else {}
     return memory if isinstance(memory, dict) else {}
+
+
+def _architectural_state_safety(state: SimulationState) -> dict[str, Any]:
+    canceled_token_commits = sum(
+        1 for entry in state.commit_trace if _is_canceled_value(entry.get("value"))
+    )
+    committed_rollbacks = sum(
+        len(entry.get("committed_pcs") or []) for entry in state.rollback_trace
+    )
+    commit_steps = [int(entry.get("step", 0)) for entry in state.commit_trace]
+    writes_after_commit = True
+    for entry in state.writeback_trace:
+        step = int(entry.get("step", 0))
+        if not any(commit_step <= step for commit_step in commit_steps):
+            writes_after_commit = False
+            break
+    safety = {
+        "canceled_token_commits": canceled_token_commits,
+        "committed_rollbacks": committed_rollbacks,
+        "arch_state_only_changes_after_commit": writes_after_commit,
+    }
+    safety.update(state.architectural_state_safety)
+    safety["canceled_token_commits"] = max(
+        int(safety.get("canceled_token_commits", 0)),
+        canceled_token_commits,
+    )
+    safety["committed_rollbacks"] = max(
+        int(safety.get("committed_rollbacks", 0)),
+        committed_rollbacks,
+    )
+    safety["arch_state_only_changes_after_commit"] = bool(
+        safety.get("arch_state_only_changes_after_commit", True)
+    ) and writes_after_commit
+    return safety
 
 
 def _testcpu_control_flow_reference(

@@ -16,8 +16,9 @@ one-past-end halt position. Targets outside this range are rejected.
 ## Program Representation
 
 Programs remain structured instruction tokens in JSON fixtures. There is no
-binary encoding, instruction fetch service, branch predictor, or speculative
-wrong-path execution in v2.3.
+binary encoding, instruction fetch service, or branch predictor. TRAMA v2.4
+adds bounded flush/rollback traces for forward taken redirects, but does not
+yet implement a hardware wrong-path fetch queue.
 
 ## Taken And Not-Taken Semantics
 
@@ -47,6 +48,13 @@ This is intentionally a simulator/reference-level PC model. HDL generation can
 still simulate and synthesize the selected token stream, but v2.3 does not claim
 a complete hardware instruction fetch or branch-control unit.
 
+## Flush Interaction
+
+When a forward taken redirect skips fall-through instructions, v2.4 records
+those skipped instruction indices as canceled wrong-path tokens in
+`canceled_token_trace`. The associated `flush_trace` and `rollback_trace` make
+the cancellation explicit. See [ROLLBACK_AND_FLUSH.md](ROLLBACK_AND_FLUSH.md).
+
 ## Obligations
 
 - `BRANCH_DECISION_MATCHES_OPERANDS`
@@ -61,14 +69,14 @@ obligations. Full pipeline-level SVA proof of PC behavior is deferred.
 ## Limitations
 
 - No branch prediction.
-- No speculative branch execution.
-- No flush or rollback of wrong-path tokens.
+- No hardware speculative branch execution.
+- No proven hardware flush network.
 - No instruction fetch service.
 - No binary instruction encoding.
 - No claim of full CPU correctness.
 
 ## Future Work
 
-The next planned step is explicit flush/rollback semantics for canceled
-speculative tokens, followed later by a tiny RISC-V-like subset if the smaller
+Future work should replace the MVP trace model with explicit graph-level fetch
+and flush operators, followed later by a tiny RISC-V-like subset if the smaller
 TestCPU steps remain stable.

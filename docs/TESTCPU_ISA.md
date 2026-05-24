@@ -140,6 +140,12 @@ selects the executed instruction stream, records `pc_trace` and
 token-flow pipeline. This is not yet a hardware instruction fetch or branch
 control unit. See [TESTCPU_CONTROL_FLOW.md](TESTCPU_CONTROL_FLOW.md).
 
+For taken branch redirects, v2.4 records bounded flush/rollback traces. The
+fall-through wrong-path instruction indices skipped by a forward redirect are
+reported as canceled speculative tokens. Canceled tokens cannot commit, and
+fixture-level flush directives cannot roll back already committed PCs. See
+[ROLLBACK_AND_FLUSH.md](ROLLBACK_AND_FLUSH.md).
+
 ## Limitations
 
 TestCPU deliberately excludes:
@@ -147,10 +153,10 @@ TestCPU deliberately excludes:
 - interrupts and exceptions
 - caches
 - out-of-order execution
-- rollback, flush, and speculation recovery
 - cycle-accurate timing or real silicon power estimation
 - byte lanes, masks, atomics, MMIO, and cache coherence
 - full hardware instruction fetch and branch prediction
+- a proven hardware flush network or complete speculation recovery
 
 Formal checks in v1.9 cover local bounded harnesses and trace TestCPU pipeline
 obligations. The final-state reference match is a simulation/reference

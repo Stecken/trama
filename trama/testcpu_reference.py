@@ -72,6 +72,7 @@ def execute_testcpu_fixture_state(fixture: dict[str, Any]) -> dict[str, Any]:
         initial_registers,
         initial_memory,
         max_steps=fixture.get("max_steps"),
+        explicit_flush_events=fixture.get("flush_events"),
     )
 
 
@@ -87,12 +88,16 @@ def execute_testcpu_reference_state(
     initial_registers: dict[str, int] | None = None,
     initial_memory: dict[str, int] | None = None,
     max_steps: Any | None = None,
+    explicit_flush_events: Any | None = None,
 ) -> dict[str, Any]:
     registers = _normalize_registers(initial_registers or {})
     memory = _normalize_memory(initial_memory or {})
     trace: list[dict[str, Any]] = []
     pc_trace: list[dict[str, Any]] = []
     branch_trace: list[dict[str, Any]] = []
+    flush_trace: list[dict[str, Any]] = []
+    rollback_trace: list[dict[str, Any]] = []
+    canceled_token_trace: list[dict[str, Any]] = []
     executed_instructions: list[dict[str, Any]] = []
     pc = 0
     steps = 0
@@ -133,6 +138,32 @@ def execute_testcpu_reference_state(
                 "rs2_value": operands.get("rs2_value"),
             }
             branch_trace.append(branch_entry)
+            if taken and next_pc != pc + 1:
+                canceled = _canceled_for_flush(program, pc, next_pc, steps + 1, op)
+                if canceled:
+                    canceled_token_trace.extend(canceled)
+                    canceled_pcs = [entry["pc"] for entry in canceled]
+                    flush_trace.append(
+                        {
+                            "step": steps + 1,
+                            "trigger_pc": pc,
+                            "op": op,
+                            "target": next_pc,
+                            "boundary": "branch_taken",
+                            "canceled_pcs": canceled_pcs,
+                            "reason": f"taken {op} redirects PC from {pc + 1} to {next_pc}",
+                        }
+                    )
+                    rollback_trace.append(
+                        {
+                            "step": steps + 1,
+                            "trigger_pc": pc,
+                            "rolled_back": "speculative_wrong_path_tokens",
+                            "canceled_pcs": canceled_pcs,
+                            "committed_pcs": [],
+                            "architectural_state_unchanged": True,
+                        }
+                    )
         else:
             write_testcpu_result(registers, result)
         if result.get("op") == "Store":
@@ -174,6 +205,7 @@ def execute_testcpu_reference_state(
         pc = next_pc
         steps += 1
 
+    _validate_explicit_flush_events(explicit_flush_events, branch_trace, pc_trace, canceled_token_trace)
     registers["0"] = 0
     return {
         "registers": dict(sorted(registers.items(), key=lambda item: int(item[0]))),
@@ -181,6 +213,14 @@ def execute_testcpu_reference_state(
         "memory_trace": trace,
         "pc_trace": pc_trace,
         "branch_trace": branch_trace,
+        "flush_trace": flush_trace,
+        "rollback_trace": rollback_trace,
+        "canceled_token_trace": canceled_token_trace,
+        "architectural_state_safety": {
+            "canceled_token_commits": 0,
+            "committed_rollbacks": 0,
+            "arch_state_only_changes_after_commit": True,
+        },
         "final_pc": pc,
         "steps": steps,
         "max_steps": step_limit,
@@ -375,6 +415,80 @@ def _program_uses_control_flow(program: list[dict[str, Any]]) -> bool:
     return any(isinstance(instr, dict) and instr.get("op") in CONTROL_FLOW_OPS for instr in program)
 
 
+def _canceled_for_flush(
+    program: list[dict[str, Any]],
+    pc: int,
+    next_pc: int,
+    step: int,
+    op: str,
+) -> list[dict[str, Any]]:
+    if next_pc <= pc + 1:
+        return []
+    canceled: list[dict[str, Any]] = []
+    for cancel_pc in range(pc + 1, min(next_pc, len(program))):
+        canceled.append(
+            {
+                "step": step,
+                "pc": cancel_pc,
+                "instr": copy.deepcopy(program[cancel_pc]),
+                "trigger_pc": pc,
+                "trigger_op": op,
+                "state": "canceled",
+                "reason": "wrong-path token canceled by branch-generated flush",
+            }
+        )
+    return canceled
+
+
+def _validate_explicit_flush_events(
+    events: Any,
+    branch_trace: list[dict[str, Any]],
+    pc_trace: list[dict[str, Any]],
+    canceled_token_trace: list[dict[str, Any]],
+) -> None:
+    if events is None:
+        return
+    if not isinstance(events, list):
+        raise TestCPUReferenceError("flush_events must be an array")
+    branches_by_pc = {int(entry["pc"]): entry for entry in branch_trace if entry.get("taken")}
+    canceled_by_trigger = {
+        int(entry["trigger_pc"]): set()
+        for entry in canceled_token_trace
+        if "trigger_pc" in entry
+    }
+    for entry in canceled_token_trace:
+        if "trigger_pc" in entry:
+            canceled_by_trigger.setdefault(int(entry["trigger_pc"]), set()).add(int(entry["pc"]))
+    executed_steps = {int(entry["pc"]): int(entry["step"]) for entry in pc_trace}
+
+    for raw_event in events:
+        if not isinstance(raw_event, dict):
+            raise TestCPUReferenceError("flush event must be an object")
+        trigger_pc = _instruction_index(raw_event.get("trigger_pc"), "trigger_pc")
+        if trigger_pc not in branches_by_pc:
+            raise TestCPUReferenceError("flush event requires a taken branch/jump boundary")
+        cancel_pcs_raw = raw_event.get("cancel_pcs")
+        if not isinstance(cancel_pcs_raw, list):
+            raise TestCPUReferenceError("flush event cancel_pcs must be an array")
+        cancel_pcs = {_instruction_index(value, "cancel_pc") for value in cancel_pcs_raw}
+        trigger_step = int(branches_by_pc[trigger_pc]["step"])
+        committed = [
+            pc
+            for pc in cancel_pcs
+            if pc in executed_steps and executed_steps[pc] <= trigger_step
+        ]
+        if committed:
+            raise TestCPUReferenceError(
+                "committed token cannot be rolled back by flush event: "
+                + ", ".join(str(pc) for pc in sorted(committed))
+            )
+        generated = canceled_by_trigger.get(trigger_pc, set())
+        if cancel_pcs != generated:
+            raise TestCPUReferenceError(
+                "flush event cancel_pcs do not match branch-generated canceled tokens"
+            )
+
+
 def _max_steps(value: Any, program_length: int) -> int:
     if value is None:
         return max(1000, program_length * 8 + 8)
@@ -397,6 +511,18 @@ def _target_field(value: Any) -> int:
     if target < 0:
         raise TestCPUReferenceError(f"branch target out of range: {target}")
     return target
+
+
+def _instruction_index(value: Any, name: str) -> int:
+    if value is None:
+        raise TestCPUReferenceError(f"missing instruction index: {name}")
+    try:
+        index = int(value)
+    except (TypeError, ValueError) as exc:
+        raise TestCPUReferenceError(f"instruction index {name} must be an integer") from exc
+    if index < 0:
+        raise TestCPUReferenceError(f"instruction index {name} out of range: {index}")
+    return index
 
 
 def _target(value: Any, program_length: int) -> int:

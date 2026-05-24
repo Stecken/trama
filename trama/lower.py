@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Dict, List
 
 from .diagnostics import LoweringError
+from .linearity import validate_linear_stream_usage
 from .model import Channel, FunctionDef, Graph, Node, Param, PortRef, Program
 from .parser_utils import parse_call, split_pipeline, split_top_level
 
@@ -102,10 +103,12 @@ def lower_program(program: Program, entry: str | None = None) -> Graph:
         "Output",
         preferred_id="output",
         inputs=["in"],
-        metadata={"type": stream_payload(function.return_type)},
+        metadata={"type": stream_payload(function.return_type), "external_output": True},
     )
     builder.connect(current, output_node.id, "in")
-    return builder.graph()
+    graph = builder.graph()
+    validate_linear_stream_usage(graph)
+    return graph
 
 
 def is_stream_type(type_name: str) -> bool:
@@ -144,7 +147,7 @@ def _create_input_nodes(builder: GraphBuilder, params: list[Param]) -> dict[str,
             "Input",
             preferred_id=param.name,
             outputs=["out"],
-            metadata={"type": payload},
+            metadata={"type": payload, "external_input": True},
         )
         inputs[param.name] = Endpoint(node.id, "out", payload)
     return inputs

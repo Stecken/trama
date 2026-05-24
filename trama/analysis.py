@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Set
 
+from .linearity import LinearityReport, analyze_linear_stream_usage
 from .model import Graph
 from .semantics import obligation_names_for_node, semantics_for_node
 
@@ -14,6 +15,7 @@ class AnalysisReport:
     arbitration_points: List[str] = field(default_factory=list)
     formal_properties: List[str] = field(default_factory=list)
     operator_obligations: Dict[str, List[str]] = field(default_factory=dict)
+    linearity: LinearityReport = field(default_factory=LinearityReport)
     notes: List[str] = field(default_factory=list)
 
     @property
@@ -39,6 +41,7 @@ def analyze_graph(graph: Graph) -> AnalysisReport:
             )
 
     report.cycles = _find_cycles(graph)
+    report.linearity = analyze_linear_stream_usage(graph)
     report.arbitration_points = [
         node.id for node in graph.nodes if node.kind in {"Merge", "Arbiter"}
     ]
@@ -56,6 +59,7 @@ def analyze_graph(graph: Graph) -> AnalysisReport:
     report.formal_properties.extend(
         [
             "token conservation constraints generated",
+            "linear token discipline obligations checked",
             "four-phase bundled-data protocol assertions generated",
             "bounded channel capacity checks generated",
             "structural deadlock check generated",

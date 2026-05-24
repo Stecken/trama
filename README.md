@@ -19,6 +19,11 @@ The normative operator contract for v0.1 is in
 operators are intentionally limited to `map`, `filter`, `buffer`, and
 `zip`/`join`.
 
+The v0.2 linear resource discipline is in
+[docs/LINEAR_TOKEN_DISCIPLINE.md](docs/LINEAR_TOKEN_DISCIPLINE.md). The compiler
+rejects implicit fanout, implicit discard, and implicit many-to-one merges in
+TNet graphs.
+
 Run an example:
 
 ```powershell

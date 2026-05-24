@@ -68,6 +68,37 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             lines.append(f"    capacity: {semantics.capacity}")
             lines.append(f"    obligations: {', '.join(semantics.obligations)}")
 
+    lines.extend(["", "Linear Token Discipline:"])
+    lines.append(f"  status: {report.linearity.status}")
+    lines.append(f"  total streams: {report.linearity.total_streams}")
+    lines.append(f"  external inputs: {report.linearity.external_input_count}")
+    lines.append(f"  external outputs: {report.linearity.external_output_count}")
+    lines.append(f"  internal streams: {report.linearity.internal_stream_count}")
+    lines.append(f"  implicit fanout count: {report.linearity.implicit_fanout_count}")
+    lines.append(f"  implicit discard count: {report.linearity.implicit_discard_count}")
+    lines.append(f"  implicit merge count: {report.linearity.implicit_merge_count}")
+    lines.append("  producer/consumer table:")
+    if report.linearity.streams:
+        for stream in report.linearity.streams:
+            flags = []
+            if stream.allowed_drop:
+                flags.append("drop-ok")
+            if stream.allowed_multi_consumer:
+                flags.append("multi-consumer-ok")
+            if stream.allowed_multi_producer:
+                flags.append("multi-producer-ok")
+            flag_text = f" [{', '.join(flags)}]" if flags else ""
+            lines.append(
+                f"    {stream.stream_id}: {stream.producer_label} -> "
+                f"{stream.consumer_label}{flag_text}"
+            )
+    else:
+        lines.append("    none")
+    if report.linearity.errors:
+        lines.append("  errors:")
+        for error in report.linearity.errors:
+            lines.append(f"    {error}")
+
     lines.extend(["", "Cycles:"])
     if report.cycles:
         for cycle in report.cycles:

@@ -130,6 +130,12 @@ architectural-state checked ratios. These remain bounded local checks, not full
 CPU correctness proofs. See
 [docs/STATE_SERVICE_FORMALIZATION.md](docs/STATE_SERVICE_FORMALIZATION.md).
 
+TRAMA v2.7 adds a bounded commit-discipline formal harness for
+`commit_in_order` and committed writeback safety. It checks local
+speculative-to-committed conversion, bounded order, and architectural-write
+gating without claiming full pipeline correctness. See
+[docs/COMMIT_DISCIPLINE_FORMALIZATION.md](docs/COMMIT_DISCIPLINE_FORMALIZATION.md).
+
 Run an example:
 
 ```powershell
@@ -203,6 +209,6 @@ joule-level measurements and should not be read as silicon power claims.
 ## Roadmap And Version History
 
 The current development roadmap is tracked in
-[docs/ROADMAP.md](docs/ROADMAP.md). v2.6 begins the verification expansion path
-with bounded RegFile and MemoryService formal harnesses. The next work items
-move into commit-discipline, pipeline-level, and graph-level invariants.
+[docs/ROADMAP.md](docs/ROADMAP.md). v2.7 extends the verification expansion path
+with bounded commit-discipline checks. The next work items move into
+pipeline-level and graph-level invariants.

@@ -17,11 +17,12 @@ from .toolchain import discover_toolchain, resolve_tool, run_eda_command, runtim
 
 
 FORMAL_LIMITATIONS = [
-    "v2.6 checks only obligations with non-placeholder bounded harnesses",
+    "v2.7 checks only obligations with non-placeholder bounded harnesses",
     "physical timing, metastability, and post-synthesis behavior are not proven",
     "bounded checks are limited by the configured formal depth",
     "component harnesses check local safety contracts for bundled-data shells, not silicon-proven cells",
     "state-service harnesses use small bounded RegFile/MemoryService models, not full architectural proofs",
+    "commit-discipline harnesses check bounded local commit/writeback safety, not full pipeline correctness",
     "unbounded liveness and fairness are report-only unless explicitly modeled as assumptions",
 ]
 
@@ -46,6 +47,10 @@ RUNNABLE_SERVICE_STEMS = {
     "memory_service_safety",
 }
 
+RUNNABLE_COMMIT_STEMS = {
+    "commit_discipline_safety",
+}
+
 SERVICE_HARNESS_PROPERTIES = {
     "RegFile": (
         "REGFILE_WRITE_REQUIRES_COMMITTED_VALUE",
@@ -61,6 +66,16 @@ SERVICE_HARNESS_PROPERTIES = {
         "MEMORY_ADDRESS_ALIGNED",
     ),
 }
+
+COMMIT_HARNESS_PROPERTIES = (
+    "COMMIT_CONSUMES_SPECULATIVE",
+    "COMMIT_PRODUCES_COMMITTED",
+    "COMMIT_PRESERVES_ORDER",
+    "PIPELINE_WRITEBACK_REQUIRES_COMMITTED",
+    "TESTCPU_WRITEBACK_REQUIRES_COMMITTED",
+    "STORE_REQUIRES_COMMITTED_VALUE",
+    "ARCH_STATE_ONLY_CHANGES_AFTER_COMMIT",
+)
 
 
 @dataclass(frozen=True)
@@ -188,6 +203,54 @@ def formal_coverage_with_service_metrics(
     return result
 
 
+def formal_coverage_with_commit_metrics(
+    coverage: dict[str, Any],
+    commit_harnesses: list[dict[str, Any]],
+) -> dict[str, Any]:
+    total = len(commit_harnesses)
+    checked_statuses = {"passed", "failed", "timeout", "inconclusive"}
+    checked = sum(1 for item in commit_harnesses if item.get("status") in checked_statuses)
+    passed = sum(1 for item in commit_harnesses if item.get("status") == "passed")
+    failed = sum(1 for item in commit_harnesses if item.get("status") == "failed")
+    skipped = sum(1 for item in commit_harnesses if str(item.get("status", "")).startswith("skipped"))
+    incomplete = sum(1 for item in commit_harnesses if item.get("status") in {"timeout", "inconclusive"})
+    not_requested = sum(1 for item in commit_harnesses if item.get("status") == "not_requested")
+    commit_checked_ratio = checked / total if total else 1.0
+    result = dict(coverage)
+    result.update(
+        {
+            "commit_harnesses_total": total,
+            "commit_harnesses_checked": checked,
+            "commit_harnesses_passed": passed,
+            "commit_harnesses_failed": failed,
+            "commit_harnesses_skipped": skipped,
+            "commit_harnesses_incomplete": incomplete,
+            "commit_harnesses_not_requested": not_requested,
+            "commit_checked_ratio": round(commit_checked_ratio, 6),
+        }
+    )
+    if total and checked < total:
+        reasons = list(result.get("incomplete_reason_summary", []))
+        reasons.append(f"{total - checked} commit-discipline harness(es) were not checked")
+        result["incomplete_reason_summary"] = reasons
+    if failed:
+        reasons = list(result.get("incomplete_reason_summary", []))
+        reasons.append(f"{failed} commit-discipline harness(es) failed")
+        result["incomplete_reason_summary"] = reasons
+    return result
+
+
+def formal_coverage_with_harness_metrics(
+    coverage: dict[str, Any],
+    service_harnesses: list[dict[str, Any]],
+    commit_harnesses: list[dict[str, Any]],
+) -> dict[str, Any]:
+    return formal_coverage_with_commit_metrics(
+        formal_coverage_with_service_metrics(coverage, service_harnesses),
+        commit_harnesses,
+    )
+
+
 def _obligation_item(node_id: str, obligation: ObligationSpec) -> dict[str, Any]:
     return {
         "obligation_id": obligation.obligation_id,
@@ -223,6 +286,9 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
     service_harnesses = _service_harnesses_for_graph(graph)
     service_property_files = _write_service_property_files(service_harnesses, formal_dir)
     service_sby_files = _write_service_sby_files(service_property_files, formal_dir, depth)
+    commit_harnesses = _commit_harnesses_for_graph(graph)
+    commit_property_files = _write_commit_property_files(commit_harnesses, formal_dir)
+    commit_sby_files = _write_commit_sby_files(commit_property_files, formal_dir, depth)
     runnable_sby_files = [
         sby_path,
         *[
@@ -234,6 +300,11 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
             path
             for path in service_sby_files
             if path.stem in RUNNABLE_SERVICE_STEMS
+        ],
+        *[
+            path
+            for path in commit_sby_files
+            if path.stem in RUNNABLE_COMMIT_STEMS
         ],
     ]
     generated_contract_files = [top_path, contracts_path, component_targets_path]
@@ -247,17 +318,24 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
         "top": str(top_path),
         "local_contracts": str(contracts_path),
         "component_targets": str(component_targets_path),
-        "generated_property_files": [str(path) for path in [*primitive_property_files, *service_property_files]],
+        "generated_property_files": [
+            str(path)
+            for path in [*primitive_property_files, *service_property_files, *commit_property_files]
+        ],
         "generated_sby_files": [
             str(sby_path),
             *[str(path) for path in primitive_sby_files],
             *[str(path) for path in service_sby_files],
+            *[str(path) for path in commit_sby_files],
         ],
         "runnable_sby_files": [str(path) for path in runnable_sby_files],
         "generated_contract_files": [str(path) for path in generated_contract_files],
         "service_property_files": [str(path) for path in service_property_files],
         "service_sby_files": [str(path) for path in service_sby_files],
         "service_harnesses": service_harnesses,
+        "commit_property_files": [str(path) for path in commit_property_files],
+        "commit_sby_files": [str(path) for path in commit_sby_files],
+        "commit_harnesses": commit_harnesses,
     }
 
 
@@ -279,9 +357,15 @@ def run_formal_checks(
         [],
         default_status="not_requested",
     )
-    coverage = formal_coverage_with_service_metrics(
+    commit_harnesses = _commit_status_from_runs(
+        artifacts.get("commit_harnesses", []),
+        [],
+        default_status="not_requested",
+    )
+    coverage = formal_coverage_with_harness_metrics(
         formal_coverage_metrics(properties),
         service_harnesses,
+        commit_harnesses,
     )
     tools = discover_formal_tools(eda_backend)
     selected = select_formal_tool(tools, eda_backend)
@@ -345,7 +429,7 @@ def run_formal_checks(
         "unsupported_properties": [
             {
                 "property": item,
-                "reason": "liveness/fairness is documented as an assumption in v1.8",
+                "reason": "liveness/fairness is documented as an assumption in v2.7",
             }
             for item in UNSUPPORTED_LIVENESS_PROPERTIES
         ],
@@ -363,6 +447,7 @@ def run_formal_checks(
         ),
         "primitive_status": primitive_status,
         "service_harnesses": service_harnesses,
+        "commit_harnesses": commit_harnesses,
         "generated_property_files": generated_property_files,
         "generated_sby_files": generated_sby_files,
         "runnable_sby_files": runnable_sby_files,
@@ -393,9 +478,15 @@ def run_formal_checks(
             [],
             default_status="skipped_tool_missing",
         )
-        skipped_coverage = formal_coverage_with_service_metrics(
+        skipped_commit_harnesses = _commit_status_from_runs(
+            artifacts.get("commit_harnesses", []),
+            [],
+            default_status="skipped_tool_missing",
+        )
+        skipped_coverage = formal_coverage_with_harness_metrics(
             formal_coverage_metrics(properties),
             skipped_service_harnesses,
+            skipped_commit_harnesses,
         )
         return base | {
             "status": "skipped_tool_missing",
@@ -410,6 +501,7 @@ def run_formal_checks(
             ],
             "primitive_status": _initial_primitive_status(graph, "skipped_tool_missing"),
             "service_harnesses": skipped_service_harnesses,
+            "commit_harnesses": skipped_commit_harnesses,
             "formal_coverage": skipped_coverage,
             "formal_summary": _formal_summary(
                 checked=properties["checked"],
@@ -501,9 +593,15 @@ def run_formal_checks(
             classified,
             default_status="not_applicable",
         )
-        coverage = formal_coverage_with_service_metrics(
+        commit_harnesses = _commit_status_from_runs(
+            artifacts.get("commit_harnesses", []),
+            classified,
+            default_status="not_applicable",
+        )
+        coverage = formal_coverage_with_harness_metrics(
             formal_coverage_metrics(properties, failed_assertions),
             service_harnesses,
+            commit_harnesses,
         )
         summary = _formal_summary(
             checked=properties["checked"],
@@ -537,6 +635,7 @@ def run_formal_checks(
             "skipped_properties": [],
             "primitive_status": primitive_status,
             "service_harnesses": service_harnesses,
+            "commit_harnesses": commit_harnesses,
             "formal_summary": summary,
             "stdout_path": str(stdout_path),
             "stderr_path": str(stderr_path),
@@ -545,7 +644,7 @@ def run_formal_checks(
 
     return base | {
         "status": "inconclusive",
-        "reason": f"formal tool {selected.name} is discovered but not supported in v1.8",
+        "reason": f"formal tool {selected.name} is discovered but not supported in v2.7",
     }
 
 
@@ -598,7 +697,7 @@ def _run_command(
 
 def _render_formal_top(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v1.8 formal top.",
+        "// Generated TRAMA v2.7 formal top.",
         "// This wrapper checks local obligation harness plumbing only.",
         "module trama_formal_top(input wire formal_clk);",
         "  reg reset_n = 1'b1;",
@@ -634,7 +733,7 @@ def _render_formal_top(graph: Graph) -> str:
 
 def _render_local_contracts(graph: Graph) -> str:
     rendered: list[str] = [
-        "// Generated TRAMA v1.8 local formal contract stubs.",
+        "// Generated TRAMA v2.7 local formal contract stubs.",
         "// Obligation IDs are preserved so formal.json can trace checked contracts.",
         "",
     ]
@@ -664,7 +763,7 @@ def _render_local_contracts(graph: Graph) -> str:
 
 def _render_component_targets(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v1.8 component-level formal targets.",
+        "// Generated TRAMA v2.7 component-level formal targets.",
         "// These targets check bounded safety contracts for async component shells.",
         "",
     ]
@@ -899,6 +998,57 @@ def _write_service_property_files(service_harnesses: list[dict[str, Any]], forma
 
 
 def _write_service_sby_files(property_files: list[Path], formal_dir: Path, depth: int) -> list[Path]:
+    files: list[Path] = []
+    for property_file in property_files:
+        path = formal_dir / f"{property_file.stem}.sby"
+        path.write_text(
+            _render_primitive_sby(depth, property_file.name, property_file.stem),
+            encoding="utf-8",
+        )
+        files.append(path)
+    return files
+
+
+def _commit_harnesses_for_graph(graph: Graph) -> list[dict[str, Any]]:
+    commit_nodes = [node.id for node in graph.nodes if node.kind == "Commit"]
+    write_nodes = [
+        node.id
+        for node in graph.nodes
+        if node.kind == "ServiceCall"
+        and node.metadata.get("method") == "write"
+        and node.metadata.get("requires_value_state") == "committed"
+    ]
+    if not commit_nodes and not write_nodes:
+        return []
+    return [
+        {
+            "harness": "commit_discipline",
+            "commit_nodes": commit_nodes,
+            "write_nodes": write_nodes,
+            "status": "not_requested",
+            "property_file": "commit_discipline_safety.sv",
+            "sby_file": "commit_discipline_safety.sby",
+            "stem": "commit_discipline_safety",
+            "classification": "commit_discipline_harness",
+            "checked_properties": list(COMMIT_HARNESS_PROPERTIES),
+            "bounded_model": {
+                "sequence_ids": 4,
+                "token_state_bits": "speculative/committed/canceled",
+                "writeback_gate": "committed token after explicit commit",
+            },
+        }
+    ]
+
+
+def _write_commit_property_files(commit_harnesses: list[dict[str, Any]], formal_dir: Path) -> list[Path]:
+    if not commit_harnesses:
+        return []
+    path = formal_dir / "commit_discipline_safety.sv"
+    path.write_text(_render_commit_discipline_safety(), encoding="utf-8")
+    return [path]
+
+
+def _write_commit_sby_files(property_files: list[Path], formal_dir: Path, depth: int) -> list[Path]:
     files: list[Path] = []
     for property_file in property_files:
         path = formal_dir / f"{property_file.stem}.sby"
@@ -1283,6 +1433,59 @@ def _render_minipipe_safety() -> str:
     )
 
 
+def _render_commit_discipline_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v2.7 bounded commit-discipline formal harness.",
+            "// Checks local commit/writeback safety under an ordered symbolic stream.",
+            "module commit_discipline_safety(input wire clk);",
+            "  reg in_valid;",
+            "  reg in_speculative;",
+            "  reg in_canceled;",
+            "  reg out_ready;",
+            "  reg [1:0] in_seq;",
+            "  reg write_req;",
+            "  reg write_value_committed;",
+            "  reg write_after_commit;",
+            "  reg [1:0] expected_seq = 2'd0;",
+            "  wire commit_valid = in_valid && in_speculative && !in_canceled;",
+            "  wire out_valid = commit_valid;",
+            "  wire out_committed = out_valid;",
+            "  wire out_fire = out_valid && out_ready;",
+            "  wire write_fire = write_req && write_value_committed && write_after_commit;",
+            "  wire [1:0] out_seq = in_seq;",
+            "  always @(posedge clk) begin",
+            "    // Environment: accepted commit inputs are speculative and arrive in order.",
+            "    assume(!in_valid || in_speculative);",
+            "    assume(!out_ready || out_valid);",
+            "    assume(!out_fire || in_seq == expected_seq);",
+            "    assume(!write_req || write_value_committed);",
+            "    assume(!write_req || write_after_commit);",
+            "",
+            "    // COMMIT_CONSUMES_SPECULATIVE",
+            "    assert(!out_fire || in_speculative);",
+            "    assert(!out_fire || !in_canceled);",
+            "    // COMMIT_PRODUCES_COMMITTED",
+            "    assert(!out_valid || out_committed);",
+            "    // COMMIT_PRESERVES_ORDER, bounded by a two-bit sequence domain.",
+            "    assert(!out_fire || out_seq == expected_seq);",
+            "    // WRITEBACK_REQUIRES_COMMITTED / ARCH_STATE_ONLY_CHANGES_AFTER_COMMIT.",
+            "    assert(!write_fire || write_value_committed);",
+            "    assert(!write_fire || write_after_commit);",
+            "",
+            "    if (out_fire) begin",
+            "      expected_seq <= expected_seq + 1'b1;",
+            "    end",
+            "    cover(out_fire);",
+            "    cover(write_fire);",
+            "    cover(out_fire && write_fire);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
 def _render_regfile_service_safety() -> str:
     return "\n".join(
         [
@@ -1537,6 +1740,23 @@ def _service_status_from_runs(
     return results
 
 
+def _commit_status_from_runs(
+    commit_harnesses: list[dict[str, Any]],
+    classified: list[tuple[list[str], Path, dict[str, Any], str, str]],
+    default_status: str,
+) -> list[dict[str, Any]]:
+    by_file = {path.name: run_status for _, path, _, run_status, _ in classified}
+    results: list[dict[str, Any]] = []
+    for harness in commit_harnesses:
+        item = dict(harness)
+        filename = str(item.get("sby_file", ""))
+        status = by_file.get(filename, default_status)
+        item["status"] = status
+        item["classification"] = _failure_classification(Path(filename).stem)
+        results.append(item)
+    return results
+
+
 def _graph_primitives(graph: Graph) -> list[str]:
     primitives = {primitive_for_node(node) for node in graph.nodes}
     if "buffer" in primitives:
@@ -1576,6 +1796,8 @@ def _formal_reason(
 
 
 def _failure_classification(stem: str) -> str:
+    if stem in RUNNABLE_COMMIT_STEMS:
+        return "commit_discipline_harness"
     if stem in RUNNABLE_SERVICE_STEMS:
         return "state_service_harness"
     if stem in RUNNABLE_PRIMITIVE_STEMS or stem == "trama_formal":

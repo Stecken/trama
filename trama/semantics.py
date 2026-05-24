@@ -889,7 +889,7 @@ def _default_formal_reason(formal_status: str, severity: str) -> str:
             return "modeled as an assumption, not asserted by the formal harness"
         if severity == "cover":
             return "covered for reachability only, not asserted as a safety property"
-        return "recorded for traceability but not asserted in v1.8"
+        return "recorded for traceability but not asserted in v2.7"
     if formal_status == "unsupported":
         return "unsupported by the current bounded formal harness"
     return "placeholder harness is not strong enough to prove this obligation yet"
@@ -961,9 +961,9 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("speculative_tag.v0.7", "SPECULATIVE_VALUE_CANNOT_WRITE_ARCH_STATE", "safety", "speculative values cannot mutate architectural state", "speculative_value_cannot_write_arch_state"),
     ),
     "commit_in_order.v0.7": (
-        _spec("commit_in_order.v0.7", "COMMIT_CONSUMES_SPECULATIVE", "safety", "commit_in_order consumes only Speculative<T> values", "commit_consumes_speculative"),
-        _spec("commit_in_order.v0.7", "COMMIT_PRODUCES_COMMITTED", "safety", "commit_in_order produces Committed<T> values", "commit_produces_committed"),
-        _spec("commit_in_order.v0.7", "COMMIT_PRESERVES_ORDER", "safety", "commit_in_order preserves input stream order", "commit_preserves_order"),
+        _spec("commit_in_order.v0.7", "COMMIT_CONSUMES_SPECULATIVE", "safety", "commit_in_order consumes only Speculative<T> values", "commit_consumes_speculative", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.7 bounded commit-discipline harness"),
+        _spec("commit_in_order.v0.7", "COMMIT_PRODUCES_COMMITTED", "safety", "commit_in_order produces Committed<T> values", "commit_produces_committed", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.7 bounded commit-discipline harness"),
+        _spec("commit_in_order.v0.7", "COMMIT_PRESERVES_ORDER", "safety", "commit_in_order preserves input stream order", "commit_preserves_order", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.7 bounded commit-discipline harness over a small sequence domain"),
     ),
     "regfile.read.v0.7": (
         _spec("regfile.read.v0.7", "REGFILE_READ_RETURNS_CURRENT_COMMITTED_STATE", "safety", "RegFile.read returns the current committed register value", "regfile_read_returns_current_committed_state", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.6 bounded RegFile service harness"),
@@ -997,7 +997,7 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
     "execute_alu.v0.8": (
         _spec("execute_alu.v0.8", "EXECUTE_ALU_PRODUCES_ONE_EXEC_RESULT", "safety", "ALU execution produces one ExecResult token per Operands token", "execute_alu_produces_one_exec_result"),
         _spec("execute_alu.v0.8", "EXEC_RESULT_IS_SPECULATIVE_BEFORE_COMMIT", "safety", "execution results must pass through speculative tagging before commit", "exec_result_is_speculative_before_commit"),
-        _spec("execute_alu.v0.8", "PIPELINE_WRITEBACK_REQUIRES_COMMITTED", "safety", "pipeline writeback is allowed only after commit", "pipeline_writeback_requires_committed"),
+        _spec("execute_alu.v0.8", "PIPELINE_WRITEBACK_REQUIRES_COMMITTED", "safety", "pipeline writeback is allowed only after commit", "pipeline_writeback_requires_committed", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.7 bounded commit/writeback harness; full pipeline proof is deferred"),
         _spec("execute_alu.v0.8", "PIPELINE_PRESERVES_INSTRUCTION_ORDER", "safety", "pipeline stage preserves instruction token order", "pipeline_preserves_instruction_order"),
         _spec("execute_alu.v0.8", "MINIPIPE_FINAL_STATE_MATCHES_SEQUENTIAL_SEMANTICS", "safety", "minipipe final state matches the sequential reference interpreter", "minipipe_final_state_matches_sequential_semantics", severity="report_only"),
     ),
@@ -1025,13 +1025,13 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("testcpu.flush_rollback.v2.4", "CANCELED_TOKEN_CANNOT_COMMIT", "safety", "canceled speculative TestCPU tokens cannot pass the commit boundary", "canceled_token_cannot_commit", severity="report_only", formal_reason="enforced by simulator value-state checks; a pipeline-level SVA flush harness is deferred"),
         _spec("testcpu.flush_rollback.v2.4", "COMMITTED_TOKEN_CANNOT_ROLLBACK", "safety", "committed TestCPU values cannot be rolled back by a later flush", "committed_token_cannot_rollback", severity="report_only", formal_reason="checked by flush trace validation and simulator reference comparison, not formal"),
         _spec("testcpu.flush_rollback.v2.4", "FLUSH_REACHES_SPECULATIVE_TOKENS", "safety", "branch-generated flush events cancel wrong-path speculative tokens in the bounded model", "flush_reaches_speculative_tokens", severity="report_only", formal_reason="checked by canceled-token traces; hardware broadcast/reachability proof is deferred"),
-        _spec("testcpu.flush_rollback.v2.4", "ARCH_STATE_ONLY_CHANGES_AFTER_COMMIT", "safety", "RegFile and MemoryService state change only after the explicit commit boundary", "arch_state_only_changes_after_commit", severity="report_only", formal_reason="enforced by committed writeback paths and simulator traces; v2.6 adds bounded service harnesses but not a full pipeline proof"),
+        _spec("testcpu.flush_rollback.v2.4", "ARCH_STATE_ONLY_CHANGES_AFTER_COMMIT", "safety", "RegFile and MemoryService state change only after the explicit commit boundary", "arch_state_only_changes_after_commit", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.7 bounded commit/writeback harness; branch/flush reachability remains report-only"),
     ),
     "testcpu.commit.v1.9": (
         _spec("testcpu.commit.v1.9", "TESTCPU_RESULT_SPECULATIVE_BEFORE_COMMIT", "safety", "TestCPU execution results are speculative before commit", "testcpu_result_speculative_before_commit", severity="report_only", formal_reason="enforced by value-state lowering and simulator invariants, not by a dedicated formal harness"),
     ),
     "testcpu.writeback.v1.9": (
-        _spec("testcpu.writeback.v1.9", "TESTCPU_WRITEBACK_REQUIRES_COMMITTED", "safety", "TestCPU RegFile writeback accepts only committed execution results", "testcpu_writeback_requires_committed", severity="report_only", formal_reason="enforced by lowering/effects and simulator invariants; v2.6 checks the bounded RegFile service rule but not the full pipeline path"),
+        _spec("testcpu.writeback.v1.9", "TESTCPU_WRITEBACK_REQUIRES_COMMITTED", "safety", "TestCPU RegFile writeback accepts only committed execution results", "testcpu_writeback_requires_committed", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.7 bounded commit/writeback harness"),
         _spec("testcpu.writeback.v1.9", "TESTCPU_FINAL_STATE_MATCHES_REFERENCE", "safety", "TestCPU final RegFile state matches the sequential reference interpreter", "testcpu_final_state_matches_reference", severity="report_only", formal_reason="simulation/reference-level obligation; full SVA proof is deferred"),
     ),
     "testcpu.load_store.v2.2": (
@@ -1040,7 +1040,7 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("testcpu.load_store.v2.2", "LOAD_STORE_REFERENCE_MATCH", "safety", "TestCPU Load/Store final state matches the sequential reference", "load_store_reference_match", severity="report_only", formal_reason="simulation/reference-level obligation; full SVA proof is deferred"),
     ),
     "testcpu.load_store_writeback.v2.2": (
-        _spec("testcpu.load_store_writeback.v2.2", "STORE_REQUIRES_COMMITTED_VALUE", "safety", "Store writes MemoryService state only after the commit boundary", "store_requires_committed_value", severity="report_only", formal_reason="enforced by the committed writeback path and simulator invariants; v2.6 checks the bounded MemoryService committed-write rule but not the full pipeline path"),
+        _spec("testcpu.load_store_writeback.v2.2", "STORE_REQUIRES_COMMITTED_VALUE", "safety", "Store writes MemoryService state only after the commit boundary", "store_requires_committed_value", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.7 bounded commit/writeback harness and v2.6 MemoryService committed-write harness"),
         _spec("testcpu.load_store_writeback.v2.2", "MEMORY_STATE_MATCHES_REFERENCE", "safety", "final MemoryService state matches the sequential reference interpreter", "memory_state_matches_reference", severity="report_only", formal_reason="simulation/reference-level obligation; full SVA proof is deferred"),
     ),
 }

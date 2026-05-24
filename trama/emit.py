@@ -941,6 +941,7 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 "    architectural state checked ratio: "
                 f"{coverage.get('architectural_state_checked_ratio')}"
             )
+            lines.append(f"    commit checked ratio: {coverage.get('commit_checked_ratio')}")
             lines.append(
                 "    state-service harnesses: "
                 f"total={coverage.get('service_harnesses_total')} "
@@ -948,6 +949,14 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 f"passed={coverage.get('service_harnesses_passed')} "
                 f"failed={coverage.get('service_harnesses_failed')} "
                 f"skipped={coverage.get('service_harnesses_skipped')}"
+            )
+            lines.append(
+                "    commit-discipline harnesses: "
+                f"total={coverage.get('commit_harnesses_total')} "
+                f"checked={coverage.get('commit_harnesses_checked')} "
+                f"passed={coverage.get('commit_harnesses_passed')} "
+                f"failed={coverage.get('commit_harnesses_failed')} "
+                f"skipped={coverage.get('commit_harnesses_skipped')}"
             )
             lines.append("    incomplete reason summary:")
             for reason in coverage.get("incomplete_reason_summary", []):
@@ -1018,6 +1027,16 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 lines.append(
                     f"    {item.get('service_type')}: {item.get('status')} "
                     f"services={','.join(item.get('service_ids', []))} "
+                    f"property={item.get('property_file')}"
+                )
+        commit_harnesses = formal_result.get("commit_harnesses") or []
+        if commit_harnesses:
+            lines.append("  commit-discipline harnesses:")
+            for item in commit_harnesses:
+                lines.append(
+                    f"    {item.get('harness')}: {item.get('status')} "
+                    f"commits={','.join(item.get('commit_nodes', [])) or 'none'} "
+                    f"writes={','.join(item.get('write_nodes', [])) or 'none'} "
                     f"property={item.get('property_file')}"
                 )
         failed_assertions = formal_result.get("failed_assertions") or []

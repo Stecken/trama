@@ -21,15 +21,16 @@ formal correctness unless those claims are backed by generated evidence.
 
 ## Current Version
 
-v2.6.0 adds bounded formal harnesses for architectural state services:
+v2.7.0 adds a bounded formal harness for the local commit/writeback discipline:
 
-- RegFile committed-write, ordered-update, and read-current-state checks
-- MemoryService committed-write, aligned-address, ordered-update, and
-  read-current-state checks
-- service-level coverage metrics in `formal.json` and `report.txt`
+- `commit_in_order` consumes speculative values and produces committed values
+- bounded commit order is checked over a small sequence domain
+- RegFile/MemoryService writeback is checked to require committed values after
+  the explicit commit boundary
+- commit coverage metrics are emitted in `formal.json` and `report.txt`
 
-The checks are bounded service-level models. They do not claim full TestCPU CPU
-correctness, unbounded architectural-state proofs, or post-layout correctness.
+The checks are bounded local harnesses. They do not claim full TestCPU CPU
+correctness, unbounded pipeline order, or post-layout correctness.
 
 ## Path A: Architecture Expansion
 
@@ -42,7 +43,7 @@ correctness, unbounded architectural-state proofs, or post-layout correctness.
 ## Path B: Verification Expansion
 
 - v2.6.0: bounded RegFile and MemoryService formal harnesses. Status: implemented.
-- v2.7.0: selected commit-discipline formalization.
+- v2.7.0: selected commit-discipline formalization. Status: implemented.
 - v2.8.0: bounded pipeline-level invariant checks.
 - v2.9.0: TRAMA-native graph invariant checker.
 

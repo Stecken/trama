@@ -465,6 +465,63 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         for limitation in asic_flow.get("limitations", []):
             lines.append(f"    {limitation}")
 
+    lines.extend(["", "Synthesis and Post-Synthesis Validation:"])
+    synthesis = report.synthesis_result
+    if synthesis is None:
+        lines.append("  synthesis requested: no")
+        lines.append("  tool used/skipped: not requested")
+        lines.append("  syntax status: not run")
+        lines.append("  synthesis status: not run")
+        lines.append("  synthesized netlist: none")
+        lines.append("  post-synthesis simulation status: not run")
+        lines.append("  equivalence status: not run")
+    else:
+        lines.append("  synthesis requested: yes")
+        lines.append(f"  tool used/skipped: {synthesis.get('selected_tool') or 'skipped'}")
+        synthesis_status = synthesis.get("status")
+        syntax_status = (
+            "passed"
+            if synthesis_status in {"syntax_passed", "synthesis_passed", "post_synth_sim_passed"}
+            else synthesis_status
+        )
+        lines.append(f"  syntax status: {syntax_status}")
+        lines.append(f"  synthesis status: {synthesis_status}")
+        if synthesis.get("reason"):
+            lines.append(f"  reason: {synthesis.get('reason')}")
+        lines.append(
+            "  synthesized netlist: "
+            + (synthesis.get("generated_netlist_path") or "none")
+        )
+        post = synthesis.get("post_synth_equivalence")
+        if post is None:
+            lines.append("  post-synthesis simulation status: not requested")
+            lines.append("  equivalence status: not run")
+        else:
+            lines.append(f"  post-synthesis simulation status: {post.get('status')}")
+            lines.append(f"  equivalence status: {post.get('status')}")
+            if post.get("reason"):
+                lines.append(f"  post-synthesis reason: {post.get('reason')}")
+        stats = synthesis.get("area_stat_summary") or {}
+        if stats:
+            lines.append("  area/stat summary:")
+            for key, value in sorted(stats.items()):
+                lines.append(f"    {key}: {value}")
+        else:
+            lines.append("  area/stat summary: none")
+        warnings = synthesis.get("warnings") or []
+        if warnings:
+            lines.append("  warnings:")
+            for warning in warnings:
+                lines.append(f"    {warning}")
+        errors = synthesis.get("errors") or []
+        if errors:
+            lines.append("  errors:")
+            for error in errors:
+                lines.append(f"    {error}")
+        lines.append("  limitations:")
+        for limitation in synthesis.get("limitations", []):
+            lines.append(f"    {limitation}")
+
     lines.extend(["", "HDL Simulation Equivalence:"])
     equivalence = report.hdl_equivalence
     if equivalence is None:

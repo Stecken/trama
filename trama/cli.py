@@ -13,6 +13,11 @@ from .hdl_sim import normalize_tnet_observables, run_hdl_equivalence, write_equi
 from .lower import lower_program
 from .parser import parse_program
 from .simulator import simulate_tnet
+from .synthesis import (
+    run_synthesis_validation,
+    write_post_synth_equivalence_json,
+    write_synthesis_json,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -41,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
         choices=["true", "false"],
         help="Whether the ASIC package should be marked clockless",
     )
+    parser.add_argument("--synth", action="store_true", help="Run syntax/synthesis validation when Yosys is available")
+    parser.add_argument("--require-synth", action="store_true", help="Fail if synthesis validation cannot run successfully")
+    parser.add_argument("--post-synth-sim", action="store_true", help="Run post-synthesis observable simulation when possible")
+    parser.add_argument("--require-post-synth-sim", action="store_true", help="Fail if post-synthesis simulation cannot pass")
     parser.add_argument("--trace", action="store_true", help="Include abstract simulation trace entries")
     parser.add_argument("--max-steps", type=int, default=1000, help="Maximum abstract simulation steps")
     parser.add_argument("-o", "--out", default="build/trama", help="Output directory")
@@ -57,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     equivalence = None
     formal_result = None
     asic_flow = None
+    synthesis_result = None
 
     if args.simulate:
         fixture_path = Path(args.simulate)
@@ -107,7 +117,14 @@ def main(argv: list[str] | None = None) -> int:
         report.formal_result = formal_result
         write_formal_json(out_dir / "formal.json", formal_result)
 
-    should_run_asic_flow = args.asic_flow or args.require_asic_flow
+    should_run_asic_flow = (
+        args.asic_flow
+        or args.require_asic_flow
+        or args.synth
+        or args.require_synth
+        or args.post_synth_sim
+        or args.require_post_synth_sim
+    )
     if should_run_asic_flow:
         asic_flow = run_asic_flow(
             graph=graph,
@@ -121,6 +138,35 @@ def main(argv: list[str] | None = None) -> int:
         )
         report.asic_flow = asic_flow
         write_asic_flow_json(out_dir / "asic" / "reports" / "asic_flow.json", asic_flow)
+
+    should_run_synthesis = (
+        args.synth
+        or args.require_synth
+        or args.post_synth_sim
+        or args.require_post_synth_sim
+    )
+    if should_run_synthesis:
+        synthesis_result = run_synthesis_validation(
+            graph=graph,
+            out_dir=out_dir,
+            source_file=str(source_path),
+            entry=args.entry or graph.function,
+            simulation=simulation,
+            require_synth=args.require_synth,
+            post_synth_sim=args.post_synth_sim,
+            require_post_synth_sim=args.require_post_synth_sim,
+        )
+        report.synthesis_result = synthesis_result
+        write_synthesis_json(
+            out_dir / "asic" / "reports" / "synthesis.json",
+            synthesis_result,
+        )
+        post_synth_equivalence = synthesis_result.get("post_synth_equivalence")
+        if post_synth_equivalence is not None:
+            write_post_synth_equivalence_json(
+                out_dir / "asic" / "reports" / "post_synth_equivalence.json",
+                post_synth_equivalence,
+            )
 
     (out_dir / "report.txt").write_text(emit_report(graph, report), encoding="utf-8")
 
@@ -156,5 +202,25 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.require_asic_flow and asic_flow.get("status") != "passed":
             print(f"required ASIC flow did not pass: {asic_flow.get('reason')}")
+            return 1
+    if synthesis_result is not None:
+        print(
+            "synthesis: "
+            f"status={synthesis_result.get('status')}, tool={synthesis_result.get('selected_tool')}"
+        )
+        synth_ok = synthesis_result.get("status") in {
+            "syntax_passed",
+            "synthesis_passed",
+            "post_synth_sim_passed",
+        }
+        if args.require_synth and not synth_ok:
+            print(f"required synthesis did not pass: {synthesis_result.get('reason')}")
+            return 1
+        post = synthesis_result.get("post_synth_equivalence")
+        if args.require_post_synth_sim and (
+            post is None or post.get("status") != "post_synth_sim_passed"
+        ):
+            reason = post.get("reason") if post else "post-synthesis simulation was not run"
+            print(f"required post-synthesis simulation did not pass: {reason}")
             return 1
     return 0

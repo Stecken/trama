@@ -24,6 +24,7 @@ class AnalysisReport:
     hdl_equivalence: Any = None
     formal_result: Any = None
     asic_flow: Any = None
+    synthesis_result: Any = None
     notes: List[str] = field(default_factory=list)
 
     @property

@@ -13,7 +13,7 @@ from .model import Graph
 
 
 ASIC_FLOW_LIMITATIONS = [
-    "v1.2 packages TRAMA HDL for synthesis experiments; it is not a tapeout flow",
+    "v1.3 packages TRAMA HDL for synthesis experiments; it is not a tapeout flow",
     "bundled-data delay matching and post-layout validation are not yet automated",
     "physical timing, metastability, and silicon correctness are not proven",
     "constraints are explicit placeholders for asynchronous timing assumptions",
@@ -108,6 +108,7 @@ def generate_asic_project(
         "constraints": asic_dir / "constraints",
         "flow": asic_dir / "flow",
         "reports": asic_dir / "reports",
+        "synth": asic_dir / "synth",
     }
     for directory in directories.values():
         directory.mkdir(parents=True, exist_ok=True)
@@ -215,7 +216,7 @@ def _run_yosys_only(base: dict[str, Any], yosys: str, asic_dir: Path) -> dict[st
     )
     status = "passed" if result["returncode"] == 0 else "failed"
     reason = "" if status == "passed" else "yosys synthesis-only flow failed"
-    area_report = asic_dir / "reports" / "yosys_stat.txt"
+    area_report = asic_dir / "synth" / "yosys_stats.txt"
     reports = [str(report_path)]
     if area_report.exists():
         reports.append(str(area_report))
@@ -275,7 +276,7 @@ def _render_timing_assumptions() -> str:
     lines = [
         "# TRAMA Async Timing Assumptions",
         "",
-        "This directory contains placeholder constraints for the v1.2 ASIC-flow prototype.",
+        "This directory contains placeholder constraints for the v1.3 ASIC-flow prototype.",
         "They document assumptions; they do not complete physical timing closure.",
         "",
         "## Assumptions",
@@ -308,7 +309,7 @@ def _render_timing_assumptions() -> str:
 def _render_async_sdc(clockless: bool) -> str:
     return "\n".join(
         [
-            "# TRAMA v1.2 asynchronous placeholder constraints.",
+            "# TRAMA v1.3 asynchronous placeholder constraints.",
             "# These constraints are intentionally incomplete.",
             "# They document source-level clockless semantics and bundled-data assumptions.",
             f"# clockless_design = {str(clockless).lower()}",
@@ -342,7 +343,8 @@ def _render_yosys_script(top_module: str) -> str:
             "proc",
             "opt",
             "check",
-            "tee -o ../reports/yosys_stat.txt stat",
+            "tee -o ../synth/yosys_stats.txt stat",
+            "write_verilog -noattr ../synth/top_synth.v",
             "",
         ]
     )

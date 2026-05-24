@@ -61,6 +61,10 @@ TRAMA v1.2 adds an ASIC-flow prototype that packages generated HDL, component
 library files, constraints, and flow metadata. See
 [docs/ASIC_FLOW_PROTOTYPE.md](docs/ASIC_FLOW_PROTOTYPE.md).
 
+TRAMA v1.3 adds synthesis-aware validation and post-synthesis comparison
+plumbing. See
+[docs/SYNTHESIS_AND_POST_SYNTHESIS_VALIDATION.md](docs/SYNTHESIS_AND_POST_SYNTHESIS_VALIDATION.md).
+
 Run an example:
 
 ```powershell
@@ -76,6 +80,7 @@ python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json
 python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json --hdl-sim --equivalence -o build/minipipe
 python -m trama examples/minipipe.trama --formal -o build/minipipe_formal
 python -m trama examples/minipipe.trama --asic-flow -o build/minipipe_asic
+python -m trama examples/minipipe.trama --asic-flow --synth -o build/minipipe_synth
 ```
 
 Run tests:

@@ -118,6 +118,11 @@ redirects. It records canceled wrong-path tokens, rejects canceled tokens at
 commit, and keeps the hardware/formal claims conservative. See
 [docs/ROLLBACK_AND_FLUSH.md](docs/ROLLBACK_AND_FLUSH.md).
 
+TRAMA v2.5 adds a tiny RISC-V-like structured-token subset over TestCPU:
+`ADD`, `ADDI`, `SUB`, `AND`, `OR`, `XOR`, `LW`, `SW`, `BEQ`, and `BNE`.
+It does not implement binary RISC-V decoding or full ISA semantics. See
+[docs/TINY_RISCV_SUBSET.md](docs/TINY_RISCV_SUBSET.md).
+
 Run an example:
 
 ```powershell
@@ -139,6 +144,7 @@ python -m trama examples/memory_service.trama --simulate examples/memory_service
 python -m trama examples/testcpu_load_store.trama --simulate examples/testcpu_load_store.inputs.json --activity --energy -o build/testcpu_load_store_energy
 python -m trama examples/testcpu_branch.trama --simulate examples/testcpu_branch.inputs.json --activity --energy -o build/testcpu_branch_energy
 python -m trama examples/testcpu_flush.trama --simulate examples/testcpu_flush.inputs.json -o build/testcpu_flush
+python -m trama examples/tiny_riscv.trama --simulate examples/tiny_riscv.inputs.json --activity --energy -o build/tiny_riscv_energy
 python -m trama doctor --eda-backend auto -o build/toolchain
 python -m trama compile examples/source/execute.trama --entry execute --out build/execute_source
 python -m trama compile examples/source/event_pipeline.trama --entry pipeline --out build/event_pipeline_source
@@ -190,7 +196,6 @@ joule-level measurements and should not be read as silicon power claims.
 ## Roadmap And Version History
 
 The current development roadmap is tracked in
-[docs/ROADMAP.md](docs/ROADMAP.md). v2.4 continues the
-architecture-expansion path by adding bounded Flush/Rollback traces for
-wrong-path tokens. Tiny RISC-V-like mapping remains future work until its own
-version is implemented and verified.
+[docs/ROADMAP.md](docs/ROADMAP.md). v2.5 closes the first architecture
+expansion path with a tiny RISC-V-like structured-token subset. The next work
+items move into stronger verification harnesses and graph-level invariants.

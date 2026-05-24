@@ -613,6 +613,55 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         ):
             lines.append(f"    {limitation}")
 
+    if _is_tiny_riscv_graph_or_run(graph, report.simulation):
+        lines.extend(["", "Tiny RISC-V-like Subset:"])
+        simulation = report.simulation
+        lines.append("  structured tokens: yes")
+        lines.append("  binary encoding: deferred")
+        lines.append("  full RISC-V claim: no")
+        if simulation is None:
+            lines.append("  simulation: not run")
+            lines.append("  instruction count: not run")
+            lines.append("  reference match: not run")
+        else:
+            instructions = [
+                entry.get("instr")
+                for entry in simulation.instruction_trace
+                if isinstance(entry.get("instr"), dict)
+            ]
+            histogram = Counter(str(instr.get("op")) for instr in instructions)
+            lines.append("  simulation: run")
+            lines.append(f"  executed instruction count: {len(instructions)}")
+            lines.append("  source opcode histogram:")
+            if histogram:
+                for op, count in sorted(histogram.items()):
+                    lines.append(f"    {op}: {count}")
+            else:
+                lines.append("    none")
+            lines.append(f"  memory reads: {len(simulation.memory_read_trace)}")
+            lines.append(f"  memory writes: {len(simulation.memory_write_trace)}")
+            lines.append(f"  branches: {len([entry for entry in simulation.branch_decision_trace if entry.get('op') in {'Beq', 'Bne'}])}")
+            lines.append(f"  final register state: {simulation.final_register_state}")
+            if simulation.final_memory_state:
+                lines.append(f"  final memory state: {simulation.final_memory_state}")
+            lines.append(f"  reference match: {simulation.reference_match}")
+            if simulation.memory_reference_match is not None:
+                lines.append(f"  memory reference match: {simulation.memory_reference_match}")
+            if simulation.pc_reference_match is not None:
+                lines.append(f"  PC reference match: {simulation.pc_reference_match}")
+        if report.energy_result is None:
+            lines.append("  energy per instruction: not run")
+        else:
+            lines.append(f"  energy per instruction: {report.energy_result.get('energy_per_instruction')}")
+        lines.append("  limitations:")
+        for limitation in (
+            "structured instruction tokens only; no binary RISC-V decoder",
+            "subset is ADD/ADDI/SUB/AND/OR/XOR/LW/SW/BEQ/BNE",
+            "JAL, CSR, traps, privilege, atomics, compressed instructions, and full memory model are deferred",
+            "correctness is simulation/reference-level, not full ISA formal proof",
+        ):
+            lines.append(f"    {limitation}")
+
     if report.simulation is not None and (
         report.simulation.flush_trace
         or report.simulation.rollback_trace
@@ -1763,6 +1812,12 @@ def _obligation_expression(
         return "1'b1"
     if obligation == "MAX_STEPS_PREVENTS_INFINITE_LOOP":
         return "1'b1"
+    if obligation == "TINY_RISCV_STRUCTURED_TOKEN_MAPPING":
+        return "1'b1"
+    if obligation == "TINY_RISCV_REFERENCE_MATCH":
+        return "1'b1"
+    if obligation == "TINY_RISCV_BINARY_ENCODING_DEFERRED":
+        return "1'b1"
     if obligation == "CANCELED_TOKEN_CANNOT_COMMIT":
         return "1'b1"
     if obligation == "COMMITTED_TOKEN_CANNOT_ROLLBACK":
@@ -1804,9 +1859,22 @@ def _linearity_exception_text(node: Node) -> str:
 
 
 def _is_testcpu_graph(graph: Graph) -> bool:
-    if graph.function == "testcpu":
+    if graph.function in {"testcpu", "tiny_riscv"}:
         return True
     return any(node.metadata.get("demonstrator") == "TestCPU" for node in graph.nodes)
+
+
+def _is_tiny_riscv_graph_or_run(graph: Graph, simulation: object | None) -> bool:
+    if graph.function == "tiny_riscv":
+        return True
+    tiny_ops = {"ADD", "ADDI", "SUB", "AND", "OR", "XOR", "LW", "SW", "BEQ", "BNE"}
+    if simulation is None or not hasattr(simulation, "instruction_trace"):
+        return False
+    for entry in getattr(simulation, "instruction_trace", []):
+        instr = entry.get("instr") if isinstance(entry, dict) else None
+        if isinstance(instr, dict) and instr.get("op") in tiny_ops:
+            return True
+    return False
 
 
 def _arch_state_safety_passed(safety: dict[str, object]) -> bool:

@@ -662,6 +662,28 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
         ),
         lowering_tests=("TestCPU control-flow semantics are attached to ExecuteAlu metadata",),
     ),
+    "testcpu.tiny_riscv.v2.5": OperatorSemantics(
+        id="testcpu.tiny_riscv.v2.5",
+        operator="testcpu.tiny_riscv_mapping",
+        inputs_outputs="Stream<structured tiny RISC-V-like Instr> -> TestCPU pipeline semantics",
+        token_consumption="Consumes one structured tiny RISC-V-like instruction token per executed pipeline firing.",
+        token_production="Produces the same TestCPU execution result shape as the mapped TestCPU instruction.",
+        ordering="Uses the TestCPU reference PC and commit ordering.",
+        backpressure="Uses the surrounding TestCPU pipeline backpressure.",
+        capacity="Introduces no hidden storage; binary decoding is intentionally absent.",
+        safety=(
+            "structured tokens map to documented TestCPU operations",
+            "final RegFile and MemoryService state match the reference interpreter",
+            "no binary RISC-V encoding support is claimed",
+        ),
+        liveness="No additional liveness is asserted beyond the bounded TestCPU simulation.",
+        obligations=(
+            "TINY_RISCV_STRUCTURED_TOKEN_MAPPING",
+            "TINY_RISCV_REFERENCE_MATCH",
+            "TINY_RISCV_BINARY_ENCODING_DEFERRED",
+        ),
+        lowering_tests=("tiny_riscv entry carries TestCPU tiny RISC-V mapping metadata",),
+    ),
     "testcpu.flush_rollback.v2.4": OperatorSemantics(
         id="testcpu.flush_rollback.v2.4",
         operator="testcpu.flush_rollback",
@@ -830,6 +852,7 @@ _GRAPH_SEMANTICS = {
     "testcpu.read_operands.v1.9",
     "testcpu.execute_alu.v1.9",
     "testcpu.control_flow.v2.3",
+    "testcpu.tiny_riscv.v2.5",
     "testcpu.flush_rollback.v2.4",
     "testcpu.commit.v1.9",
     "testcpu.writeback.v1.9",
@@ -992,6 +1015,11 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("testcpu.control_flow.v2.3", "PC_UPDATES_MATCH_REFERENCE", "safety", "TestCPU PC updates match the sequential reference interpreter", "pc_updates_match_reference", severity="report_only", formal_reason="simulation/reference-level obligation; full control-flow SVA proof is deferred"),
         _spec("testcpu.control_flow.v2.3", "INVALID_BRANCH_TARGET_REJECTED", "safety", "Jump and branch targets must be valid instruction indices or the one-past-end halt index", "invalid_branch_target_rejected", severity="report_only", formal_reason="enforced by reference/simulator validation, not by formal"),
         _spec("testcpu.control_flow.v2.3", "MAX_STEPS_PREVENTS_INFINITE_LOOP", "boundedness", "max_steps bounds nonterminating TestCPU control-flow simulations", "max_steps_prevents_infinite_loop", severity="report_only", formal_reason="bounded simulation policy; not an HDL safety assertion"),
+    ),
+    "testcpu.tiny_riscv.v2.5": (
+        _spec("testcpu.tiny_riscv.v2.5", "TINY_RISCV_STRUCTURED_TOKEN_MAPPING", "safety", "structured tiny RISC-V-like tokens map to documented TestCPU operations", "tiny_riscv_structured_token_mapping", severity="report_only", formal_reason="checked by the reference decoder and simulator traces; binary decoder formalization is deferred"),
+        _spec("testcpu.tiny_riscv.v2.5", "TINY_RISCV_REFERENCE_MATCH", "safety", "tiny RISC-V-like final RegFile and MemoryService state matches the sequential reference", "tiny_riscv_reference_match", severity="report_only", formal_reason="simulation/reference-level obligation; full ISA SVA proof is deferred"),
+        _spec("testcpu.tiny_riscv.v2.5", "TINY_RISCV_BINARY_ENCODING_DEFERRED", "assumption", "v2.5 uses structured instruction tokens and does not claim binary RISC-V decoding", "tiny_riscv_binary_encoding_deferred", severity="report_only", formal_reason="documentation/reporting obligation; no binary encoder or decoder is present"),
     ),
     "testcpu.flush_rollback.v2.4": (
         _spec("testcpu.flush_rollback.v2.4", "CANCELED_TOKEN_CANNOT_COMMIT", "safety", "canceled speculative TestCPU tokens cannot pass the commit boundary", "canceled_token_cannot_commit", severity="report_only", formal_reason="enforced by simulator value-state checks; a pipeline-level SVA flush harness is deferred"),

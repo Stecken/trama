@@ -1,0 +1,57 @@
+{
+  "instrs": [
+    {"op": "ADDI", "rd": 1, "rs1": 0, "imm": 100},
+    {"op": "ADDI", "rd": 2, "rs1": 0, "imm": 11},
+    {"op": "SW", "rs2": 2, "base": 1, "offset": 0},
+    {"op": "LW", "rd": 3, "base": 1, "offset": 0},
+    {"op": "ADDI", "rd": 4, "rs1": 3, "imm": 31},
+    {"op": "SW", "rs2": 4, "base": 1, "offset": 4},
+    {"op": "LW", "rd": 5, "base": 1, "offset": 4},
+    {"op": "ADD", "rd": 6, "rs1": 3, "rs2": 5},
+    {"op": "SUB", "rd": 7, "rs1": 6, "rs2": 3},
+    {"op": "AND", "rd": 8, "rs1": 6, "rs2": 7},
+    {"op": "OR", "rd": 9, "rs1": 8, "rs2": 3},
+    {"op": "XOR", "rd": 10, "rs1": 9, "rs2": 2},
+    {"op": "BEQ", "rs1": 10, "rs2": 8, "target": 15},
+    {"op": "ADDI", "rd": 11, "rs1": 0, "imm": 999},
+    {"op": "SW", "rs2": 11, "base": 1, "offset": 8},
+    {"op": "BNE", "rs1": 7, "rs2": 5, "target": 17},
+    {"op": "ADD", "rd": 12, "rs1": 6, "rs2": 7}
+  ],
+  "max_steps": 64,
+  "services": {
+    "regs0": {
+      "registers": {"0": 0}
+    },
+    "mem0": {
+      "memory": {
+        "100": 0,
+        "104": 0,
+        "108": 0
+      }
+    }
+  },
+  "expected": {
+    "final_registers": {
+      "0": 0,
+      "1": 100,
+      "2": 11,
+      "3": 11,
+      "4": 42,
+      "5": 42,
+      "6": 53,
+      "7": 42,
+      "8": 32,
+      "9": 43,
+      "10": 32,
+      "12": 95
+    },
+    "final_memory": {
+      "100": 11,
+      "104": 42,
+      "108": 0
+    },
+    "final_pc": 17,
+    "canceled_pcs": [13, 14]
+  }
+}

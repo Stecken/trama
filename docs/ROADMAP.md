@@ -21,17 +21,15 @@ formal correctness unless those claims are backed by generated evidence.
 
 ## Current Version
 
-v2.4.0 adds a bounded TestCPU Flush/Rollback trace model:
+v2.5.0 adds a tiny RISC-V-like structured-token subset on top of TestCPU:
 
-- branch-generated flush events
-- canceled wrong-path token traces
-- rollback traces for speculative tokens
-- rejection of canceled tokens at commit
-- validation that committed tokens are not rolled back
+- `ADD`, `ADDI`, `SUB`, `AND`, `OR`, `XOR`
+- `LW`, `SW`
+- `BEQ`, `BNE`
 
-The implementation is intentionally a simulator/reference MVP. It does not
-claim a hardware fetch queue, branch predictor, physical flush network, or
-complete control-flow SVA proof.
+The implementation maps structured tokens to existing TestCPU semantics. It
+does not claim binary RISC-V decoding, full ISA coverage, traps, privilege,
+CSRs, atomics, compressed instructions, or a complete ISA formal proof.
 
 ## Path A: Architecture Expansion
 
@@ -39,7 +37,7 @@ complete control-flow SVA proof.
 - v2.2.0: TestCPU Load/Store instructions using MemoryService. Status: implemented.
 - v2.3.0: minimal Branch/Jump with an honest PC/reference model. Status: implemented.
 - v2.4.0: explicit Flush/Rollback traces for canceled speculative tokens. Status: implemented.
-- v2.5.0: optional tiny RISC-V-like subset after v2.1-v2.4 are stable.
+- v2.5.0: optional tiny RISC-V-like structured-token subset. Status: implemented.
 
 ## Path B: Verification Expansion
 

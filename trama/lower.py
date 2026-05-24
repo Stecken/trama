@@ -572,6 +572,8 @@ def _lower_execute_alu(builder: GraphBuilder, current: Endpoint) -> Endpoint:
     if _is_testcpu_builder(builder):
         semantic_versions = ["execute_alu.v0.8", "testcpu.execute_alu.v1.9"]
         semantic_versions.append("testcpu.control_flow.v2.3")
+        if builder.function.name == "tiny_riscv":
+            semantic_versions.append("testcpu.tiny_riscv.v2.5")
         if "mem0" in builder.service_instances:
             semantic_versions.append("testcpu.load_store.v2.2")
         metadata.update(
@@ -818,7 +820,7 @@ def value_state(type_name: str) -> str:
 
 
 def _is_testcpu_builder(builder: GraphBuilder) -> bool:
-    return builder.function.name == "testcpu"
+    return builder.function.name in {"testcpu", "tiny_riscv"}
 
 
 def value_inner_type(type_name: str) -> str:

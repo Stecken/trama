@@ -28,6 +28,19 @@ SUPPORTED_TESTCPU_OPS = {
 }
 
 CONTROL_FLOW_OPS = {"Jump", "Beq", "Bne"}
+TINY_RISCV_OPS = {
+    "ADD",
+    "ADDI",
+    "SUB",
+    "AND",
+    "OR",
+    "XOR",
+    "LW",
+    "SW",
+    "BEQ",
+    "BNE",
+}
+DEFERRED_TINY_RISCV_OPS = {"JAL"}
 
 
 def parse_testcpu_fixture(fixture: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, int]]:
@@ -232,56 +245,68 @@ def execute_testcpu_reference_state(
 def decode_testcpu_instruction(instr: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(instr, dict):
         raise TestCPUReferenceError(f"instruction must be an object, found {instr!r}")
+    source_op = instr.get("op")
+    if source_op in DEFERRED_TINY_RISCV_OPS:
+        raise TestCPUReferenceError(f"tiny RISC-V op {source_op} is deferred in TRAMA v2.5")
+    instr = normalize_testcpu_instruction(instr)
     op = instr.get("op")
     if op not in SUPPORTED_TESTCPU_OPS:
         raise TestCPUReferenceError(f"unknown instruction op: {op}")
 
     if op == "Nop":
-        return {"op": "Nop", "rd": 0}
+        decoded = {"op": "Nop", "rd": 0}
+        return _attach_source_op(decoded, source_op)
     if op == "MovImm":
-        return {
+        decoded = {
             "op": op,
             "rd": _reg_id(instr.get("rd"), "rd"),
             "imm": _imm(instr.get("imm"), "imm"),
         }
+        return _attach_source_op(decoded, source_op)
     if op == "AddImm":
-        return {
+        decoded = {
             "op": op,
             "rd": _reg_id(instr.get("rd"), "rd"),
             "rs1": _reg_id(instr.get("rs1"), "rs1"),
             "imm": _imm(instr.get("imm"), "imm"),
         }
+        return _attach_source_op(decoded, source_op)
     if op == "Load":
-        return {
+        decoded = {
             "op": op,
             "rd": _reg_id(instr.get("rd"), "rd"),
             "base": _reg_id(instr.get("base"), "base"),
             "offset": _imm(instr.get("offset"), "offset"),
         }
+        return _attach_source_op(decoded, source_op)
     if op == "Store":
-        return {
+        decoded = {
             "op": op,
             "rs": _reg_id(instr.get("rs"), "rs"),
             "base": _reg_id(instr.get("base"), "base"),
             "offset": _imm(instr.get("offset"), "offset"),
             "rd": 0,
         }
+        return _attach_source_op(decoded, source_op)
     if op == "Jump":
-        return {"op": op, "target": _target_field(instr.get("target")), "rd": 0}
+        decoded = {"op": op, "target": _target_field(instr.get("target")), "rd": 0}
+        return _attach_source_op(decoded, source_op)
     if op in {"Beq", "Bne"}:
-        return {
+        decoded = {
             "op": op,
             "rs1": _reg_id(instr.get("rs1"), "rs1"),
             "rs2": _reg_id(instr.get("rs2"), "rs2"),
             "target": _target_field(instr.get("target")),
             "rd": 0,
         }
-    return {
+        return _attach_source_op(decoded, source_op)
+    decoded = {
         "op": op,
         "rd": _reg_id(instr.get("rd"), "rd"),
         "rs1": _reg_id(instr.get("rs1"), "rs1"),
         "rs2": _reg_id(instr.get("rs2"), "rs2"),
     }
+    return _attach_source_op(decoded, source_op)
 
 
 def read_testcpu_operands(decoded: dict[str, Any], registers: dict[str, int]) -> dict[str, Any]:
@@ -393,6 +418,39 @@ def opcode_histogram(program: list[dict[str, Any]]) -> dict[str, int]:
     return dict(sorted(counter.items()))
 
 
+def normalize_testcpu_instruction(instr: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(instr, dict):
+        return instr
+    op = instr.get("op")
+    if op not in TINY_RISCV_OPS:
+        return copy.deepcopy(instr)
+    normalized = copy.deepcopy(instr)
+    normalized["tiny_riscv"] = True
+    if op == "ADD":
+        normalized["op"] = "Add"
+    elif op == "ADDI":
+        normalized["op"] = "AddImm"
+    elif op == "SUB":
+        normalized["op"] = "Sub"
+    elif op == "AND":
+        normalized["op"] = "And"
+    elif op == "OR":
+        normalized["op"] = "Or"
+    elif op == "XOR":
+        normalized["op"] = "Xor"
+    elif op == "LW":
+        normalized["op"] = "Load"
+    elif op == "SW":
+        normalized["op"] = "Store"
+        if "rs" not in normalized and "rs2" in normalized:
+            normalized["rs"] = normalized["rs2"]
+    elif op == "BEQ":
+        normalized["op"] = "Beq"
+    elif op == "BNE":
+        normalized["op"] = "Bne"
+    return normalized
+
+
 def _normalize_registers(registers: dict[str, int]) -> dict[str, int]:
     normalized = {str(_reg_id(key, "register")): int(value) for key, value in registers.items()}
     normalized["0"] = 0
@@ -412,7 +470,19 @@ def _effective_address(operands: dict[str, Any]) -> int:
 
 
 def _program_uses_control_flow(program: list[dict[str, Any]]) -> bool:
-    return any(isinstance(instr, dict) and instr.get("op") in CONTROL_FLOW_OPS for instr in program)
+    return any(
+        isinstance(instr, dict)
+        and normalize_testcpu_instruction(instr).get("op") in CONTROL_FLOW_OPS
+        for instr in program
+    )
+
+
+def _attach_source_op(decoded: dict[str, Any], source_op: Any) -> dict[str, Any]:
+    if source_op is not None and source_op != decoded.get("op"):
+        decoded["source_op"] = source_op
+        if source_op in TINY_RISCV_OPS:
+            decoded["tiny_riscv"] = True
+    return decoded
 
 
 def _canceled_for_flush(

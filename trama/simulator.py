@@ -23,6 +23,7 @@ from .testcpu_reference import (
     execute_testcpu_operands,
     execute_testcpu_reference,
     execute_testcpu_reference_state,
+    normalize_testcpu_instruction,
     read_testcpu_operands,
     write_testcpu_result,
 )
@@ -1260,7 +1261,11 @@ def _testcpu_control_flow_reference(
     program = inputs.get("instrs")
     if not isinstance(program, list):
         return None
-    if not any(isinstance(instr, dict) and instr.get("op") in CONTROL_FLOW_OPS for instr in program):
+    if not any(
+        isinstance(instr, dict)
+        and normalize_testcpu_instruction(instr).get("op") in CONTROL_FLOW_OPS
+        for instr in program
+    ):
         return None
     try:
         return execute_testcpu_fixture_state(inputs)
@@ -1269,7 +1274,7 @@ def _testcpu_control_flow_reference(
 
 
 def _is_testcpu_graph(graph: Graph) -> bool:
-    if graph.function == "testcpu":
+    if graph.function in {"testcpu", "tiny_riscv"}:
         return True
     return any(node.metadata.get("demonstrator") == "TestCPU" for node in graph.nodes)
 

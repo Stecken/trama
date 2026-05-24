@@ -146,6 +146,11 @@ reported as canceled speculative tokens. Canceled tokens cannot commit, and
 fixture-level flush directives cannot roll back already committed PCs. See
 [ROLLBACK_AND_FLUSH.md](ROLLBACK_AND_FLUSH.md).
 
+TRAMA v2.5 adds a tiny RISC-V-like structured-token layer that maps `ADD`,
+`ADDI`, `SUB`, `AND`, `OR`, `XOR`, `LW`, `SW`, `BEQ`, and `BNE` into the
+existing TestCPU operations. This is not binary RISC-V decoding and not a full
+RISC-V implementation. See [TINY_RISCV_SUBSET.md](TINY_RISCV_SUBSET.md).
+
 ## Limitations
 
 TestCPU deliberately excludes:
@@ -157,6 +162,7 @@ TestCPU deliberately excludes:
 - byte lanes, masks, atomics, MMIO, and cache coherence
 - full hardware instruction fetch and branch prediction
 - a proven hardware flush network or complete speculation recovery
+- binary RISC-V decoding or full RISC-V ISA coverage
 
 Formal checks in v1.9 cover local bounded harnesses and trace TestCPU pipeline
 obligations. The final-state reference match is a simulation/reference
@@ -165,4 +171,5 @@ obligation, not a full SVA proof.
 ## Future Work
 
 - rollback and flush tokens
-- a small RISC-V subset
+- binary encoding for the tiny RISC-V-like subset
+- a fuller RISC-V subset

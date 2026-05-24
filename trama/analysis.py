@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Set
+from typing import Any, Dict, List, Set
 
 from .linearity import LinearityReport, analyze_linear_stream_usage
 from .model import Graph
@@ -16,6 +16,7 @@ class AnalysisReport:
     formal_properties: List[str] = field(default_factory=list)
     operator_obligations: Dict[str, List[str]] = field(default_factory=dict)
     linearity: LinearityReport = field(default_factory=LinearityReport)
+    simulation: Any = None
     notes: List[str] = field(default_factory=list)
 
     @property

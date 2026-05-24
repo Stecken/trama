@@ -120,6 +120,30 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 lines.append(f"    linearity exception: {_linearity_exception_text(node)}")
                 lines.append(f"    obligations: {', '.join(obligations)}")
 
+    lines.extend(["", "Abstract Simulation:"])
+    simulation = report.simulation
+    if simulation is None:
+        lines.append("  run: no")
+    else:
+        lines.append("  run: yes")
+        lines.append(f"  steps executed: {simulation.step_count}")
+        lines.append(f"  quiesced: {simulation.quiesced}")
+        lines.append(f"  stuck: {simulation.stuck}")
+        lines.append(f"  max steps reached: {simulation.max_steps_reached}")
+        lines.append("  output token counts:")
+        if simulation.produced_output_counts:
+            for output_id, count in sorted(simulation.produced_output_counts.items()):
+                lines.append(f"    {output_id}: {count}")
+        else:
+            lines.append("    none")
+        lines.append("  node firing counts:")
+        for node_id, count in sorted(simulation.node_firing_counts.items()):
+            lines.append(f"    {node_id}: {count}")
+        if simulation.messages:
+            lines.append("  messages:")
+            for message in simulation.messages:
+                lines.append(f"    {message}")
+
     lines.extend(["", "Cycles:"])
     if report.cycles:
         for cycle in report.cycles:

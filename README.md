@@ -28,6 +28,10 @@ TRAMA v0.3 adds explicit resource operators in
 [docs/EXPLICIT_RESOURCE_OPERATORS.md](docs/EXPLICIT_RESOURCE_OPERATORS.md):
 `fork`, `drop`, and policy-declared `merge`.
 
+TRAMA v0.4 adds an abstract TNet token-flow simulator documented in
+[docs/TNET_SIMULATOR.md](docs/TNET_SIMULATOR.md). It emits `simulation.json`
+when the CLI is run with `--simulate`.
+
 Run an example:
 
 ```powershell
@@ -36,6 +40,7 @@ python -m trama examples/alu.trama --entry execute -o build/alu
 python -m trama examples/fork.trama -o build/fork
 python -m trama examples/drop.trama -o build/drop
 python -m trama examples/merge.trama -o build/merge
+python -m trama examples/event_pipeline.trama --simulate examples/event_pipeline.inputs.json -o build/event_pipeline
 ```
 
 Run tests:

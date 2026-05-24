@@ -552,6 +552,20 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 f"unsupported={summary.get('unsupported_obligations')} "
                 f"failed={summary.get('failed_assertions')}"
             )
+        coverage = formal_result.get("formal_coverage") or summary.get("coverage") or {}
+        if coverage:
+            lines.append("  formal coverage:")
+            lines.append(f"    total obligations: {coverage.get('total_obligations')}")
+            lines.append(f"    checked obligations: {coverage.get('checked_obligations')}")
+            lines.append(f"    report-only obligations: {coverage.get('report_only_obligations')}")
+            lines.append(f"    placeholder obligations: {coverage.get('placeholder_obligations')}")
+            lines.append(f"    unsupported obligations: {coverage.get('unsupported_obligations')}")
+            lines.append(f"    failed obligations: {coverage.get('failed_obligations')}")
+            lines.append(f"    checked ratio: {coverage.get('checked_ratio')}")
+            lines.append(f"    required checked ratio: {coverage.get('required_checked_ratio')}")
+            lines.append("    incomplete reason summary:")
+            for reason in coverage.get("incomplete_reason_summary", []):
+                lines.append(f"      {reason}")
         lines.append(
             f"  assertions checked: {len(formal_result.get('checked_properties', []))}"
         )

@@ -17,7 +17,7 @@ from .toolchain import discover_toolchain, resolve_tool, run_eda_command, runtim
 
 
 FORMAL_LIMITATIONS = [
-    "v1.4.1 checks only obligations with non-placeholder bounded harnesses",
+    "v1.8 checks only obligations with non-placeholder bounded harnesses",
     "physical timing, metastability, and post-synthesis behavior are not proven",
     "bounded checks are limited by the configured formal depth",
     "component harnesses check local safety contracts for bundled-data shells, not silicon-proven cells",
@@ -36,6 +36,7 @@ RUNNABLE_PRIMITIVE_STEMS = {
     "drop_safety",
     "fork2_safety",
     "join2_safety",
+    "join3_safety",
     "merge2_safety",
 }
 
@@ -84,6 +85,46 @@ def collect_formal_properties(graph: Graph) -> dict[str, list[dict[str, Any]]]:
             if obligation.formal_status in categories:
                 categories[obligation.formal_status].append(item)
     return categories
+
+
+def formal_coverage_metrics(
+    properties: dict[str, list[dict[str, Any]]],
+    failed_assertions: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    checked = len(properties.get("checked", []))
+    report_only = len(properties.get("report_only", []))
+    placeholder = len(properties.get("placeholder", []))
+    unsupported = len(properties.get("unsupported", []))
+    failed = len(failed_assertions or [])
+    total = checked + report_only + placeholder + unsupported
+    required = checked + placeholder + unsupported
+    optional = report_only
+    checked_ratio = checked / total if total else 1.0
+    required_checked_ratio = checked / required if required else 1.0
+    reasons: list[str] = []
+    if failed:
+        reasons.append(f"{failed} checked obligation(s) failed")
+    if placeholder:
+        reasons.append(f"{placeholder} required obligation(s) remain placeholder")
+    if unsupported:
+        reasons.append(f"{unsupported} required obligation(s) are unsupported")
+    if report_only:
+        reasons.append(f"{report_only} report-only obligation(s) are deferred")
+    if not reasons:
+        reasons.append("all required obligations are checked and passing")
+    return {
+        "total_obligations": total,
+        "checked_obligations": checked,
+        "report_only_obligations": report_only,
+        "placeholder_obligations": placeholder,
+        "unsupported_obligations": unsupported,
+        "failed_obligations": failed,
+        "required_obligations": required,
+        "optional_obligations": optional,
+        "checked_ratio": round(checked_ratio, 6),
+        "required_checked_ratio": round(required_checked_ratio, 6),
+        "incomplete_reason_summary": reasons,
+    }
 
 
 def _obligation_item(node_id: str, obligation: ObligationSpec) -> dict[str, Any]:
@@ -155,6 +196,7 @@ def run_formal_checks(
     timeout: int = 120,
 ) -> dict[str, Any]:
     properties = collect_formal_properties(graph)
+    coverage = formal_coverage_metrics(properties)
     component_harnesses = component_formal_targets_for_graph(graph)
     artifacts = generate_formal_harness(graph, out_dir, depth)
     tools = discover_formal_tools(eda_backend)
@@ -201,6 +243,7 @@ def run_formal_checks(
         "report_only_obligations": properties["report_only"],
         "placeholder_obligations": properties["placeholder"],
         "unsupported_obligations": properties["unsupported"],
+        "formal_coverage": coverage,
         "properties": properties["assert"] + properties["assume"] + properties["cover"],
         "component_harnesses": component_harnesses,
         "component_instances": [
@@ -218,7 +261,7 @@ def run_formal_checks(
         "unsupported_properties": [
             {
                 "property": item,
-                "reason": "liveness/fairness is documented as an assumption in v1.4.1",
+                "reason": "liveness/fairness is documented as an assumption in v1.8",
             }
             for item in UNSUPPORTED_LIVENESS_PROPERTIES
         ],
@@ -232,6 +275,7 @@ def run_formal_checks(
             failed=[],
             commands=[],
             status="not_requested",
+            coverage=coverage,
         ),
         "primitive_status": primitive_status,
         "generated_property_files": generated_property_files,
@@ -279,6 +323,7 @@ def run_formal_checks(
                 failed=[],
                 commands=[],
                 status="skipped_tool_missing",
+                coverage=coverage,
             ),
         }
 
@@ -355,6 +400,7 @@ def run_formal_checks(
         )
         reason = "" if status == "passed" else _formal_reason(status, classified)
         primitive_status = _primitive_status_from_runs(graph, classified)
+        coverage = formal_coverage_metrics(properties, failed_assertions)
         summary = _formal_summary(
             checked=properties["checked"],
             report_only=properties["report_only"],
@@ -363,6 +409,7 @@ def run_formal_checks(
             failed=failed_assertions,
             commands=[item[0] for item in classified],
             status=status,
+            coverage=coverage,
         )
         return base | {
             "status": status,
@@ -381,6 +428,7 @@ def run_formal_checks(
             ],
             "failed_properties": failed,
             "failed_assertions": failed_assertions,
+            "formal_coverage": coverage,
             "failing_trace_log_paths": sorted(set(failing_trace_log_paths)),
             "skipped_properties": [],
             "primitive_status": primitive_status,
@@ -392,7 +440,7 @@ def run_formal_checks(
 
     return base | {
         "status": "inconclusive",
-        "reason": f"formal tool {selected.name} is discovered but not supported in v1.4.1",
+        "reason": f"formal tool {selected.name} is discovered but not supported in v1.8",
     }
 
 
@@ -445,7 +493,7 @@ def _run_command(
 
 def _render_formal_top(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v1.6 formal top.",
+        "// Generated TRAMA v1.8 formal top.",
         "// This wrapper checks local obligation harness plumbing only.",
         "module trama_formal_top(input wire formal_clk);",
         "  reg reset_n = 1'b1;",
@@ -481,7 +529,7 @@ def _render_formal_top(graph: Graph) -> str:
 
 def _render_local_contracts(graph: Graph) -> str:
     rendered: list[str] = [
-        "// Generated TRAMA v1.6 local formal contract stubs.",
+        "// Generated TRAMA v1.8 local formal contract stubs.",
         "// Obligation IDs are preserved so formal.json can trace checked contracts.",
         "",
     ]
@@ -511,7 +559,7 @@ def _render_local_contracts(graph: Graph) -> str:
 
 def _render_component_targets(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v1.6 component-level formal targets.",
+        "// Generated TRAMA v1.8 component-level formal targets.",
         "// These targets check bounded safety contracts for async component shells.",
         "",
     ]
@@ -527,15 +575,19 @@ def _render_component_target(target: str) -> list[str]:
             "  reg in_req;",
             "  reg out_ack;",
             "  reg [1:0] occupancy;",
-            "  wire push = in_req && (occupancy < 1);",
-            "  wire pop = out_ack && (occupancy > 0);",
+            "  wire full = occupancy == 1;",
+            "  wire empty = occupancy == 0;",
+            "  wire in_ack = !full;",
+            "  wire out_req = !empty;",
+            "  wire push = in_req && in_ack;",
+            "  wire pop = out_ack && out_req;",
             "  initial occupancy = 0;",
             "  always @(posedge formal_clk) begin",
             "    if (reset_n) begin",
-            "      if (occupancy == 0) assume(!out_ack);",
-            "      if (occupancy == 1) assume(!in_req || out_ack);",
+            "      assume(!out_ack || out_req);",
             "      assert(occupancy <= 1);",
-            "      assert(!(out_ack && occupancy == 0));",
+            "      assert(!(out_req && empty));",
+            "      assert(!(in_ack && full));",
             "      if (push && !pop) occupancy <= occupancy + 1;",
             "      else if (pop && !push) occupancy <= occupancy - 1;",
             "      cover(push);",
@@ -551,9 +603,17 @@ def _render_component_target(target: str) -> list[str]:
             "  reg in_req;",
             "  reg out0_ack;",
             "  reg out1_ack;",
-            "  wire in_ack = in_req && out0_ack && out1_ack;",
+            "  wire out0_req = in_req;",
+            "  wire out1_req = in_req;",
+            "  wire out0_fire = out0_req && out0_ack && out1_ack;",
+            "  wire out1_fire = out1_req && out0_ack && out1_ack;",
+            "  wire in_ack = out0_fire && out1_fire;",
             "  always @(posedge formal_clk) begin",
             "    if (reset_n) begin",
+            "      assume(!out0_ack || out0_req);",
+            "      assume(!out1_ack || out1_req);",
+            "      assert(out0_req == out1_req);",
+            "      assert(out0_fire == out1_fire);",
             "      assert(!in_ack || (out0_ack && out1_ack));",
             "      assert(!in_ack || in_req);",
             "      cover(in_ack);",
@@ -568,10 +628,14 @@ def _render_component_target(target: str) -> list[str]:
             "  reg in0_req;",
             "  reg in1_req;",
             "  wire out_req = in0_req && in1_req;",
+            "  reg out_ack;",
+            "  wire out_fire = out_req && out_ack;",
             "  always @(posedge formal_clk) begin",
             "    if (reset_n) begin",
+            "      assume(!out_ack || out_req);",
             "      assert(!out_req || (in0_req && in1_req));",
-            "      cover(out_req);",
+            "      assert(!out_fire || (in0_req && in1_req));",
+            "      cover(out_fire);",
             "    end",
             "  end",
             "endmodule",
@@ -584,11 +648,12 @@ def _render_component_target(target: str) -> list[str]:
             "  reg in1_req;",
             "  reg out_ack;",
             "  reg select1;",
+            "  wire out_req = in0_req || in1_req;",
             "  wire take0 = out_ack && in0_req && (!in1_req || !select1);",
             "  wire take1 = out_ack && in1_req && (!in0_req || select1);",
-            "  wire out_req = take0 || take1;",
             "  always @(posedge formal_clk) begin",
             "    if (reset_n) begin",
+            "      assume(!out_ack || out_req);",
             "      assert(!out_req || (in0_req || in1_req));",
             "      assert(!(take0 && take1));",
             "      assert(!take0 || in0_req);",
@@ -671,7 +736,7 @@ def _render_sby(depth: int) -> str:
 
 
 def _write_primitive_property_files(graph: Graph, formal_dir: Path) -> list[Path]:
-    # v1.6 emits the supported primitive harness set for reproducibility, even
+    # v1.8 emits the supported primitive harness set for reproducibility, even
     # when a particular graph only instantiates a subset. The per-graph
     # primitive_status field still records which contracts are used by the
     # current design.
@@ -749,21 +814,24 @@ def _primitive_file_stem(primitive: str) -> str:
 def _render_fifo_safety() -> str:
     return "\n".join(
         [
-            "// TRAMA v1.6 primitive formal contract: fifo/buffer safety.",
+            "// TRAMA v1.8 primitive formal contract: fifo/buffer safety.",
             "module fifo_safety(input wire clk);",
             "  reg reset_n = 1'b1;",
-            "  reg push;",
-            "  reg pop;",
+            "  reg in_req;",
+            "  reg out_ack;",
             "  reg [1:0] occupancy = 0;",
             "  wire full = occupancy == 2'd2;",
             "  wire empty = occupancy == 2'd0;",
+            "  wire in_ack = !full;",
+            "  wire out_req = !empty;",
+            "  wire push = in_req && in_ack;",
+            "  wire pop = out_ack && out_req;",
             "  always @(posedge clk) begin",
             "    if (reset_n) begin",
-            "      assume(!(push && full));",
-            "      assume(!(pop && empty));",
+            "      assume(!out_ack || out_req);",
             "      assert(occupancy <= 2);",
-            "      assert(!(pop && empty));",
-            "      assert(!(push && full));",
+            "      assert(!(out_req && empty));",
+            "      assert(!(in_ack && full));",
             "      if (push && !pop) occupancy <= occupancy + 1'b1;",
             "      else if (pop && !push) occupancy <= occupancy - 1'b1;",
             "      cover(push);",
@@ -783,13 +851,16 @@ def _render_buffer_safety() -> str:
 def _render_join2_safety() -> str:
     return "\n".join(
         [
-            "// TRAMA v1.6 primitive formal contract: join2 safety.",
+            "// TRAMA v1.8 primitive formal contract: join2 safety.",
             "module join2_safety(input wire clk);",
             "  reg a_valid;",
             "  reg b_valid;",
             "  reg downstream_ready;",
-            "  wire out_fire = a_valid && b_valid && downstream_ready;",
+            "  wire out_req = a_valid && b_valid;",
+            "  wire out_fire = out_req && downstream_ready;",
             "  always @(posedge clk) begin",
+            "    assume(!downstream_ready || out_req);",
+            "    assert(!out_req || (a_valid && b_valid));",
             "    assert(!out_fire || (a_valid && b_valid));",
             "    cover(a_valid && b_valid && out_fire);",
             "  end",
@@ -802,14 +873,17 @@ def _render_join2_safety() -> str:
 def _render_join3_safety() -> str:
     return "\n".join(
         [
-            "// TRAMA v1.6 primitive formal contract: join3 safety.",
+            "// TRAMA v1.8 primitive formal contract: join3 safety.",
             "module join3_safety(input wire clk);",
             "  reg a_valid;",
             "  reg b_valid;",
             "  reg c_valid;",
-            "  reg out_fire;",
+            "  reg downstream_ready;",
+            "  wire out_req = a_valid && b_valid && c_valid;",
+            "  wire out_fire = out_req && downstream_ready;",
             "  always @(posedge clk) begin",
-            "    assume(!out_fire || (a_valid && b_valid && c_valid));",
+            "    assume(!downstream_ready || out_req);",
+            "    assert(!out_req || (a_valid && b_valid && c_valid));",
             "    assert(!out_fire || (a_valid && b_valid && c_valid));",
             "    cover(a_valid && b_valid && c_valid && out_fire);",
             "  end",
@@ -822,13 +896,21 @@ def _render_join3_safety() -> str:
 def _render_fork2_safety() -> str:
     return "\n".join(
         [
-            "// TRAMA v1.6 primitive formal contract: fork2 safety.",
+            "// TRAMA v1.8 primitive formal contract: fork2 safety.",
             "module fork2_safety(input wire clk);",
             "  reg in_valid;",
             "  reg left_accept;",
             "  reg right_accept;",
-            "  wire upstream_ack = in_valid && left_accept && right_accept;",
+            "  wire left_req = in_valid;",
+            "  wire right_req = in_valid;",
+            "  wire left_fire = left_req && left_accept && right_accept;",
+            "  wire right_fire = right_req && left_accept && right_accept;",
+            "  wire upstream_ack = left_fire && right_fire;",
             "  always @(posedge clk) begin",
+            "    assume(!left_accept || left_req);",
+            "    assume(!right_accept || right_req);",
+            "    assert(left_req == right_req);",
+            "    assert(left_fire == right_fire);",
             "    assert(!upstream_ack || in_valid);",
             "    assert(!upstream_ack || left_accept);",
             "    assert(!upstream_ack || right_accept);",
@@ -843,16 +925,18 @@ def _render_fork2_safety() -> str:
 def _render_merge2_safety() -> str:
     return "\n".join(
         [
-            "// TRAMA v1.4.1 primitive formal contract: merge2 priority safety.",
+            "// TRAMA v1.8 primitive formal contract: merge2 priority safety.",
             "module merge2_safety(input wire clk);",
             "  reg left_valid;",
             "  reg right_valid;",
             "  reg downstream_ready;",
             "  reg select_right;",
+            "  wire out_req = left_valid || right_valid;",
             "  wire take_left = downstream_ready && left_valid && (!right_valid || !select_right);",
             "  wire take_right = downstream_ready && right_valid && (!left_valid || select_right);",
             "  wire out_fire = take_left || take_right;",
             "  always @(posedge clk) begin",
+            "    assume(!downstream_ready || out_req);",
             "    assert(!out_fire || (left_valid || right_valid));",
             "    assert(!(take_left && take_right));",
             "    assert(!take_left || left_valid);",
@@ -941,7 +1025,7 @@ def _render_sink_safety() -> str:
 def _render_drop_safety() -> str:
     return "\n".join(
         [
-            "// TRAMA v1.4.1 primitive formal contract: drop safety.",
+            "// TRAMA v1.8 primitive formal contract: drop safety.",
             "module drop_safety(input wire clk);",
             "  reg in_valid;",
             "  wire in_ack = in_valid;",
@@ -1093,8 +1177,9 @@ def _formal_summary(
     failed: list[dict[str, Any]],
     commands: list[list[str]],
     status: str,
+    coverage: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
+    summary = {
         "status": status,
         "checked_assertions": len(checked),
         "report_only_obligations": len(report_only),
@@ -1104,6 +1189,12 @@ def _formal_summary(
         "commands_attempted": len(commands),
         "incomplete": status == "incomplete",
     }
+    if coverage is not None:
+        summary["coverage"] = coverage
+        summary["checked_ratio"] = coverage["checked_ratio"]
+        summary["required_checked_ratio"] = coverage["required_checked_ratio"]
+        summary["incomplete_reason_summary"] = coverage["incomplete_reason_summary"]
+    return summary
 
 
 def _initial_primitive_status(graph: Graph, status: str) -> list[dict[str, Any]]:

@@ -575,13 +575,17 @@ _CHECKED_FORMAL_OBLIGATIONS = {
     "BUFFER_OCCUPANCY_BOUNDED",
     "BUFFER_NO_ENQUEUE_WHEN_FULL",
     "BUFFER_NO_DEQUEUE_WHEN_EMPTY",
+    "BUFFER_BACKPRESSURE_WHEN_FULL",
+    "FORK_DUPLICATES_EXACTLY_ONCE",
     "FORK_WAITS_FOR_ALL_OUTPUTS",
     "FORK_NO_EARLY_ACK",
     "JOIN_CONSUMES_ALL_INPUTS",
+    "JOIN_PRODUCES_ONE_TUPLE",
     "JOIN_NO_EARLY_OUTPUT",
     "DROP_NO_OUTPUT",
     "DROP_ACKS_ONLY_VALID_INPUT",
     "MERGE_OUTPUT_FROM_VALID_INPUT",
+    "MERGE_NO_TOKEN_DUPLICATION",
 }
 
 
@@ -631,7 +635,7 @@ def _default_formal_reason(formal_status: str, severity: str) -> str:
             return "modeled as an assumption, not asserted by the formal harness"
         if severity == "cover":
             return "covered for reachability only, not asserted as a safety property"
-        return "recorded for traceability but not asserted in v1.4.1"
+        return "recorded for traceability but not asserted in v1.8"
     if formal_status == "unsupported":
         return "unsupported by the current bounded formal harness"
     return "placeholder harness is not strong enough to prove this obligation yet"

@@ -4,6 +4,8 @@ TRAMA v1.5 turned formal checking into an explicit lifecycle. TRAMA v1.6 added
 generated primitive contracts and primitive-level bounded safety harnesses.
 TRAMA v1.4.1 hardens the reporting model so checked, placeholder, report-only,
 unsupported, skipped, incomplete, and failed results are not conflated.
+TRAMA v1.8 adds formal coverage metrics and expands checked local safety
+coverage for buffer, fork, join, drop, and priority merge harnesses.
 
 ## Statuses
 
@@ -44,7 +46,7 @@ sudo make install
 
 ## Current Property Scope
 
-v1.4.1 focuses checked bounded safety harnesses on hardened primitive/component
+v1.8 focuses checked bounded safety harnesses on hardened primitive/component
 contracts:
 
 - no output request without valid input availability
@@ -86,6 +88,7 @@ The output `formal.json` includes:
 - duration
 - checked, assumed, covered, and report-only properties
 - placeholder and unsupported obligations
+- formal coverage metrics and incomplete reason summary
 - failed assertions and trace/log paths when available
 - pass/fail/incomplete summary
 - generated contract files

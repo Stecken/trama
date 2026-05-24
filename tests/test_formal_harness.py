@@ -7,7 +7,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from trama.cli import main
-from trama.formal import collect_formal_properties, discover_formal_tools, parse_failed_assertions, parse_formal_status
+from trama.formal import (
+    collect_formal_properties,
+    discover_formal_tools,
+    formal_coverage_metrics,
+    parse_failed_assertions,
+    parse_formal_status,
+)
 from trama.lower import lower_program
 from trama.parser import parse_program
 
@@ -73,6 +79,8 @@ class FormalHarnessTests(unittest.TestCase):
             self.assertIn("Formal Check Harness:", report)
             self.assertIn("run requested: yes", report)
             self.assertIn("status: skipped_tool_missing", report)
+            self.assertIn("formal coverage:", report)
+            self.assertIn("checked ratio:", report)
             self.assertIn("no SymbiYosys formal tool found", report)
 
     def test_formal_property_registry_lists_categories(self) -> None:
@@ -122,6 +130,23 @@ class FormalHarnessTests(unittest.TestCase):
             parse_failed_assertions(transcript, fallback_name="drop_safety"),
             ["drop_safety"],
         )
+
+    def test_checked_ratio_is_computed_correctly(self) -> None:
+        metrics = formal_coverage_metrics(
+            {
+                "checked": [{"obligation_id": "A"}, {"obligation_id": "B"}],
+                "report_only": [{"obligation_id": "C"}],
+                "placeholder": [{"obligation_id": "D"}],
+                "unsupported": [],
+            }
+        )
+
+        self.assertEqual(metrics["total_obligations"], 4)
+        self.assertEqual(metrics["checked_obligations"], 2)
+        self.assertEqual(metrics["report_only_obligations"], 1)
+        self.assertEqual(metrics["placeholder_obligations"], 1)
+        self.assertAlmostEqual(metrics["checked_ratio"], 0.5)
+        self.assertAlmostEqual(metrics["required_checked_ratio"], 2 / 3, places=6)
 
     def test_placeholder_obligations_do_not_masquerade_as_checked(self) -> None:
         graph = lower_program(
@@ -192,7 +217,56 @@ class FormalHarnessTests(unittest.TestCase):
             data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
             self.assertEqual(data["status"], "incomplete")
             self.assertTrue(data["placeholder_obligations"])
+            self.assertIn("formal_coverage", data)
+            self.assertGreater(data["formal_coverage"]["placeholder_obligations"], 0)
             self.assertTrue(data["formal_summary"]["incomplete"])
+
+    def test_mocked_all_checked_no_fail_result_becomes_passed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "fork"
+
+            def fake_run(command, cwd, eda_backend, timeout):
+                return {
+                    "command": command,
+                    "returncode": 0,
+                    "stdout": "DONE (PASS, rc=0)\n",
+                    "stderr": "",
+                    "backend": eda_backend or "native",
+                    "duration_seconds": 0.0,
+                    "timed_out": False,
+                }
+
+            fake_properties = {
+                "assert": [{"obligation_id": "FORK_DUPLICATES_EXACTLY_ONCE"}],
+                "assume": [],
+                "cover": [],
+                "report_only": [],
+                "checked": [{"obligation_id": "FORK_DUPLICATES_EXACTLY_ONCE"}],
+                "placeholder": [],
+                "unsupported": [],
+            }
+
+            with patch(
+                "trama.formal.discover_formal_tools",
+                return_value={"sby": "/usr/bin/sby", "yosys": "/usr/bin/yosys", "boolector": "/usr/bin/boolector"},
+            ), patch("trama.formal.collect_formal_properties", return_value=fake_properties), patch(
+                "trama.formal._run_command",
+                side_effect=fake_run,
+            ):
+                code = main(
+                    [
+                        str(ROOT / "examples" / "fork.trama"),
+                        "--formal",
+                        "-o",
+                        str(out_dir),
+                    ]
+                )
+
+            self.assertEqual(code, 0)
+            data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["status"], "passed")
+            self.assertEqual(data["formal_coverage"]["checked_ratio"], 1.0)
+            self.assertEqual(data["formal_coverage"]["required_checked_ratio"], 1.0)
 
     def test_formal_json_distinguishes_failed_from_incomplete(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -227,6 +301,7 @@ class FormalHarnessTests(unittest.TestCase):
             data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
             self.assertEqual(data["status"], "failed")
             self.assertIn("fork2_safety", data["failed_properties"])
+            self.assertEqual(data["formal_coverage"]["failed_obligations"], 1)
             self.assertEqual(data["failed_assertions"][0]["classification"], "checked_safety_harness")
 
     def test_priority_component_harness_artifacts_are_generated(self) -> None:
@@ -246,6 +321,7 @@ class FormalHarnessTests(unittest.TestCase):
             self.assertTrue((formal_dir / "buffer_safety.sv").exists())
             self.assertTrue((formal_dir / "fork2_safety.sv").exists())
             self.assertTrue((formal_dir / "join2_safety.sv").exists())
+            self.assertTrue((formal_dir / "join3_safety.sv").exists())
             self.assertTrue((formal_dir / "drop_safety.sv").exists())
             self.assertTrue((formal_dir / "merge2_safety.sv").exists())
 

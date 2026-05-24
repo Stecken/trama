@@ -338,6 +338,56 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         for error in report.effects.errors:
             lines.append(f"    {error}")
 
+    memory_nodes = [
+        node
+        for node in graph.nodes
+        if node.kind == "ServiceCall" and node.metadata.get("service_type") == "MemoryService"
+    ]
+    if memory_nodes:
+        lines.extend(["", "Memory Service:"])
+        service_ids = sorted({str(node.metadata.get("service_id")) for node in memory_nodes})
+        lines.append("  memory services used: " + ", ".join(service_ids))
+        read_nodes = [node for node in memory_nodes if node.metadata.get("method") == "read"]
+        write_nodes = [node for node in memory_nodes if node.metadata.get("method") == "write"]
+        simulation = report.simulation
+        lines.append(
+            "  memory reads: "
+            + (
+                str(len(simulation.memory_read_trace))
+                if simulation is not None
+                else ", ".join(node.id for node in read_nodes) or "none"
+            )
+        )
+        lines.append(
+            "  memory writes: "
+            + (
+                str(len(simulation.memory_write_trace))
+                if simulation is not None
+                else ", ".join(node.id for node in write_nodes) or "none"
+            )
+        )
+        domains = sorted({str(node.metadata.get("ordering_domain")) for node in memory_nodes})
+        lines.append("  ordering domains: " + ", ".join(domains))
+        if simulation is not None and simulation.final_memory_state:
+            lines.append("  final memory state:")
+            for service_id, memory in sorted(simulation.final_memory_state.items()):
+                lines.append(f"    {service_id}: {memory}")
+        else:
+            lines.append("  final memory state: not run")
+        lines.append("  memory obligations:")
+        for node in memory_nodes:
+            obligations = report.operator_obligations.get(node.id, [])
+            lines.append(
+                f"    {node.id}: " + (", ".join(obligations) if obligations else "none")
+            )
+        lines.append("  limitations:")
+        for limitation in (
+            "v2.1 exposes MemoryService as an explicit ordered state service",
+            "Load/Store TestCPU instructions are deferred to a later version",
+            "memory obligations are simulation/static checks and report-only for formal in v2.1",
+        ):
+            lines.append(f"    {limitation}")
+
     lines.extend(["", "Speculative/Committed Discipline:"])
     lines.append(f"  status: {report.effects.status}")
     if report.effects.speculative_nodes:
@@ -546,12 +596,24 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             lines.append("  final register state:")
             for service_id, registers in sorted(simulation.final_register_state.items()):
                 lines.append(f"    {service_id}: {registers}")
+        if simulation.final_memory_state:
+            lines.append("  final memory state:")
+            for service_id, memory in sorted(simulation.final_memory_state.items()):
+                lines.append(f"    {service_id}: {memory}")
         if simulation.regfile_call_trace:
             lines.append("  regfile call trace:")
             for entry in simulation.regfile_call_trace:
                 lines.append(
                     f"    step {entry['step']}: {entry['service_id']}.{entry['method']} "
                     f"r{entry['register_id']} value={entry.get('value')}"
+                )
+        if simulation.memory_call_trace:
+            lines.append("  memory call trace:")
+            for entry in simulation.memory_call_trace:
+                lines.append(
+                    f"    step {entry['step']}: {entry['service_id']}.{entry['method']} "
+                    f"addr={entry.get('address')} value={entry.get('value')} "
+                    f"state {entry.get('state_before')}->{entry.get('state_after')}"
                 )
         if simulation.writeback_trace:
             lines.append("  writeback trace:")
@@ -1484,6 +1546,16 @@ def _obligation_expression(
     if obligation == "REGFILE_READ_RETURNS_CURRENT_COMMITTED_STATE":
         return output_event + " |-> 1'b1"
     if obligation == "REGFILE_SERVICE_CALLS_ARE_ORDERED":
+        return "1'b1"
+    if obligation == "MEMORY_READ_RETURNS_CURRENT_STATE":
+        return output_event + " |-> 1'b1"
+    if obligation == "MEMORY_WRITE_REQUIRES_COMMITTED":
+        return "1'b1"
+    if obligation == "MEMORY_WRITE_UPDATES_STATE_IN_ORDER":
+        return output_event + " |-> 1'b1"
+    if obligation == "MEMORY_SERVICE_CALLS_ARE_ORDERED":
+        return "1'b1"
+    if obligation == "MEMORY_ADDRESS_ALIGNED":
         return "1'b1"
 
     if obligation == "DECODE_PRODUCES_ONE_DECODED_INSTR":

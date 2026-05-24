@@ -12,7 +12,7 @@ from .lower import is_stream_type, stream_payload
 from .parser_utils import parse_call, split_top_level
 
 
-TYPECHECKER_VERSION = "source-typechecker.v1.7"
+TYPECHECKER_VERSION = "source-typechecker.v2.1"
 
 
 class TypeCheckError(TramaError):
@@ -62,6 +62,7 @@ BUILTIN_TYPES = {
     "DecodedInstr",
     "ExecResult",
     "Instr",
+    "MemoryService",
     "Operands",
     "RegFile",
     "RegId",
@@ -169,10 +170,12 @@ class SourceTypeChecker:
             rendered = param.type_ref.render()
             if _is_stream_ref(param.type_ref):
                 env[param.name] = _stream_payload_ref(param.type_ref).render()
-            elif rendered in {"Counter", "RegFile"}:
+            elif rendered in {"Counter", "RegFile", "MemoryService"}:
                 service_env[param.name] = rendered
         if "regs0" in function.raw_body:
             service_env.setdefault("regs0", "RegFile")
+        if "mem0" in function.raw_body:
+            service_env.setdefault("mem0", "MemoryService")
         if not _is_stream_ref(function.return_type):
             self._error(
                 f"entry {function.name} must return Stream<T>",
@@ -408,7 +411,8 @@ class SourceTypeChecker:
         )
         if not match:
             self._error("map_effect requires fn x => service.method(...)", code="E_EFFECT")
-        _, service_id, method, _ = match.groups()
+        param_name, service_id, method, args_text = match.groups()
+        call_args = split_top_level(args_text, ",")
         if service_id not in service_env:
             self._error(f"unknown service {service_id}", code="E_SERVICE")
         service_type = service_env[service_id]
@@ -420,6 +424,23 @@ class SourceTypeChecker:
             return "Ack"
         if service_type == "RegFile" and method == "read":
             return "UInt<32>"
+        if service_type == "MemoryService" and method == "read":
+            if len(call_args) != 1:
+                self._error("MemoryService.read expects one address", code="E_ARITY")
+            return "UInt<32>"
+        if service_type == "MemoryService" and method == "write":
+            if len(call_args) != 2:
+                self._error("MemoryService.write expects address and value", code="E_ARITY")
+            if _unwrap(payload, "Committed") != "UInt<32>":
+                self._error("MemoryService.write requires Committed<UInt<32>>", code="E_COMMIT")
+            if call_args[1].strip() != param_name:
+                self._error("MemoryService.write value must be the committed input token", code="E_EFFECT")
+            address = call_args[0].strip()
+            if not re.fullmatch(r"\d+", address):
+                self._error("MemoryService.write requires a constant aligned address in v2.1", code="E_EFFECT")
+            if int(address) % 4 != 0:
+                self._error("MemoryService address must be 4-byte aligned", code="E_EFFECT")
+            return "Ack"
         self._error(f"unsupported service method {service_type}.{method}", code="E_SERVICE")
 
     def _require_known_type(self, type_ref: TypeRef) -> None:

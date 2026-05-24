@@ -461,6 +461,59 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
             "effect type is Effect<Ack>",
         ),
     ),
+    "memory.read.v2.1": OperatorSemantics(
+        id="memory.read.v2.1",
+        operator="memory.read",
+        inputs_outputs="trigger/address stream plus MemoryService.read(addr) -> Stream<UInt<32>>",
+        token_consumption="Consumes exactly one request token per memory read call.",
+        token_production="Produces exactly one UInt<32> response token with the addressed word.",
+        ordering="MemoryService calls to the same instance share one ordering domain.",
+        backpressure="Backpressures input until the read response can be produced.",
+        capacity="Memory state is finite in the simulator fixture; request/response channels are bounded.",
+        safety=(
+            "read returns the current ordered memory state",
+            "address must be aligned",
+            "calls are ordered within the service instance",
+        ),
+        liveness="If the MemoryService is live and downstream accepts, every accepted read receives a response.",
+        obligations=(
+            "MEMORY_READ_RETURNS_CURRENT_STATE",
+            "MEMORY_SERVICE_CALLS_ARE_ORDERED",
+            "MEMORY_ADDRESS_ALIGNED",
+        ),
+        lowering_tests=(
+            "mem0.read lowers to ServiceCall",
+            "architectural_state metadata is true",
+            "address metadata is present",
+        ),
+    ),
+    "memory.write.v2.1": OperatorSemantics(
+        id="memory.write.v2.1",
+        operator="memory.write",
+        inputs_outputs="Stream<Committed<UInt<32>>> plus aligned address -> Stream<Ack>",
+        token_consumption="Consumes exactly one committed value per memory write call.",
+        token_production="Produces exactly one Ack token per completed write.",
+        ordering="Writes to one MemoryService instance update state in accepted request order.",
+        backpressure="Backpressures input until the write and Ack response can complete.",
+        capacity="Memory state is finite in the simulator fixture; request/response channels are bounded.",
+        safety=(
+            "writes require committed values",
+            "writes update addressed memory in order",
+            "address must be aligned",
+        ),
+        liveness="If the MemoryService is live and downstream accepts, every accepted write receives an Ack.",
+        obligations=(
+            "MEMORY_WRITE_REQUIRES_COMMITTED",
+            "MEMORY_WRITE_UPDATES_STATE_IN_ORDER",
+            "MEMORY_SERVICE_CALLS_ARE_ORDERED",
+            "MEMORY_ADDRESS_ALIGNED",
+        ),
+        lowering_tests=(
+            "mem0.write lowers to ServiceCall",
+            "input_value_state is committed",
+            "effect type is Effect<Ack>",
+        ),
+    ),
     "decode.v0.8": OperatorSemantics(
         id="decode.v0.8",
         operator="decode",
@@ -804,6 +857,17 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("regfile.write.v0.7", "REGFILE_WRITE_UPDATES_ARCH_STATE_IN_ORDER", "safety", "RegFile.write updates architectural state in accepted request order", "regfile_write_updates_arch_state_in_order"),
         _spec("regfile.write.v0.7", "REGFILE_SERVICE_CALLS_ARE_ORDERED", "safety", "RegFile service calls share one ordering domain per instance", "regfile_service_calls_are_ordered"),
     ),
+    "memory.read.v2.1": (
+        _spec("memory.read.v2.1", "MEMORY_READ_RETURNS_CURRENT_STATE", "safety", "MemoryService.read returns the current ordered memory word", "memory_read_returns_current_state", severity="report_only", formal_reason="checked by the abstract simulator trace; a service-level formal harness is deferred"),
+        _spec("memory.read.v2.1", "MEMORY_SERVICE_CALLS_ARE_ORDERED", "safety", "MemoryService calls share one ordering domain per instance", "memory_service_calls_are_ordered", severity="report_only", formal_reason="ordered by service metadata and simulator execution; formal service harness is deferred"),
+        _spec("memory.read.v2.1", "MEMORY_ADDRESS_ALIGNED", "safety", "MemoryService addresses are 4-byte aligned UInt<32> values", "memory_address_aligned", severity="report_only", formal_reason="enforced by lowering/simulation validation, not asserted in SVA"),
+    ),
+    "memory.write.v2.1": (
+        _spec("memory.write.v2.1", "MEMORY_WRITE_REQUIRES_COMMITTED", "safety", "MemoryService.write accepts only Committed<UInt<32>> values", "memory_write_requires_committed", severity="report_only", formal_reason="enforced by lowering/effects and simulator invariants; formal service harness is deferred"),
+        _spec("memory.write.v2.1", "MEMORY_WRITE_UPDATES_STATE_IN_ORDER", "safety", "MemoryService.write updates addressed state in accepted request order", "memory_write_updates_state_in_order", severity="report_only", formal_reason="checked by the abstract simulator trace; a service-level formal harness is deferred"),
+        _spec("memory.write.v2.1", "MEMORY_SERVICE_CALLS_ARE_ORDERED", "safety", "MemoryService calls share one ordering domain per instance", "memory_service_calls_are_ordered", severity="report_only", formal_reason="ordered by service metadata and simulator execution; formal service harness is deferred"),
+        _spec("memory.write.v2.1", "MEMORY_ADDRESS_ALIGNED", "safety", "MemoryService addresses are 4-byte aligned UInt<32> values", "memory_address_aligned", severity="report_only", formal_reason="enforced by lowering/simulation validation, not asserted in SVA"),
+    ),
     "decode.v0.8": (
         _spec("decode.v0.8", "DECODE_PRODUCES_ONE_DECODED_INSTR", "safety", "decode produces exactly one DecodedInstr token per Instr token", "decode_produces_one_decoded_instr"),
         _spec("decode.v0.8", "PIPELINE_PRESERVES_INSTRUCTION_ORDER", "safety", "pipeline stage preserves instruction token order", "pipeline_preserves_instruction_order"),
@@ -875,6 +939,10 @@ def semantics_for_node(node: Node) -> OperatorSemantics | None:
             return OPERATOR_SEMANTICS["regfile.read.v0.7"]
         if node.metadata.get("service_type") == "RegFile" and node.metadata.get("method") == "write":
             return OPERATOR_SEMANTICS["regfile.write.v0.7"]
+        if node.metadata.get("service_type") == "MemoryService" and node.metadata.get("method") == "read":
+            return OPERATOR_SEMANTICS["memory.read.v2.1"]
+        if node.metadata.get("service_type") == "MemoryService" and node.metadata.get("method") == "write":
+            return OPERATOR_SEMANTICS["memory.write.v2.1"]
         return OPERATOR_SEMANTICS["service_call.v0.6"]
     if node.kind == "MapEffect":
         return OPERATOR_SEMANTICS["map_effect.v0.6"]

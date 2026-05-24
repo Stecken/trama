@@ -196,9 +196,10 @@ weights, not for claiming real silicon power.
 
 ## Future Work
 
-Future versions may add load/store, branch/jump, `MemoryService`, rollback and
-flush tokens, post-synthesis power estimation, VCD/SAIF activity import, and a
-small RISC-V subset. Those features are deliberately excluded from v2.0.
+Future versions may add explicit memory services, load/store, branch/jump,
+rollback and flush tokens, post-synthesis power estimation, VCD/SAIF activity
+import, and a small RISC-V subset. Those features are deliberately excluded
+from the frozen v2.0 artifact.
 
 ## Conclusion
 

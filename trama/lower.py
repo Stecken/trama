@@ -14,7 +14,7 @@ from .parser_utils import parse_call, split_pipeline, split_top_level
 DEFAULT_PROTOCOL = "Bundled4Phase"
 MERGE_POLICIES = {"PriorityLeft", "PriorityRight", "Fair"}
 RESERVED_MERGE_POLICIES = {"RoundRobin"}
-SERVICE_TYPES = {"Counter", "RegFile"}
+SERVICE_TYPES = {"Counter", "RegFile", "MemoryService"}
 
 
 @dataclass
@@ -40,6 +40,8 @@ class GraphBuilder:
         }
         if re.search(r"\bregs0\b", function.body):
             self.service_instances.setdefault("regs0", "RegFile")
+        if re.search(r"\bmem0\b", function.body):
+            self.service_instances.setdefault("mem0", "MemoryService")
 
     def add_node(
         self,
@@ -705,6 +707,56 @@ def _parse_effect_service_call(
             "UInt<32>",
         )
 
+    if service_type == "MemoryService" and method == "read":
+        if len(args) != 1:
+            raise LoweringError("mem0.read expects exactly one address")
+        address_metadata = _parse_memory_address_arg(args[0], param_name)
+        return (
+            common
+            | {
+                "semantics": "memory.read.v2.1",
+                "semantic_versions": ["map_effect.v0.6", "service_call.v0.6", "memory.read.v2.1"],
+                "effect_type": "Effect<UInt<32>>",
+                "architectural_state": True,
+                **address_metadata,
+            },
+            "UInt<32>",
+        )
+
+    if service_type == "MemoryService" and method == "write":
+        if len(args) != 2:
+            raise LoweringError("mem0.write expects address and value")
+        state = value_state(input_type)
+        if state == "speculative":
+            raise LoweringError(
+                "Speculative<T> cannot write MemoryService state; pass through commit_in_order"
+            )
+        if state != "committed":
+            raise LoweringError(
+                "MemoryService.write requires Committed<UInt<32>>; pass through commit_in_order"
+            )
+        inner_type = value_inner_type(input_type)
+        if inner_type != "UInt<32>" or args[1].strip() != param_name:
+            raise LoweringError(
+                "MemoryService.write requires Committed<UInt<32>> as mem0.write(addr, value)"
+            )
+        address_metadata = _parse_memory_address_arg(args[0], param_name)
+        if address_metadata.get("address_source") == "token":
+            raise LoweringError("MemoryService.write requires a constant aligned address in v2.1")
+        return (
+            common
+            | {
+                "semantics": "memory.write.v2.1",
+                "semantic_versions": ["map_effect.v0.6", "service_call.v0.6", "memory.write.v2.1"],
+                "effect_type": "Effect<Ack>",
+                "architectural_state": True,
+                "requires_value_state": "committed",
+                "value_source": "token",
+                **address_metadata,
+            },
+            "Ack",
+        )
+
     raise LoweringError(f"unsupported service method: {service_type}.{method}")
 
 
@@ -781,6 +833,24 @@ def _parse_reg_id(expr: str) -> int:
     if value < 0 or value > 31:
         raise LoweringError("RegFile register id must be in range 0..31")
     return value
+
+
+def _parse_memory_address_arg(expr: str, param_name: str) -> dict[str, object]:
+    text = expr.strip()
+    if text == param_name:
+        return {"address_source": "token"}
+    if not re.fullmatch(r"\d+", text):
+        raise LoweringError("MemoryService address must be a UInt<32> token or constant")
+    value = int(text)
+    _validate_memory_address(value)
+    return {"address": value, "address_source": "constant"}
+
+
+def _validate_memory_address(value: int) -> None:
+    if value < 0 or value > 0xFFFFFFFF:
+        raise LoweringError("MemoryService address must be in range 0..2^32-1")
+    if value % 4 != 0:
+        raise LoweringError("MemoryService address must be 4-byte aligned")
 
 
 def _parse_depth(args: list[str]) -> int:

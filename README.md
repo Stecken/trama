@@ -98,6 +98,11 @@ TRAMA v2.0 freezes the first paper artifact around TestCPU. See
 [docs/PAPER_DRAFT.md](docs/PAPER_DRAFT.md) and
 [docs/ARTIFACT_EVALUATION.md](docs/ARTIFACT_EVALUATION.md).
 
+TRAMA v2.1 adds an explicit ordered `MemoryService` with committed-write
+safety, simulator traces, memory obligations, and a report section. TestCPU
+Load/Store instructions remain deferred. See
+[docs/MEMORY_SERVICE.md](docs/MEMORY_SERVICE.md).
+
 Run an example:
 
 ```powershell
@@ -115,6 +120,7 @@ python -m trama examples/minipipe.trama --formal -o build/minipipe_formal
 python -m trama examples/minipipe.trama --asic-flow -o build/minipipe_asic
 python -m trama examples/minipipe.trama --asic-flow --synth -o build/minipipe_synth
 python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json --activity --energy -o build/minipipe_energy
+python -m trama examples/memory_service.trama --simulate examples/memory_service.inputs.json -o build/memory_service
 python -m trama doctor --eda-backend auto -o build/toolchain
 python -m trama compile examples/source/execute.trama --entry execute --out build/execute_source
 python -m trama compile examples/source/event_pipeline.trama --entry pipeline --out build/event_pipeline_source
@@ -162,3 +168,11 @@ design correctness.
 
 Energy numbers are weighted activity estimates in abstract units. They are not
 joule-level measurements and should not be read as silicon power claims.
+
+## Roadmap And Version History
+
+The current development roadmap is tracked in
+[docs/ROADMAP.md](docs/ROADMAP.md). v2.1 starts the architecture-expansion path
+by adding `MemoryService` only; TestCPU Load/Store, Branch/Jump,
+Flush/Rollback, and tiny RISC-V-like mapping remain future work until their
+own versions are implemented and verified.

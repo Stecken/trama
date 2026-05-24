@@ -1,0 +1,4 @@
+fn memory_write_rejected(values: Stream<UInt<32>>) -> Stream<Ack> {
+  values
+    |> map_effect(fn value => mem0.write(8, value))
+}

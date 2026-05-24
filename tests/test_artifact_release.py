@@ -118,10 +118,10 @@ class ArtifactReleaseTests(unittest.TestCase):
         self.assertIn("not full design correctness", flattened)
         self.assertIn("Reproducing The TestCPU Artifact", readme)
 
-    def test_version_is_2_0_0(self) -> None:
-        self.assertEqual(__version__, "2.0.0")
+    def test_version_is_2_1_0(self) -> None:
+        self.assertEqual(__version__, "2.1.0")
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "2.0.0"', pyproject)
+        self.assertIn('version = "2.1.0"', pyproject)
 
 
 if __name__ == "__main__":

@@ -77,6 +77,9 @@ class SimulationState:
     initial_service_states: dict[str, Any]
     service_call_trace: list[dict[str, Any]]
     regfile_call_trace: list[dict[str, Any]]
+    memory_call_trace: list[dict[str, Any]]
+    memory_read_trace: list[dict[str, Any]]
+    memory_write_trace: list[dict[str, Any]]
     writeback_trace: list[dict[str, Any]]
     commit_trace: list[dict[str, Any]]
     instruction_trace: list[dict[str, Any]]
@@ -100,8 +103,12 @@ class SimulationResult:
     node_firing_counts: dict[str, int]
     final_service_state: dict[str, Any] = field(default_factory=dict)
     final_register_state: dict[str, dict[str, int]] = field(default_factory=dict)
+    final_memory_state: dict[str, dict[str, int]] = field(default_factory=dict)
     service_call_trace: list[dict[str, Any]] = field(default_factory=list)
     regfile_call_trace: list[dict[str, Any]] = field(default_factory=list)
+    memory_call_trace: list[dict[str, Any]] = field(default_factory=list)
+    memory_read_trace: list[dict[str, Any]] = field(default_factory=list)
+    memory_write_trace: list[dict[str, Any]] = field(default_factory=list)
     writeback_trace: list[dict[str, Any]] = field(default_factory=list)
     commit_trace: list[dict[str, Any]] = field(default_factory=list)
     instruction_trace: list[dict[str, Any]] = field(default_factory=list)
@@ -127,8 +134,12 @@ class SimulationResult:
             "node_firing_counts": self.node_firing_counts,
             "final_service_state": self.final_service_state,
             "final_register_state": self.final_register_state,
+            "final_memory_state": self.final_memory_state,
             "service_call_trace": self.service_call_trace,
             "regfile_call_trace": self.regfile_call_trace,
+            "memory_call_trace": self.memory_call_trace,
+            "memory_read_trace": self.memory_read_trace,
+            "memory_write_trace": self.memory_write_trace,
             "writeback_trace": self.writeback_trace,
             "commit_trace": self.commit_trace,
             "instruction_trace": self.instruction_trace,
@@ -196,6 +207,7 @@ def simulate_tnet(
     if quiesced:
         stuck = False
     final_register_state = _final_register_state(state)
+    final_memory_state = _final_memory_state(state)
     reference_final_register_state = _reference_final_register_state(graph, state)
     reference_match = None
     if reference_final_register_state:
@@ -224,8 +236,12 @@ def simulate_tnet(
         },
         final_service_state=dict(sorted(state.service_states.items())),
         final_register_state=final_register_state,
+        final_memory_state=final_memory_state,
         service_call_trace=state.service_call_trace,
         regfile_call_trace=state.regfile_call_trace,
+        memory_call_trace=state.memory_call_trace,
+        memory_read_trace=state.memory_read_trace,
+        memory_write_trace=state.memory_write_trace,
         writeback_trace=state.writeback_trace,
         commit_trace=state.commit_trace,
         instruction_trace=state.instruction_trace,
@@ -275,6 +291,13 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
                 if _is_testcpu_graph(graph):
                     registers["0"] = 0
                 service_states[service_id] = {"type": "RegFile", "registers": registers}
+            elif service_type == "MemoryService":
+                memory = {}
+                if isinstance(raw_config, dict):
+                    raw_memory = raw_config.get("memory", raw_config.get("words", {}))
+                    if isinstance(raw_memory, dict):
+                        memory = _normalize_memory_fixture(raw_memory)
+                service_states[service_id] = {"type": "MemoryService", "memory": memory}
             else:
                 initial = 0
                 if isinstance(raw_config, dict):
@@ -285,6 +308,8 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
             if service_type == "RegFile":
                 registers = {"0": 0} if _is_testcpu_graph(graph) else {}
                 service_states[service_id] = {"type": "RegFile", "registers": registers}
+            elif service_type == "MemoryService":
+                service_states[service_id] = {"type": "MemoryService", "memory": {}}
             else:
                 service_states[service_id] = 0
 
@@ -301,6 +326,9 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
         initial_service_states=copy.deepcopy(service_states),
         service_call_trace=[],
         regfile_call_trace=[],
+        memory_call_trace=[],
+        memory_read_trace=[],
+        memory_write_trace=[],
         writeback_trace=[],
         commit_trace=[],
         instruction_trace=[],
@@ -334,6 +362,13 @@ def _fire_one_node(
                     state.regfile_call_trace.append(entry)
                     if node.metadata.get("method") == "write":
                         state.writeback_trace.append(entry)
+                if node.metadata.get("service_type") == "MemoryService":
+                    entry = _make_memory_call_entry(node, before, after, step)
+                    state.memory_call_trace.append(entry)
+                    if node.metadata.get("method") == "read":
+                        state.memory_read_trace.append(entry)
+                    if node.metadata.get("method") == "write":
+                        state.memory_write_trace.append(entry)
             if node.kind == "Commit":
                 state.commit_trace.append(_make_commit_entry(node, before, after, step))
             if node.kind == "Decode":
@@ -684,6 +719,24 @@ def _fire_service_call(graph: Graph, state: SimulationState, node: Node) -> bool
         out_channel.push(_new_token(state, int(registers.get(reg_id, 0))))
         return True
 
+    if (service_type, method) == ("MemoryService", "read"):
+        address = _memory_address_from_node(node, token.value)
+        memory = _memory_words(state, service_id)
+        out_channel.push(_new_token(state, int(memory.get(str(address), 0))))
+        return True
+
+    if (service_type, method) == ("MemoryService", "write"):
+        committed = _unwrap_tagged_value(token.value, "committed")
+        address = _memory_address_from_node(node, committed)
+        try:
+            value = int(committed)
+        except (TypeError, ValueError) as exc:
+            raise SimulationError("MemoryService.write expected committed UInt<32> value") from exc
+        memory = _memory_words(state, service_id)
+        memory[str(address)] = value & 0xFFFFFFFF
+        out_channel.push(_new_token(state, "Ack"))
+        return True
+
     raise SimulationError(f"unsupported service call: {service_type}.{method}")
 
 
@@ -832,6 +885,53 @@ def _regfile_registers(state: SimulationState, service_id: str) -> dict[str, int
     return registers
 
 
+def _memory_words(state: SimulationState, service_id: str) -> dict[str, int]:
+    service_state = state.service_states.get(service_id)
+    if not isinstance(service_state, dict):
+        raise SimulationError(f"service {service_id} is not a MemoryService state")
+    memory = service_state.setdefault("memory", {})
+    if not isinstance(memory, dict):
+        raise SimulationError(f"service {service_id} has malformed memory state")
+    return memory
+
+
+def _memory_address_from_node(node: Node, token_value: Any) -> int:
+    if node.metadata.get("address_source") == "token":
+        raw_value = token_value
+        if isinstance(raw_value, dict) and "value" in raw_value:
+            raw_value = raw_value["value"]
+        try:
+            address = int(raw_value)
+        except (TypeError, ValueError) as exc:
+            raise SimulationError("MemoryService address token must be UInt<32>") from exc
+    else:
+        try:
+            address = int(node.metadata.get("address"))
+        except (TypeError, ValueError) as exc:
+            raise SimulationError("MemoryService call has no concrete address") from exc
+    _validate_memory_address(address)
+    return address
+
+
+def _validate_memory_address(address: int) -> None:
+    if address < 0 or address > 0xFFFFFFFF:
+        raise SimulationError("MemoryService address must be in range 0..2^32-1")
+    if address % 4 != 0:
+        raise SimulationError("MemoryService address must be 4-byte aligned")
+
+
+def _normalize_memory_fixture(raw_memory: dict[Any, Any]) -> dict[str, int]:
+    normalized: dict[str, int] = {}
+    for raw_address, raw_value in raw_memory.items():
+        try:
+            address = int(raw_address)
+        except (TypeError, ValueError) as exc:
+            raise SimulationError("MemoryService fixture addresses must be UInt<32> values") from exc
+        _validate_memory_address(address)
+        normalized[str(address)] = int(raw_value) & 0xFFFFFFFF
+    return normalized
+
+
 def _regfile_write_count(state: SimulationState, service_id: str) -> int:
     return sum(
         1
@@ -849,6 +949,19 @@ def _final_register_state(state: SimulationState) -> dict[str, dict[str, int]]:
                 result[service_id] = {
                     str(reg_id): int(value)
                     for reg_id, value in sorted(registers.items(), key=lambda item: int(item[0]))
+                }
+    return result
+
+
+def _final_memory_state(state: SimulationState) -> dict[str, dict[str, int]]:
+    result: dict[str, dict[str, int]] = {}
+    for service_id, service_state in state.service_states.items():
+        if isinstance(service_state, dict) and service_state.get("type") == "MemoryService":
+            memory = service_state.get("memory", {})
+            if isinstance(memory, dict):
+                result[service_id] = {
+                    str(address): int(value)
+                    for address, value in sorted(memory.items(), key=lambda item: int(item[0]))
                 }
     return result
 
@@ -1055,6 +1168,23 @@ def _check_dynamic_simulator_invariants(
         if node.metadata.get("service_type") == "RegFile" and node.metadata.get("method") == "read":
             if not isinstance(produced[0]["value"], int):
                 raise SimulationError(f"{message}: regfile read did not produce UInt<32>")
+        if node.metadata.get("service_type") == "MemoryService" and node.metadata.get("method") == "write":
+            if consumed[0]["value"].get("state") != "committed":
+                raise SimulationError(f"{message}: memory write consumed non-committed value")
+            if produced[0]["value"] != "Ack":
+                raise SimulationError(f"{message}: memory write did not produce Ack")
+            service_id = str(node.metadata.get("service_id"))
+            address = _memory_address_from_node(node, consumed[0]["value"].get("value"))
+            before_memory = before["services"].get(service_id, {}).get("memory", {})
+            after_memory = after["services"].get(service_id, {}).get("memory", {})
+            committed_value = int(consumed[0]["value"].get("value"))
+            if int(after_memory.get(str(address), 0)) != (committed_value & 0xFFFFFFFF):
+                raise SimulationError(f"{message}: memory write did not update addressed word")
+            if not isinstance(before_memory, dict):
+                raise SimulationError(f"{message}: malformed memory state before write")
+        if node.metadata.get("service_type") == "MemoryService" and node.metadata.get("method") == "read":
+            if not isinstance(produced[0]["value"], int):
+                raise SimulationError(f"{message}: memory read did not produce UInt<32>")
 
 
 def _make_trace_entry(
@@ -1156,6 +1286,39 @@ def _make_regfile_call_entry(
         "value": value,
         "state_before": before_registers.get(reg_id, 0),
         "state_after": after_registers.get(reg_id, 0),
+    }
+
+
+def _make_memory_call_entry(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    step: int,
+) -> dict[str, Any]:
+    consumed = _consumed_tokens(before, after)
+    produced = _produced_tokens(before, after, node)
+    service_id = str(node.metadata.get("service_id"))
+    before_memory = before["services"].get(service_id, {}).get("memory", {})
+    after_memory = after["services"].get(service_id, {}).get("memory", {})
+    token_value = consumed[0]["value"] if consumed else None
+    if isinstance(token_value, dict) and token_value.get("state") == "committed":
+        token_value = token_value.get("value")
+    address = _memory_address_from_node(node, token_value)
+    value = None
+    if node.metadata.get("method") == "write" and consumed:
+        value = token_value
+    elif node.metadata.get("method") == "read" and produced:
+        value = produced[0]["value"]
+    return {
+        "step": step,
+        "node": node.id,
+        "service_id": service_id,
+        "method": node.metadata.get("method"),
+        "ordering_domain": node.metadata.get("ordering_domain"),
+        "address": address,
+        "value": value,
+        "state_before": before_memory.get(str(address), 0) if isinstance(before_memory, dict) else None,
+        "state_after": after_memory.get(str(address), 0) if isinstance(after_memory, dict) else None,
     }
 
 

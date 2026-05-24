@@ -118,6 +118,8 @@ def analyze_effects_and_services(graph: Graph) -> EffectsReport:
             ("Counter", "inc"),
             ("RegFile", "read"),
             ("RegFile", "write"),
+            ("MemoryService", "read"),
+            ("MemoryService", "write"),
         }
         if service_type and method and (service_type, method) not in supported_methods:
             report.errors.append(
@@ -139,6 +141,30 @@ def analyze_effects_and_services(graph: Graph) -> EffectsReport:
                 report.errors.append(
                     f"{node.id}: RegFile.write requires Committed<T>, found {input_state or 'unknown'}"
                 )
+
+        if service_type == "MemoryService" and method == "write":
+            report.writes_requiring_committed_values.append(node.id)
+            if not bool(node.metadata.get("architectural_state")):
+                report.errors.append(
+                    f"{node.id}: MemoryService.write must be marked architectural_state=true"
+                )
+            input_state = node.metadata.get("input_value_state")
+            if input_state == "speculative":
+                report.errors.append(
+                    f"{node.id}: Speculative<T> cannot write MemoryService state"
+                )
+            elif input_state != "committed":
+                report.errors.append(
+                    f"{node.id}: MemoryService.write requires Committed<T>, found {input_state or 'unknown'}"
+                )
+
+        if service_type == "MemoryService" and method in {"read", "write"}:
+            address = node.metadata.get("address")
+            if address is not None:
+                try:
+                    _validate_memory_address(int(address))
+                except ValueError as exc:
+                    report.errors.append(f"{node.id}: {exc}")
 
         if service_id:
             calls_by_service[service_id].append(node.id)
@@ -191,7 +217,7 @@ def _check_architectural_state_hidden_write(report: EffectsReport, node: Node) -
         for key, value in node.metadata.items()
         if key in {"function", "effect"}
     )
-    if re.search(r"\bregs0\s*\.\s*write\s*\(", text):
+    if re.search(r"\b(?:regs0|mem0)\s*\.\s*write\s*\(", text):
         report.errors.append(f"{node.id}: architectural state write outside service_call")
 
 
@@ -215,9 +241,16 @@ def _is_state_writing_service_call(node: Node | None) -> bool:
         return False
     return (
         node.kind == "ServiceCall"
-        and node.metadata.get("service_type") == "RegFile"
         and node.metadata.get("method") == "write"
+        and node.metadata.get("service_type") in {"RegFile", "MemoryService"}
     )
+
+
+def _validate_memory_address(address: int) -> None:
+    if address < 0 or address > 0xFFFFFFFF:
+        raise ValueError("MemoryService address must be in range 0..2^32-1")
+    if address % 4 != 0:
+        raise ValueError("MemoryService address must be 4-byte aligned")
 
 
 def _node_by_id(graph: Graph, node_id: str) -> Node | None:

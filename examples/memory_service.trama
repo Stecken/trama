@@ -1,0 +1,7 @@
+fn memory_service(addrs: Stream<UInt<32>>) -> Stream<Ack> {
+  addrs
+    |> map_effect(fn addr => mem0.read(addr))
+    |> map(fn value => speculative(value))
+    |> commit_in_order
+    |> map_effect(fn committed => mem0.write(8, committed))
+}

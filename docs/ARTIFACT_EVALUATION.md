@@ -128,8 +128,10 @@ Expected headline results for the v2.0 artifact:
 ## Known Limitations
 
 - TestCPU is not RISC-V and not a full CPU.
-- v2.0 intentionally excludes load/store, branch/jump, memory service,
-  interrupts, exceptions, caches, rollback, flush, and out-of-order execution.
+- The frozen v2.0 artifact intentionally excludes load/store, branch/jump,
+  memory service, interrupts, exceptions, caches, rollback, flush, and
+  out-of-order execution. Later TRAMA versions may add features outside this
+  artifact baseline while keeping these reproduction commands valid.
 - HDL equivalence checks observable agreement for this artifact flow; it is not
   silicon signoff.
 - Yosys synthesis validates generated HDL acceptance; it is not a signoff ASIC

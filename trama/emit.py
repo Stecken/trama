@@ -229,6 +229,9 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         lines.append(f"  energy per output token: {energy.get('energy_per_output_token')}")
         lines.append(f"  energy per event: {energy.get('energy_per_event')}")
         lines.append(f"  energy per instruction: {energy.get('energy_per_instruction')}")
+        if energy.get("memory_read_energy_units") is not None:
+            lines.append(f"  memory read energy units: {energy.get('memory_read_energy_units')}")
+            lines.append(f"  memory write energy units: {energy.get('memory_write_energy_units')}")
         lines.append("  top contributing nodes:")
         contributors = energy.get("top_contributing_nodes") or []
         if contributors:
@@ -343,9 +346,14 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         for node in graph.nodes
         if node.kind == "ServiceCall" and node.metadata.get("service_type") == "MemoryService"
     ]
-    if memory_nodes:
+    memory_service_ids = sorted(
+        service_id
+        for service_id, service_type in graph.service_instances.items()
+        if service_type == "MemoryService"
+    )
+    if memory_nodes or memory_service_ids:
         lines.extend(["", "Memory Service:"])
-        service_ids = sorted({str(node.metadata.get("service_id")) for node in memory_nodes})
+        service_ids = sorted({str(node.metadata.get("service_id")) for node in memory_nodes} | set(memory_service_ids))
         lines.append("  memory services used: " + ", ".join(service_ids))
         read_nodes = [node for node in memory_nodes if node.metadata.get("method") == "read"]
         write_nodes = [node for node in memory_nodes if node.metadata.get("method") == "write"]
@@ -367,6 +375,8 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             )
         )
         domains = sorted({str(node.metadata.get("ordering_domain")) for node in memory_nodes})
+        if not domains:
+            domains = [f"service:{service_id}" for service_id in service_ids]
         lines.append("  ordering domains: " + ", ".join(domains))
         if simulation is not None and simulation.final_memory_state:
             lines.append("  final memory state:")
@@ -375,16 +385,28 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         else:
             lines.append("  final memory state: not run")
         lines.append("  memory obligations:")
-        for node in memory_nodes:
-            obligations = report.operator_obligations.get(node.id, [])
-            lines.append(
-                f"    {node.id}: " + (", ".join(obligations) if obligations else "none")
+        obligation_nodes = [
+            node
+            for node in graph.nodes
+            if node in memory_nodes
+            or any(
+                obligation.startswith(("LOAD_", "STORE_", "MEMORY_STATE_", "EFFECTIVE_ADDRESS_"))
+                for obligation in report.operator_obligations.get(node.id, [])
             )
+        ]
+        if obligation_nodes:
+            for node in obligation_nodes:
+                obligations = report.operator_obligations.get(node.id, [])
+                lines.append(
+                    f"    {node.id}: " + (", ".join(obligations) if obligations else "none")
+                )
+        else:
+            lines.append("    none")
         lines.append("  limitations:")
         for limitation in (
-            "v2.1 exposes MemoryService as an explicit ordered state service",
-            "Load/Store TestCPU instructions are deferred to a later version",
-            "memory obligations are simulation/static checks and report-only for formal in v2.1",
+            "MemoryService is an explicit ordered state service",
+            "TestCPU Load/Store support is still an MVP simulator/reference integration",
+            "memory obligations are simulation/static checks and report-only for formal in v2.2",
         ):
             lines.append(f"    {limitation}")
 
@@ -494,8 +516,17 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             lines.append(f"  RegFile reads: {len(simulation.operand_read_trace)}")
             lines.append(f"  RegFile writes: {len(writes)}")
             lines.append(f"  commit count: {len(simulation.commit_trace)}")
+            lines.append(f"  memory reads: {len(simulation.memory_read_trace)}")
+            lines.append(f"  memory writes: {len(simulation.memory_write_trace)}")
             lines.append(f"  final register state: {simulation.final_register_state}")
             lines.append(f"  reference register state: {simulation.reference_final_register_state}")
+            if simulation.final_memory_state:
+                lines.append(f"  final memory state: {simulation.final_memory_state}")
+            if simulation.reference_final_memory_state:
+                lines.append(
+                    f"  reference memory state: {simulation.reference_final_memory_state}"
+                )
+                lines.append(f"  memory reference match: {simulation.memory_reference_match}")
             lines.append(f"  reference match: {simulation.reference_match}")
         if report.activity_result is None:
             lines.append("  activity: not run")
@@ -539,9 +570,15 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 f"  formal required_checked_ratio: {coverage.get('required_checked_ratio')}"
             )
         lines.append("  limitations:")
+        memory_limitation = (
+            "Load/Store memory support is an MVP simulator/reference integration"
+            if graph.service_instances.get("mem0") == "MemoryService"
+            else "no memory operations in this TestCPU fixture"
+        )
         for limitation in (
             "not RISC-V and not a complete CPU",
-            "no branches, memory, interrupts, exceptions, cache, or out-of-order execution",
+            "no branches, interrupts, exceptions, cache, or out-of-order execution",
+            memory_limitation,
             "final-state correctness is checked by simulation/reference comparison, not full SVA",
         ):
             lines.append(f"    {limitation}")
@@ -1585,6 +1622,16 @@ def _obligation_expression(
     if obligation == "TESTCPU_WRITEBACK_REQUIRES_COMMITTED":
         return "1'b1"
     if obligation == "TESTCPU_FINAL_STATE_MATCHES_REFERENCE":
+        return "1'b1"
+    if obligation == "LOAD_READS_MEMORY_BEFORE_WRITEBACK":
+        return "1'b1"
+    if obligation == "STORE_REQUIRES_COMMITTED_VALUE":
+        return "1'b1"
+    if obligation == "EFFECTIVE_ADDRESS_IS_ALIGNED":
+        return "1'b1"
+    if obligation == "LOAD_STORE_REFERENCE_MATCH":
+        return "1'b1"
+    if obligation == "MEMORY_STATE_MATCHES_REFERENCE":
         return "1'b1"
 
     return "1'b1"

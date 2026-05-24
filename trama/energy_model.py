@@ -21,6 +21,8 @@ DEFAULT_ENERGY_MODEL = {
     "service_call_cost": 2.0,
     "regfile_read_cost": 2.5,
     "regfile_write_cost": 3.0,
+    "memory_read_cost": 3.5,
+    "memory_write_cost": 4.0,
     "commit_cost": 0.8,
     "pipeline_stage_cost": 1.1,
     "input_output_cost": 0.2,
@@ -96,12 +98,14 @@ def estimate_energy(
         and node.metadata.get("service_type") == "RegFile"
         and node.metadata.get("method") == "write"
     )
+    memory_read_energy = int(activity.get("memory_reads", 0)) * weights["memory_read_cost"]
+    memory_write_energy = int(activity.get("memory_writes", 0)) * weights["memory_write_cost"]
     commit_energy = sum(
         node_contributions.get(node.id, 0.0)
         for node in graph.nodes
         if node.kind == "Commit"
     )
-    estimated_total = sum(node_contributions.values()) + channel_energy
+    estimated_total = sum(node_contributions.values()) + channel_energy + memory_read_energy + memory_write_energy
     input_tokens = int(activity.get("total_input_tokens", 0))
     output_tokens = int(activity.get("total_output_tokens", 0))
     instruction_count = len(activity.get("node_firing_counts", {})) and _instruction_count(activity)
@@ -120,6 +124,8 @@ def estimate_energy(
         "operator_energy_contributions": dict(sorted(operator_contributions.items())),
         "regfile_read_energy_units": regfile_read_energy,
         "regfile_write_energy_units": regfile_write_energy,
+        "memory_read_energy_units": memory_read_energy,
+        "memory_write_energy_units": memory_write_energy,
         "commit_energy_units": commit_energy,
         "channel_transaction_energy_units": channel_energy,
         "top_contributing_nodes": _top_contributors(node_contributions),
@@ -127,6 +133,7 @@ def estimate_energy(
             "one node firing consumes the configured operator cost",
             "one channel produce/consume event consumes channel_transaction_cost",
             "RegFile read/write costs override generic service_call_cost",
+            "Memory read/write costs are added from abstract memory traces",
         ],
         "limitations": ENERGY_LIMITATIONS,
         "metadata": runtime_metadata(None, include_tools=False),
@@ -157,6 +164,11 @@ def _node_fire_cost(node: Node | None, weights: dict[str, float]) -> float:
             return weights["regfile_read_cost"]
         return weights["pipeline_stage_cost"]
     if node.kind == "ServiceCall":
+        if node.metadata.get("service_type") == "MemoryService":
+            if node.metadata.get("method") == "write":
+                return weights["memory_write_cost"]
+            if node.metadata.get("method") == "read":
+                return weights["memory_read_cost"]
         if node.metadata.get("service_type") == "RegFile":
             if node.metadata.get("method") == "write":
                 return weights["regfile_write_cost"]

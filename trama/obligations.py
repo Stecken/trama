@@ -37,6 +37,8 @@ DOCUMENTED_SEMANTICS = {
     "testcpu.execute_alu.v1.9",
     "testcpu.commit.v1.9",
     "testcpu.writeback.v1.9",
+    "testcpu.load_store.v2.2",
+    "testcpu.load_store_writeback.v2.2",
 }
 
 SIMULATOR_SUPPORTED_SEMANTICS = {
@@ -64,6 +66,8 @@ SIMULATOR_SUPPORTED_SEMANTICS = {
     "testcpu.execute_alu.v1.9",
     "testcpu.commit.v1.9",
     "testcpu.writeback.v1.9",
+    "testcpu.load_store.v2.2",
+    "testcpu.load_store_writeback.v2.2",
 }
 
 

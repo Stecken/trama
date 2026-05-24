@@ -1,9 +1,8 @@
 # MemoryService
 
 TRAMA v2.1 adds `MemoryService` as an explicit ordered architectural state
-service. This version does not add Load/Store instructions to TestCPU. The goal
-is to make memory effects visible in the graph before integrating them into an
-ISA pipeline.
+service. TRAMA v2.2 integrates that service with TestCPU `Load` and `Store`
+instructions while keeping the model small and simulator/reference oriented.
 
 ## Purpose
 
@@ -40,8 +39,10 @@ word value at `addr`.
 
 `mem0.write(addr, value)` consumes one committed value and produces `Ack`.
 Writes require `Committed<UInt<32>>`; speculative and plain values are rejected.
-In v2.1, write addresses are constant aligned addresses in the lowered MVP.
-Dynamic write addresses are deferred until Load/Store integration.
+In standalone v2.1 memory-service pipelines, write addresses are constant
+aligned addresses in the lowered MVP. In TestCPU v2.2 Load/Store programs,
+effective addresses are computed by the TestCPU simulator/reference path from
+`regs[base] + offset`.
 
 ## Ordering Domain
 
@@ -85,20 +86,27 @@ MemoryService introduces these semantic obligations:
 - `MEMORY_SERVICE_CALLS_ARE_ORDERED`
 - `MEMORY_ADDRESS_ALIGNED`
 
-In v2.1 these obligations are enforced or observed by static checks and the
-abstract simulator, and are report-only for HDL formal harnesses. They must not
-be counted as full formal memory correctness.
+In v2.1/v2.2 these obligations are enforced or observed by static checks and
+the abstract simulator, and are report-only for HDL formal harnesses. They must
+not be counted as full formal memory correctness.
+
+TestCPU v2.2 adds:
+
+- `LOAD_READS_MEMORY_BEFORE_WRITEBACK`
+- `STORE_REQUIRES_COMMITTED_VALUE`
+- `EFFECTIVE_ADDRESS_IS_ALIGNED`
+- `LOAD_STORE_REFERENCE_MATCH`
+- `MEMORY_STATE_MATCHES_REFERENCE`
 
 ## Limitations
 
-- No TestCPU Load/Store instructions in v2.1.
 - No byte lanes, masks, atomics, cache, MMIO, exceptions, or memory hierarchy.
-- Dynamic write addresses are deferred.
+- Standalone dynamic write addresses outside TestCPU Load/Store are deferred.
 - Formal memory service harnesses are deferred.
 - Energy remains an abstract weighted activity estimate, not joule-level power.
 
 ## Future Work
 
-Future versions may add TestCPU Load/Store instructions, dynamic effective
-addresses, bounded service-level formal harnesses, VCD/SAIF activity from memory
+Future versions may add general dynamic memory-service calls outside TestCPU,
+bounded service-level formal harnesses, VCD/SAIF activity from memory
 interfaces, and physical memory assumptions for ASIC-oriented flows.

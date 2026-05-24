@@ -451,11 +451,15 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
             and call_metadata.get("method") == "write"
         ):
             semantic_versions.append("testcpu.writeback.v1.9")
+            if "mem0" in builder.service_instances:
+                semantic_versions.append("testcpu.load_store_writeback.v2.2")
             call_metadata = call_metadata | {
                 "demonstrator": "TestCPU",
                 "isa": "TestCPU",
                 "x0_fixed_zero": True,
             }
+            if "mem0" in builder.service_instances:
+                call_metadata["memory_service_id"] = "mem0"
         node = builder.add_node(
             "ServiceCall",
             inputs=["in"],
@@ -566,13 +570,18 @@ def _lower_execute_alu(builder: GraphBuilder, current: Endpoint) -> Endpoint:
         )
     metadata: dict[str, object] = {"semantics": "execute_alu.v0.8"}
     if _is_testcpu_builder(builder):
+        semantic_versions = ["execute_alu.v0.8", "testcpu.execute_alu.v1.9"]
+        if "mem0" in builder.service_instances:
+            semantic_versions.append("testcpu.load_store.v2.2")
         metadata.update(
             {
-                "semantic_versions": ["execute_alu.v0.8", "testcpu.execute_alu.v1.9"],
+                "semantic_versions": semantic_versions,
                 "demonstrator": "TestCPU",
                 "isa": "TestCPU",
             }
         )
+        if "mem0" in builder.service_instances:
+            metadata["memory_service_id"] = "mem0"
     node = builder.add_node(
         "ExecuteAlu",
         inputs=["in"],

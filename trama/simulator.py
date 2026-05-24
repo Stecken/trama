@@ -20,6 +20,7 @@ from .testcpu_reference import (
     decode_testcpu_instruction,
     execute_testcpu_operands,
     execute_testcpu_reference,
+    execute_testcpu_reference_state,
     read_testcpu_operands,
     write_testcpu_result,
 )
@@ -86,6 +87,9 @@ class SimulationState:
     decoded_trace: list[dict[str, Any]]
     operand_read_trace: list[dict[str, Any]]
     execution_trace: list[dict[str, Any]]
+    effective_address_trace: list[dict[str, Any]]
+    load_trace: list[dict[str, Any]]
+    store_trace: list[dict[str, Any]]
     next_token_id: int
     step_count: int = 0
 
@@ -115,7 +119,12 @@ class SimulationResult:
     decoded_trace: list[dict[str, Any]] = field(default_factory=list)
     operand_read_trace: list[dict[str, Any]] = field(default_factory=list)
     execution_trace: list[dict[str, Any]] = field(default_factory=list)
+    effective_address_trace: list[dict[str, Any]] = field(default_factory=list)
+    load_trace: list[dict[str, Any]] = field(default_factory=list)
+    store_trace: list[dict[str, Any]] = field(default_factory=list)
     reference_final_register_state: dict[str, dict[str, int]] = field(default_factory=dict)
+    reference_final_memory_state: dict[str, dict[str, int]] = field(default_factory=dict)
+    memory_reference_match: bool | None = None
     reference_match: bool | None = None
     trace: list[dict[str, Any]] = field(default_factory=list)
     invariant_violations: list[str] = field(default_factory=list)
@@ -146,7 +155,12 @@ class SimulationResult:
             "decoded_trace": self.decoded_trace,
             "operand_read_trace": self.operand_read_trace,
             "execution_trace": self.execution_trace,
+            "effective_address_trace": self.effective_address_trace,
+            "load_trace": self.load_trace,
+            "store_trace": self.store_trace,
             "reference_final_register_state": self.reference_final_register_state,
+            "reference_final_memory_state": self.reference_final_memory_state,
+            "memory_reference_match": self.memory_reference_match,
             "reference_match": self.reference_match,
             "trace": self.trace,
             "invariant_violations": self.invariant_violations,
@@ -209,9 +223,14 @@ def simulate_tnet(
     final_register_state = _final_register_state(state)
     final_memory_state = _final_memory_state(state)
     reference_final_register_state = _reference_final_register_state(graph, state)
+    reference_final_memory_state = _reference_final_memory_state(graph, state)
     reference_match = None
+    memory_reference_match = None
     if reference_final_register_state:
         reference_match = final_register_state == reference_final_register_state
+    if reference_final_memory_state:
+        memory_reference_match = final_memory_state == reference_final_memory_state
+        reference_match = (reference_match is not False) and memory_reference_match
 
     return SimulationResult(
         outputs={
@@ -248,7 +267,12 @@ def simulate_tnet(
         decoded_trace=state.decoded_trace,
         operand_read_trace=state.operand_read_trace,
         execution_trace=state.execution_trace,
+        effective_address_trace=state.effective_address_trace,
+        load_trace=state.load_trace,
+        store_trace=state.store_trace,
         reference_final_register_state=reference_final_register_state,
+        reference_final_memory_state=reference_final_memory_state,
+        memory_reference_match=memory_reference_match,
         reference_match=reference_match,
         trace=trace_entries,
         invariant_violations=invariant_violations,
@@ -335,6 +359,9 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
         decoded_trace=[],
         operand_read_trace=[],
         execution_trace=[],
+        effective_address_trace=[],
+        load_trace=[],
+        store_trace=[],
         next_token_id=next_token_id,
     )
 
@@ -377,7 +404,26 @@ def _fire_one_node(
             if node.kind == "ReadOperands":
                 state.operand_read_trace.append(_make_operand_read_entry(node, before, after, step))
             if node.kind == "ExecuteAlu":
-                state.execution_trace.append(_make_execution_entry(node, before, after, step))
+                execution_entry = _make_execution_entry(node, before, after, step)
+                state.execution_trace.append(execution_entry)
+                if execution_entry.get("effective_address") is not None:
+                    state.effective_address_trace.append(execution_entry)
+                if execution_entry.get("op") == "Load":
+                    state.load_trace.append(execution_entry)
+                    memory_entry = _make_testcpu_memory_read_entry(node, before, after, step)
+                    state.memory_call_trace.append(memory_entry)
+                    state.memory_read_trace.append(memory_entry)
+                if execution_entry.get("op") == "Store":
+                    state.store_trace.append(execution_entry)
+            if (
+                node.kind == "ServiceCall"
+                and node.metadata.get("service_type") == "RegFile"
+                and node.metadata.get("method") == "write"
+            ):
+                memory_entry = _make_testcpu_memory_writeback_entry(node, before, after, step)
+                if memory_entry is not None:
+                    state.memory_call_trace.append(memory_entry)
+                    state.memory_write_trace.append(memory_entry)
             state.nodes[node.id].firing_count += 1
             trace_entry = _make_trace_entry(node, before, after, step) if trace_enabled else None
             return True, trace_entry
@@ -511,7 +557,8 @@ def _fire_execute_alu(graph: Graph, state: SimulationState, node: Node) -> bool:
     token = in_channel.pop()
     try:
         if node.metadata.get("isa") == "TestCPU":
-            result = execute_testcpu_operands(token.value)
+            memory = _memory_words(state, "mem0") if "mem0" in state.service_states else None
+            result = execute_testcpu_operands(token.value, memory)
         else:
             result = execute_operands(token.value)
     except (ReferenceError, TestCPUReferenceError) as exc:
@@ -694,6 +741,14 @@ def _fire_service_call(graph: Graph, state: SimulationState, node: Node) -> bool
         if node.metadata.get("register_id_source") == "token.rd":
             if not isinstance(committed, dict):
                 raise SimulationError("RegFile.write expected committed ExecResult")
+            if committed.get("op") == "Store":
+                if "mem0" not in state.service_states:
+                    raise SimulationError("TestCPU Store requires mem0 MemoryService")
+                address = _validate_testcpu_result_address(committed)
+                value = int(committed.get("store_value", committed.get("value", 0))) & 0xFFFFFFFF
+                _memory_words(state, "mem0")[str(address)] = value
+                out_channel.push(_new_token(state, "Ack"))
+                return True
             if node.metadata.get("x0_fixed_zero"):
                 write_testcpu_result(_regfile_registers(state, service_id), committed)
                 out_channel.push(_new_token(state, "Ack"))
@@ -913,6 +968,15 @@ def _memory_address_from_node(node: Node, token_value: Any) -> int:
     return address
 
 
+def _validate_testcpu_result_address(result: dict[str, Any]) -> int:
+    try:
+        address = int(result.get("address"))
+    except (TypeError, ValueError) as exc:
+        raise SimulationError("TestCPU memory result has no valid effective address") from exc
+    _validate_memory_address(address)
+    return address
+
+
 def _validate_memory_address(address: int) -> None:
     if address < 0 or address > 0xFFFFFFFF:
         raise SimulationError("MemoryService address must be in range 0..2^32-1")
@@ -984,10 +1048,45 @@ def _reference_final_register_state(
         initial_registers = {}
     try:
         if _is_testcpu_graph(graph):
+            if "mem0" in state.initial_service_states:
+                memory = _initial_memory_for_reference(state)
+                result = execute_testcpu_reference_state(program, initial_registers, memory)
+                return {"regs0": result["registers"]}
             return {"regs0": execute_testcpu_reference(program, initial_registers)}
         return {"regs0": execute_minipipe_reference(program, initial_registers)}
     except (ReferenceError, TestCPUReferenceError) as exc:
         raise SimulationError(str(exc)) from exc
+
+
+def _reference_final_memory_state(
+    graph: Graph,
+    state: SimulationState,
+) -> dict[str, dict[str, int]]:
+    if not _is_testcpu_graph(graph):
+        return {}
+    if "instrs" not in state.input_tokens or "mem0" not in state.initial_service_states:
+        return {}
+
+    program = [copy.deepcopy(token.value) for token in state.input_tokens["instrs"]]
+    regs0_state = state.initial_service_states.get("regs0", {})
+    initial_registers = regs0_state.get("registers", {}) if isinstance(regs0_state, dict) else {}
+    if not isinstance(initial_registers, dict):
+        initial_registers = {}
+    try:
+        result = execute_testcpu_reference_state(
+            program,
+            initial_registers,
+            _initial_memory_for_reference(state),
+        )
+        return {"mem0": result["memory"]}
+    except TestCPUReferenceError as exc:
+        raise SimulationError(str(exc)) from exc
+
+
+def _initial_memory_for_reference(state: SimulationState) -> dict[str, int]:
+    mem0_state = state.initial_service_states.get("mem0", {})
+    memory = mem0_state.get("memory", {}) if isinstance(mem0_state, dict) else {}
+    return memory if isinstance(memory, dict) else {}
 
 
 def _is_testcpu_graph(graph: Graph) -> bool:
@@ -1322,6 +1421,58 @@ def _make_memory_call_entry(
     }
 
 
+def _make_testcpu_memory_read_entry(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    step: int,
+) -> dict[str, Any]:
+    produced = _produced_tokens(before, after, node)
+    result = produced[0]["value"] if produced else {}
+    address = _validate_testcpu_result_address(result) if isinstance(result, dict) else 0
+    before_memory = before["services"].get("mem0", {}).get("memory", {})
+    after_memory = after["services"].get("mem0", {}).get("memory", {})
+    return {
+        "step": step,
+        "node": node.id,
+        "service_id": "mem0",
+        "method": "read",
+        "ordering_domain": "service:mem0",
+        "address": address,
+        "value": int(result.get("value", 0)) if isinstance(result, dict) else 0,
+        "state_before": before_memory.get(str(address), 0) if isinstance(before_memory, dict) else None,
+        "state_after": after_memory.get(str(address), 0) if isinstance(after_memory, dict) else None,
+    }
+
+
+def _make_testcpu_memory_writeback_entry(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    step: int,
+) -> dict[str, Any] | None:
+    consumed = _consumed_tokens(before, after)
+    if not consumed:
+        return None
+    committed = _unwrap_tagged_value(consumed[0]["value"], "committed")
+    if not isinstance(committed, dict) or committed.get("op") != "Store":
+        return None
+    address = _validate_testcpu_result_address(committed)
+    before_memory = before["services"].get("mem0", {}).get("memory", {})
+    after_memory = after["services"].get("mem0", {}).get("memory", {})
+    return {
+        "step": step,
+        "node": node.id,
+        "service_id": "mem0",
+        "method": "write",
+        "ordering_domain": "service:mem0",
+        "address": address,
+        "value": int(committed.get("store_value", committed.get("value", 0))) & 0xFFFFFFFF,
+        "state_before": before_memory.get(str(address), 0) if isinstance(before_memory, dict) else None,
+        "state_after": after_memory.get(str(address), 0) if isinstance(after_memory, dict) else None,
+    }
+
+
 def _make_commit_entry(
     node: Node,
     before: dict[str, Any],
@@ -1394,11 +1545,17 @@ def _make_execution_entry(
 ) -> dict[str, Any]:
     consumed = _consumed_tokens(before, after)
     produced = _produced_tokens(before, after, node)
+    result = produced[0]["value"] if produced else None
+    op = result.get("op") if isinstance(result, dict) else None
     return {
         "step": step,
         "node": node.id,
         "operands": consumed[0]["value"] if consumed else None,
-        "exec_result": produced[0]["value"] if produced else None,
+        "exec_result": result,
+        "op": op,
+        "effective_address": result.get("address") if isinstance(result, dict) else None,
+        "memory_value": result.get("value") if isinstance(result, dict) and op == "Load" else None,
+        "store_value": result.get("store_value") if isinstance(result, dict) and op == "Store" else None,
     }
 
 

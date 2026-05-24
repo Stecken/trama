@@ -672,6 +672,48 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
         ),
         lowering_tests=("testcpu writeback is an explicit RegFile service call",),
     ),
+    "testcpu.load_store.v2.2": OperatorSemantics(
+        id="testcpu.load_store.v2.2",
+        operator="testcpu.load_store",
+        inputs_outputs="Stream<Operands> plus MemoryService -> Stream<ExecResult>",
+        token_consumption="Consumes one operand bundle per Load/Store-capable execution firing.",
+        token_production="Produces one execution result carrying ALU or memory-operation metadata.",
+        ordering="Preserves instruction order and records MemoryService read/write intent.",
+        backpressure="Uses the surrounding pipeline backpressure.",
+        capacity="Memory state is owned by the explicit mem0 MemoryService instance.",
+        safety=(
+            "Load reads memory before register writeback",
+            "effective addresses are aligned",
+            "Load/Store final state matches the sequential reference",
+        ),
+        liveness="If input and downstream are available, execute can fire.",
+        obligations=(
+            "LOAD_READS_MEMORY_BEFORE_WRITEBACK",
+            "EFFECTIVE_ADDRESS_IS_ALIGNED",
+            "LOAD_STORE_REFERENCE_MATCH",
+        ),
+        lowering_tests=("TestCPU Load/Store graph carries MemoryService metadata",),
+    ),
+    "testcpu.load_store_writeback.v2.2": OperatorSemantics(
+        id="testcpu.load_store_writeback.v2.2",
+        operator="testcpu.load_store_writeback",
+        inputs_outputs="Stream<Committed<ExecResult>> plus RegFile/MemoryService -> Stream<Ack>",
+        token_consumption="Consumes one committed TestCPU result per writeback.",
+        token_production="Produces one Ack after RegFile writeback or committed Store.",
+        ordering="Store memory updates occur after the commit boundary in program order.",
+        backpressure="Uses the existing writeback service-call boundary.",
+        capacity="Memory state is finite architectural state in the simulator model.",
+        safety=(
+            "Store writes only committed values",
+            "Memory final state matches the sequential reference",
+        ),
+        liveness="If state services and downstream are available, writeback can fire.",
+        obligations=(
+            "STORE_REQUIRES_COMMITTED_VALUE",
+            "MEMORY_STATE_MATCHES_REFERENCE",
+        ),
+        lowering_tests=("TestCPU writeback carries MemoryService metadata when mem0 is present",),
+    ),
 }
 
 
@@ -741,6 +783,8 @@ _GRAPH_SEMANTICS = {
     "testcpu.execute_alu.v1.9",
     "testcpu.commit.v1.9",
     "testcpu.writeback.v1.9",
+    "testcpu.load_store.v2.2",
+    "testcpu.load_store_writeback.v2.2",
 }
 
 
@@ -899,6 +943,15 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
     "testcpu.writeback.v1.9": (
         _spec("testcpu.writeback.v1.9", "TESTCPU_WRITEBACK_REQUIRES_COMMITTED", "safety", "TestCPU RegFile writeback accepts only committed execution results", "testcpu_writeback_requires_committed", severity="report_only", formal_reason="enforced by lowering/effects and simulator invariants, not by a dedicated formal harness"),
         _spec("testcpu.writeback.v1.9", "TESTCPU_FINAL_STATE_MATCHES_REFERENCE", "safety", "TestCPU final RegFile state matches the sequential reference interpreter", "testcpu_final_state_matches_reference", severity="report_only", formal_reason="simulation/reference-level obligation; full SVA proof is deferred"),
+    ),
+    "testcpu.load_store.v2.2": (
+        _spec("testcpu.load_store.v2.2", "LOAD_READS_MEMORY_BEFORE_WRITEBACK", "safety", "Load reads MemoryService state before committed RegFile writeback", "load_reads_memory_before_writeback", severity="report_only", formal_reason="checked by simulator/reference traces; pipeline-level SVA is deferred"),
+        _spec("testcpu.load_store.v2.2", "EFFECTIVE_ADDRESS_IS_ALIGNED", "safety", "Load/Store effective addresses are 4-byte aligned UInt<32> values", "effective_address_is_aligned", severity="report_only", formal_reason="enforced by reference/simulator address validation, not by a formal service harness"),
+        _spec("testcpu.load_store.v2.2", "LOAD_STORE_REFERENCE_MATCH", "safety", "TestCPU Load/Store final state matches the sequential reference", "load_store_reference_match", severity="report_only", formal_reason="simulation/reference-level obligation; full SVA proof is deferred"),
+    ),
+    "testcpu.load_store_writeback.v2.2": (
+        _spec("testcpu.load_store_writeback.v2.2", "STORE_REQUIRES_COMMITTED_VALUE", "safety", "Store writes MemoryService state only after the commit boundary", "store_requires_committed_value", severity="report_only", formal_reason="enforced by the committed writeback path and simulator invariants; formal service harness is deferred"),
+        _spec("testcpu.load_store_writeback.v2.2", "MEMORY_STATE_MATCHES_REFERENCE", "safety", "final MemoryService state matches the sequential reference interpreter", "memory_state_matches_reference", severity="report_only", formal_reason="simulation/reference-level obligation; full SVA proof is deferred"),
     ),
 }
 

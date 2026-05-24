@@ -102,6 +102,17 @@ def evaluate_activity(
     )
     input_tokens = sum(int(value) for value in sim.get("consumed_input_counts", {}).values())
     output_tokens = sum(int(value) for value in sim.get("produced_output_counts", {}).values())
+    memory_call_trace = sim.get("memory_call_trace") or []
+    memory_read_trace = sim.get("memory_read_trace") or []
+    memory_write_trace = sim.get("memory_write_trace") or []
+    trace_service_call_keys = set(service_calls)
+    for item in memory_call_trace:
+        if isinstance(item, dict):
+            service_id = item.get("service_id", "mem0")
+            method = item.get("method", "<unknown>")
+            key = f"{service_id}.{method}"
+            if key not in trace_service_call_keys:
+                service_calls[key] += 1
     service_call_total = sum(service_calls.values())
     idle_activity_estimate = max(
         0,
@@ -125,6 +136,9 @@ def evaluate_activity(
         "channel_transaction_counts": channel_transactions,
         "buffer_occupancy_stats": buffer_occupancy_stats,
         "service_calls": dict(sorted(service_calls.items())),
+        "memory_reads": len(memory_read_trace),
+        "memory_writes": len(memory_write_trace),
+        "memory_call_trace_length": len(memory_call_trace),
         "merge_decisions": {
             node_id: dict(sorted(counter.items()))
             for node_id, counter in sorted(merge_decisions.items())

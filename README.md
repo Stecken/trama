@@ -103,6 +103,11 @@ safety, simulator traces, memory obligations, and a report section. TestCPU
 Load/Store instructions remain deferred. See
 [docs/MEMORY_SERVICE.md](docs/MEMORY_SERVICE.md).
 
+TRAMA v2.2 adds TestCPU `Load`/`Store` instructions using `MemoryService`.
+Final RegFile and memory state are checked against the sequential reference
+interpreter, with memory activity and abstract energy contributions reported.
+See [docs/TESTCPU_ISA.md](docs/TESTCPU_ISA.md).
+
 Run an example:
 
 ```powershell
@@ -121,6 +126,7 @@ python -m trama examples/minipipe.trama --asic-flow -o build/minipipe_asic
 python -m trama examples/minipipe.trama --asic-flow --synth -o build/minipipe_synth
 python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json --activity --energy -o build/minipipe_energy
 python -m trama examples/memory_service.trama --simulate examples/memory_service.inputs.json -o build/memory_service
+python -m trama examples/testcpu_load_store.trama --simulate examples/testcpu_load_store.inputs.json --activity --energy -o build/testcpu_load_store_energy
 python -m trama doctor --eda-backend auto -o build/toolchain
 python -m trama compile examples/source/execute.trama --entry execute --out build/execute_source
 python -m trama compile examples/source/event_pipeline.trama --entry pipeline --out build/event_pipeline_source
@@ -172,7 +178,7 @@ joule-level measurements and should not be read as silicon power claims.
 ## Roadmap And Version History
 
 The current development roadmap is tracked in
-[docs/ROADMAP.md](docs/ROADMAP.md). v2.1 starts the architecture-expansion path
-by adding `MemoryService` only; TestCPU Load/Store, Branch/Jump,
-Flush/Rollback, and tiny RISC-V-like mapping remain future work until their
-own versions are implemented and verified.
+[docs/ROADMAP.md](docs/ROADMAP.md). v2.2 continues the
+architecture-expansion path by adding TestCPU Load/Store over `MemoryService`;
+Branch/Jump, Flush/Rollback, and tiny RISC-V-like mapping remain future work
+until their own versions are implemented and verified.

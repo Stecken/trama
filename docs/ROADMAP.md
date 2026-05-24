@@ -21,19 +21,17 @@ formal correctness unless those claims are backed by generated evidence.
 
 ## Current Version
 
-v2.9.0 adds a TRAMA-native graph invariant checker:
+v2.10.0 pauses before Path C to make formal-completeness criteria explicit and
+clean up the formal bookkeeping architecture:
 
-- producer/consumer channel endpoints are checked against declared ports
-- implicit fanout, implicit merge, and implicit discard are rejected
-- feedback cycles without explicit buffering are reported
-- arbitration points must be explicit and policy-bearing
-- effectful services must carry ordering-domain metadata
-- architectural state services keep a visible single-writer structure
-- speculative values must cross a committed boundary before state writes
+- reusable formal coverage and harness-family metrics live in
+  `trama/formal_metrics.py`
+- `formal.json` reports `formal_completeness`
+- the current claim is explicitly `bounded_local_formal_only`
+- complete proof criteria are documented before Path C begins
 
-The checker is static and independent of HDL formal tools. It does not claim
-full TestCPU CPU correctness, unbounded liveness, timing closure, or
-post-layout correctness.
+TRAMA still does not claim full TestCPU CPU correctness, unbounded liveness,
+timing closure, or post-layout correctness.
 
 ## Path A: Architecture Expansion
 
@@ -49,6 +47,7 @@ post-layout correctness.
 - v2.7.0: selected commit-discipline formalization. Status: implemented.
 - v2.8.0: bounded pipeline-level invariant checks. Status: implemented.
 - v2.9.0: TRAMA-native graph invariant checker. Status: implemented.
+- v2.10.0: formal completeness criteria and formal metrics refactor. Status: implemented.
 
 ## Path C: Energy And ASIC Evaluation Expansion
 

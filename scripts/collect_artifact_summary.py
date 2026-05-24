@@ -29,6 +29,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     graph_invariants = read_json(graph_invariants_path) or {}
     graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
+    formal_completeness = formal.get("formal_completeness") or {}
     tool_results = formal.get("tool_results") or []
     local_sby_results = [
         {
@@ -82,6 +83,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "architectural_state_checked_ratio": formal_coverage.get("architectural_state_checked_ratio"),
             "commit_checked_ratio": formal_coverage.get("commit_checked_ratio"),
             "pipeline_checked_ratio": formal_coverage.get("pipeline_checked_ratio"),
+            "formal_completeness_status": formal_completeness.get("status"),
+            "formal_completeness_claim": formal_completeness.get("claim"),
             "local_sby_results": local_sby_results,
             "all_runnable_local_sby_passed": bool(local_sby_results)
             and all(item.get("status") == "passed" for item in local_sby_results),
@@ -136,6 +139,8 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- architectural state checked ratio: `{formal.get('architectural_state_checked_ratio')}`",
         f"- commit checked ratio: `{formal.get('commit_checked_ratio')}`",
         f"- pipeline checked ratio: `{formal.get('pipeline_checked_ratio')}`",
+        f"- formal completeness: `{formal.get('formal_completeness_status')}`",
+        f"- formal proof claim: `{formal.get('formal_completeness_claim')}`",
         f"- all runnable local sby checks passed: `{formal.get('all_runnable_local_sby_passed')}`",
         f"- graph invariant status: `{graph_invariants.get('status')}`",
         f"- graph invariant checks: `{graph_invariants.get('passed_checks')}/{graph_invariants.get('total_checks')}` passed",

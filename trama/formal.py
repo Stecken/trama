@@ -10,6 +10,14 @@ from typing import Any
 from . import __version__
 from .components import component_formal_targets_for_graph, component_instances_for_graph
 from .contracts import PRIMITIVE_CONTRACTS, primitive_for_node
+from .formal_metrics import (
+    formal_completeness_summary,
+    formal_coverage_metrics,
+    formal_coverage_with_commit_metrics,
+    formal_coverage_with_harness_metrics,
+    formal_coverage_with_pipeline_metrics,
+    formal_coverage_with_service_metrics,
+)
 from .model import Graph, Node
 from .obligations import list_obligations_for_graph
 from .semantics import ObligationSpec, semantics_for_node
@@ -17,7 +25,7 @@ from .toolchain import discover_toolchain, resolve_tool, run_eda_command, runtim
 
 
 FORMAL_LIMITATIONS = [
-    "v2.9 checks only obligations with non-placeholder bounded harnesses",
+    "v2.10 checks only obligations with non-placeholder bounded harnesses",
     "physical timing, metastability, and post-synthesis behavior are not proven",
     "bounded checks are limited by the configured formal depth",
     "component harnesses check local safety contracts for bundled-data shells, not silicon-proven cells",
@@ -135,177 +143,9 @@ def collect_formal_properties(graph: Graph) -> dict[str, list[dict[str, Any]]]:
                 severity = "assert"
             item = _obligation_item(node_id, obligation)
             categories[severity].append(item)
-            if obligation.formal_status in categories:
+            if obligation.formal_status in categories and obligation.formal_status != severity:
                 categories[obligation.formal_status].append(item)
     return categories
-
-
-def formal_coverage_metrics(
-    properties: dict[str, list[dict[str, Any]]],
-    failed_assertions: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    checked = len(properties.get("checked", []))
-    report_only = len(properties.get("report_only", []))
-    placeholder = len(properties.get("placeholder", []))
-    unsupported = len(properties.get("unsupported", []))
-    failed = len(failed_assertions or [])
-    total = checked + report_only + placeholder + unsupported
-    required = checked + placeholder + unsupported
-    optional = report_only
-    checked_ratio = checked / total if total else 1.0
-    required_checked_ratio = checked / required if required else 1.0
-    reasons: list[str] = []
-    if failed:
-        reasons.append(f"{failed} checked obligation(s) failed")
-    if placeholder:
-        reasons.append(f"{placeholder} required obligation(s) remain placeholder")
-    if unsupported:
-        reasons.append(f"{unsupported} required obligation(s) are unsupported")
-    if report_only:
-        reasons.append(f"{report_only} report-only obligation(s) are deferred")
-    if not reasons:
-        reasons.append("all required obligations are checked and passing")
-    return {
-        "total_obligations": total,
-        "checked_obligations": checked,
-        "report_only_obligations": report_only,
-        "placeholder_obligations": placeholder,
-        "unsupported_obligations": unsupported,
-        "failed_obligations": failed,
-        "required_obligations": required,
-        "optional_obligations": optional,
-        "checked_ratio": round(checked_ratio, 6),
-        "required_checked_ratio": round(required_checked_ratio, 6),
-        "incomplete_reason_summary": reasons,
-    }
-
-
-def formal_coverage_with_service_metrics(
-    coverage: dict[str, Any],
-    service_harnesses: list[dict[str, Any]],
-) -> dict[str, Any]:
-    total = len(service_harnesses)
-    checked_statuses = {"passed", "failed", "timeout", "inconclusive"}
-    checked = sum(1 for item in service_harnesses if item.get("status") in checked_statuses)
-    passed = sum(1 for item in service_harnesses if item.get("status") == "passed")
-    failed = sum(1 for item in service_harnesses if item.get("status") == "failed")
-    skipped = sum(1 for item in service_harnesses if str(item.get("status", "")).startswith("skipped"))
-    incomplete = sum(1 for item in service_harnesses if item.get("status") in {"timeout", "inconclusive"})
-    not_requested = sum(1 for item in service_harnesses if item.get("status") == "not_requested")
-    service_checked_ratio = checked / total if total else 1.0
-    state_checked_ratio = service_checked_ratio
-    result = dict(coverage)
-    result.update(
-        {
-            "service_harnesses_total": total,
-            "service_harnesses_checked": checked,
-            "service_harnesses_passed": passed,
-            "service_harnesses_failed": failed,
-            "service_harnesses_skipped": skipped,
-            "service_harnesses_incomplete": incomplete,
-            "service_harnesses_not_requested": not_requested,
-            "service_checked_ratio": round(service_checked_ratio, 6),
-            "architectural_state_checked_ratio": round(state_checked_ratio, 6),
-        }
-    )
-    if total and checked < total:
-        reasons = list(result.get("incomplete_reason_summary", []))
-        reasons.append(f"{total - checked} state-service harness(es) were not checked")
-        result["incomplete_reason_summary"] = reasons
-    if failed:
-        reasons = list(result.get("incomplete_reason_summary", []))
-        reasons.append(f"{failed} state-service harness(es) failed")
-        result["incomplete_reason_summary"] = reasons
-    return result
-
-
-def formal_coverage_with_commit_metrics(
-    coverage: dict[str, Any],
-    commit_harnesses: list[dict[str, Any]],
-) -> dict[str, Any]:
-    total = len(commit_harnesses)
-    checked_statuses = {"passed", "failed", "timeout", "inconclusive"}
-    checked = sum(1 for item in commit_harnesses if item.get("status") in checked_statuses)
-    passed = sum(1 for item in commit_harnesses if item.get("status") == "passed")
-    failed = sum(1 for item in commit_harnesses if item.get("status") == "failed")
-    skipped = sum(1 for item in commit_harnesses if str(item.get("status", "")).startswith("skipped"))
-    incomplete = sum(1 for item in commit_harnesses if item.get("status") in {"timeout", "inconclusive"})
-    not_requested = sum(1 for item in commit_harnesses if item.get("status") == "not_requested")
-    commit_checked_ratio = checked / total if total else 1.0
-    result = dict(coverage)
-    result.update(
-        {
-            "commit_harnesses_total": total,
-            "commit_harnesses_checked": checked,
-            "commit_harnesses_passed": passed,
-            "commit_harnesses_failed": failed,
-            "commit_harnesses_skipped": skipped,
-            "commit_harnesses_incomplete": incomplete,
-            "commit_harnesses_not_requested": not_requested,
-            "commit_checked_ratio": round(commit_checked_ratio, 6),
-        }
-    )
-    if total and checked < total:
-        reasons = list(result.get("incomplete_reason_summary", []))
-        reasons.append(f"{total - checked} commit-discipline harness(es) were not checked")
-        result["incomplete_reason_summary"] = reasons
-    if failed:
-        reasons = list(result.get("incomplete_reason_summary", []))
-        reasons.append(f"{failed} commit-discipline harness(es) failed")
-        result["incomplete_reason_summary"] = reasons
-    return result
-
-
-def formal_coverage_with_pipeline_metrics(
-    coverage: dict[str, Any],
-    pipeline_harnesses: list[dict[str, Any]],
-) -> dict[str, Any]:
-    total = len(pipeline_harnesses)
-    checked_statuses = {"passed", "failed", "timeout", "inconclusive"}
-    checked = sum(1 for item in pipeline_harnesses if item.get("status") in checked_statuses)
-    passed = sum(1 for item in pipeline_harnesses if item.get("status") == "passed")
-    failed = sum(1 for item in pipeline_harnesses if item.get("status") == "failed")
-    skipped = sum(1 for item in pipeline_harnesses if str(item.get("status", "")).startswith("skipped"))
-    incomplete = sum(1 for item in pipeline_harnesses if item.get("status") in {"timeout", "inconclusive"})
-    not_requested = sum(1 for item in pipeline_harnesses if item.get("status") == "not_requested")
-    pipeline_checked_ratio = checked / total if total else 1.0
-    result = dict(coverage)
-    result.update(
-        {
-            "pipeline_harnesses_total": total,
-            "pipeline_harnesses_checked": checked,
-            "pipeline_harnesses_passed": passed,
-            "pipeline_harnesses_failed": failed,
-            "pipeline_harnesses_skipped": skipped,
-            "pipeline_harnesses_incomplete": incomplete,
-            "pipeline_harnesses_not_requested": not_requested,
-            "pipeline_checked_ratio": round(pipeline_checked_ratio, 6),
-        }
-    )
-    if total and checked < total:
-        reasons = list(result.get("incomplete_reason_summary", []))
-        reasons.append(f"{total - checked} pipeline invariant harness(es) were not checked")
-        result["incomplete_reason_summary"] = reasons
-    if failed:
-        reasons = list(result.get("incomplete_reason_summary", []))
-        reasons.append(f"{failed} pipeline invariant harness(es) failed")
-        result["incomplete_reason_summary"] = reasons
-    return result
-
-
-def formal_coverage_with_harness_metrics(
-    coverage: dict[str, Any],
-    service_harnesses: list[dict[str, Any]],
-    commit_harnesses: list[dict[str, Any]],
-    pipeline_harnesses: list[dict[str, Any]],
-) -> dict[str, Any]:
-    return formal_coverage_with_pipeline_metrics(
-        formal_coverage_with_commit_metrics(
-            formal_coverage_with_service_metrics(coverage, service_harnesses),
-            commit_harnesses,
-        ),
-        pipeline_harnesses,
-    )
 
 
 def _obligation_item(node_id: str, obligation: ObligationSpec) -> dict[str, Any]:
@@ -492,6 +332,11 @@ def run_formal_checks(
         "placeholder_obligations": properties["placeholder"],
         "unsupported_obligations": properties["unsupported"],
         "formal_coverage": coverage,
+        "formal_completeness": formal_completeness_summary(
+            status="not_requested",
+            coverage=coverage,
+            failed_assertions=[],
+        ),
         "properties": properties["assert"] + properties["assume"] + properties["cover"],
         "component_harnesses": component_harnesses,
         "component_instances": [
@@ -591,6 +436,11 @@ def run_formal_checks(
             "commit_harnesses": skipped_commit_harnesses,
             "pipeline_harnesses": skipped_pipeline_harnesses,
             "formal_coverage": skipped_coverage,
+            "formal_completeness": formal_completeness_summary(
+                status="skipped_tool_missing",
+                coverage=skipped_coverage,
+                failed_assertions=[],
+            ),
             "formal_summary": _formal_summary(
                 checked=properties["checked"],
                 report_only=properties["report_only"],
@@ -725,6 +575,11 @@ def run_formal_checks(
             "failed_properties": failed,
             "failed_assertions": failed_assertions,
             "formal_coverage": coverage,
+            "formal_completeness": formal_completeness_summary(
+                status=status,
+                coverage=coverage,
+                failed_assertions=failed_assertions,
+            ),
             "failing_trace_log_paths": sorted(set(failing_trace_log_paths)),
             "skipped_properties": [],
             "primitive_status": primitive_status,
@@ -739,7 +594,12 @@ def run_formal_checks(
 
     return base | {
         "status": "inconclusive",
-        "reason": f"formal tool {selected.name} is discovered but not supported in v2.8",
+        "reason": f"formal tool {selected.name} is discovered but not supported in v2.10",
+        "formal_completeness": formal_completeness_summary(
+            status="inconclusive",
+            coverage=coverage,
+            failed_assertions=[],
+        ),
     }
 
 
@@ -1976,16 +1836,7 @@ def _service_status_from_runs(
     classified: list[tuple[list[str], Path, dict[str, Any], str, str]],
     default_status: str,
 ) -> list[dict[str, Any]]:
-    by_file = {path.name: run_status for _, path, _, run_status, _ in classified}
-    results: list[dict[str, Any]] = []
-    for harness in service_harnesses:
-        item = dict(harness)
-        filename = str(item.get("sby_file", ""))
-        status = by_file.get(filename, default_status)
-        item["status"] = status
-        item["classification"] = _failure_classification(Path(filename).stem)
-        results.append(item)
-    return results
+    return _harness_status_from_runs(service_harnesses, classified, default_status)
 
 
 def _commit_status_from_runs(
@@ -1993,16 +1844,7 @@ def _commit_status_from_runs(
     classified: list[tuple[list[str], Path, dict[str, Any], str, str]],
     default_status: str,
 ) -> list[dict[str, Any]]:
-    by_file = {path.name: run_status for _, path, _, run_status, _ in classified}
-    results: list[dict[str, Any]] = []
-    for harness in commit_harnesses:
-        item = dict(harness)
-        filename = str(item.get("sby_file", ""))
-        status = by_file.get(filename, default_status)
-        item["status"] = status
-        item["classification"] = _failure_classification(Path(filename).stem)
-        results.append(item)
-    return results
+    return _harness_status_from_runs(commit_harnesses, classified, default_status)
 
 
 def _pipeline_status_from_runs(
@@ -2010,9 +1852,17 @@ def _pipeline_status_from_runs(
     classified: list[tuple[list[str], Path, dict[str, Any], str, str]],
     default_status: str,
 ) -> list[dict[str, Any]]:
+    return _harness_status_from_runs(pipeline_harnesses, classified, default_status)
+
+
+def _harness_status_from_runs(
+    harnesses: list[dict[str, Any]],
+    classified: list[tuple[list[str], Path, dict[str, Any], str, str]],
+    default_status: str,
+) -> list[dict[str, Any]]:
     by_file = {path.name: run_status for _, path, _, run_status, _ in classified}
     results: list[dict[str, Any]] = []
-    for harness in pipeline_harnesses:
+    for harness in harnesses:
         item = dict(harness)
         filename = str(item.get("sby_file", ""))
         status = by_file.get(filename, default_status)

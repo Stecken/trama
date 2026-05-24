@@ -149,6 +149,12 @@ effect ordering domains, service writer structure, and committed architectural
 state writes before HDL tools are invoked. See
 [docs/GRAPH_INVARIANT_CHECKER.md](docs/GRAPH_INVARIANT_CHECKER.md).
 
+TRAMA v2.10 adds formal-completeness bookkeeping and refactors reusable formal
+coverage logic out of the harness runner. `formal.json` now reports an explicit
+`formal_completeness` claim. The current honest claim remains
+`bounded_local_formal_only`, not full CPU correctness. See
+[docs/FORMAL_COMPLETENESS_PLAN.md](docs/FORMAL_COMPLETENESS_PLAN.md).
+
 Run an example:
 
 ```powershell
@@ -222,6 +228,7 @@ joule-level measurements and should not be read as silicon power claims.
 ## Roadmap And Version History
 
 The current development roadmap is tracked in
-[docs/ROADMAP.md](docs/ROADMAP.md). v2.9 closes the verification expansion path
-with the TRAMA-native graph invariant checker. The next work item begins Path C
-with waveform activity analysis.
+[docs/ROADMAP.md](docs/ROADMAP.md). v2.10 pauses before Path C to make formal
+completeness criteria explicit and clean up duplicated formal bookkeeping code.
+The next work item should either continue formal proof closure or begin Path C
+once the current `bounded_local_formal_only` claim is acceptable.

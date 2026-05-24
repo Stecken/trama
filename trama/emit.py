@@ -1005,6 +1005,20 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             lines.append("    incomplete reason summary:")
             for reason in coverage.get("incomplete_reason_summary", []):
                 lines.append(f"      {reason}")
+        completeness = formal_result.get("formal_completeness") or {}
+        if completeness:
+            lines.append("  formal completeness:")
+            lines.append(f"    status: {completeness.get('status')}")
+            lines.append(f"    claim: {completeness.get('claim')}")
+            blockers = completeness.get("blockers") or []
+            lines.append("    blockers:")
+            if blockers:
+                for blocker in blockers[:8]:
+                    lines.append(f"      {blocker}")
+                if len(blockers) > 8:
+                    lines.append("      ...")
+            else:
+                lines.append("      none")
         lines.append(
             f"  assertions checked: {len(formal_result.get('checked_properties', []))}"
         )

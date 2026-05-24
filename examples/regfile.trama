@@ -1,0 +1,3 @@
+fn read_reg(input: Stream<UInt<32>>) -> Stream<UInt<32>> {
+  input |> map_effect(fn _ => regs0.read(1))
+}

@@ -58,8 +58,10 @@ class SimulationState:
     input_tokens: dict[str, list[Token]]
     input_offsets: dict[str, int]
     outputs: dict[str, list[Token]]
-    service_states: dict[str, int]
+    service_states: dict[str, Any]
     service_call_trace: list[dict[str, Any]]
+    regfile_call_trace: list[dict[str, Any]]
+    commit_trace: list[dict[str, Any]]
     next_token_id: int
     step_count: int = 0
 
@@ -75,8 +77,11 @@ class SimulationResult:
     max_steps_reached: bool
     remaining_channel_queues: dict[str, list[Any]]
     node_firing_counts: dict[str, int]
-    final_service_state: dict[str, int] = field(default_factory=dict)
+    final_service_state: dict[str, Any] = field(default_factory=dict)
+    final_register_state: dict[str, dict[str, int]] = field(default_factory=dict)
     service_call_trace: list[dict[str, Any]] = field(default_factory=list)
+    regfile_call_trace: list[dict[str, Any]] = field(default_factory=list)
+    commit_trace: list[dict[str, Any]] = field(default_factory=list)
     trace: list[dict[str, Any]] = field(default_factory=list)
     invariant_violations: list[str] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
@@ -93,7 +98,10 @@ class SimulationResult:
             "remaining_channel_queues": self.remaining_channel_queues,
             "node_firing_counts": self.node_firing_counts,
             "final_service_state": self.final_service_state,
+            "final_register_state": self.final_register_state,
             "service_call_trace": self.service_call_trace,
+            "regfile_call_trace": self.regfile_call_trace,
+            "commit_trace": self.commit_trace,
             "trace": self.trace,
             "invariant_violations": self.invariant_violations,
             "messages": self.messages,
@@ -175,7 +183,10 @@ def simulate_tnet(
             for node_id, node_state in sorted(state.nodes.items())
         },
         final_service_state=dict(sorted(state.service_states.items())),
+        final_register_state=_final_register_state(state),
         service_call_trace=state.service_call_trace,
+        regfile_call_trace=state.regfile_call_trace,
+        commit_trace=state.commit_trace,
         trace=trace_entries,
         invariant_violations=invariant_violations,
         messages=messages,
@@ -188,7 +199,7 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
     input_offsets: dict[str, int] = {}
     outputs: dict[str, list[Token]] = {}
     fixture_services = inputs.get("services", {})
-    service_states: dict[str, int] = {}
+    service_states: dict[str, Any] = {}
 
     for node in graph.nodes:
         if node.kind == "Input":
@@ -205,12 +216,27 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
     if isinstance(fixture_services, dict):
         for service_id, service_type in graph.service_instances.items():
             raw_config = fixture_services.get(service_id, {})
-            initial = 0
-            if isinstance(raw_config, dict):
-                initial = int(raw_config.get("initial", 0))
-            service_states[service_id] = initial
+            if service_type == "RegFile":
+                registers = {}
+                if isinstance(raw_config, dict):
+                    raw_registers = raw_config.get("registers", {})
+                    if isinstance(raw_registers, dict):
+                        registers = {
+                            str(reg_id): int(value)
+                            for reg_id, value in raw_registers.items()
+                        }
+                service_states[service_id] = {"type": "RegFile", "registers": registers}
+            else:
+                initial = 0
+                if isinstance(raw_config, dict):
+                    initial = int(raw_config.get("initial", 0))
+                service_states[service_id] = initial
     else:
-        service_states = {service_id: 0 for service_id in graph.service_instances}
+        for service_id, service_type in graph.service_instances.items():
+            if service_type == "RegFile":
+                service_states[service_id] = {"type": "RegFile", "registers": {}}
+            else:
+                service_states[service_id] = 0
 
     return SimulationState(
         channels={
@@ -223,6 +249,8 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
         outputs=outputs,
         service_states=service_states,
         service_call_trace=[],
+        regfile_call_trace=[],
+        commit_trace=[],
         next_token_id=next_token_id,
     )
 
@@ -245,6 +273,12 @@ def _fire_one_node(
                 state.service_call_trace.append(
                     _make_service_call_entry(node, before, after, step)
                 )
+                if node.metadata.get("service_type") == "RegFile":
+                    state.regfile_call_trace.append(
+                        _make_regfile_call_entry(node, before, after, step)
+                    )
+            if node.kind == "Commit":
+                state.commit_trace.append(_make_commit_entry(node, before, after, step))
             state.nodes[node.id].firing_count += 1
             trace_entry = _make_trace_entry(node, before, after, step) if trace_enabled else None
             return True, trace_entry
@@ -264,6 +298,10 @@ def _try_fire_node(
         return _fire_output(graph, state, node)
     if node.kind == "Map":
         return _fire_map(graph, state, node, functions)
+    if node.kind == "SpeculativeTag":
+        return _fire_speculative_tag(graph, state, node)
+    if node.kind == "Commit":
+        return _fire_commit(graph, state, node)
     if node.kind == "Filter":
         return _fire_filter(graph, state, node, predicates)
     if node.kind == "Buffer":
@@ -327,6 +365,31 @@ def _fire_map(
     function_ref = str(node.metadata.get("function", ""))
     value = _eval_map(function_ref, token.value, functions)
     out_channel.push(_new_token(state, value))
+    return True
+
+
+def _fire_speculative_tag(graph: Graph, state: SimulationState, node: Node) -> bool:
+    in_channel, out_channel = _single_in_out(graph, state, node)
+    if in_channel is None or out_channel is None:
+        return False
+    if not in_channel.can_pop() or not out_channel.can_push():
+        return False
+
+    token = in_channel.pop()
+    out_channel.push(_new_token(state, {"state": "speculative", "value": token.value}))
+    return True
+
+
+def _fire_commit(graph: Graph, state: SimulationState, node: Node) -> bool:
+    in_channel, out_channel = _single_in_out(graph, state, node)
+    if in_channel is None or out_channel is None:
+        return False
+    if not in_channel.can_pop() or not out_channel.can_push():
+        return False
+
+    token = in_channel.pop()
+    value = _unwrap_tagged_value(token.value, "speculative")
+    out_channel.push(_new_token(state, {"state": "committed", "value": value}))
     return True
 
 
@@ -445,15 +508,29 @@ def _fire_service_call(graph: Graph, state: SimulationState, node: Node) -> bool
     service_type = str(node.metadata.get("service_type", ""))
     if not service_id or service_id not in state.service_states:
         raise SimulationError(f"service_call {node.id} has undeclared service_id {service_id!r}")
-    if (service_type, method) != ("Counter", "inc"):
-        raise SimulationError(f"unsupported service call: {service_type}.{method}")
-
     token = in_channel.pop()
-    delta = int(token.value)
-    updated = state.service_states[service_id] + delta
-    state.service_states[service_id] = updated
-    out_channel.push(_new_token(state, updated))
-    return True
+    if (service_type, method) == ("Counter", "inc"):
+        delta = int(token.value)
+        updated = int(state.service_states[service_id]) + delta
+        state.service_states[service_id] = updated
+        out_channel.push(_new_token(state, updated))
+        return True
+
+    if (service_type, method) == ("RegFile", "write"):
+        reg_id = str(node.metadata.get("register_id"))
+        value = int(_unwrap_tagged_value(token.value, "committed"))
+        registers = _regfile_registers(state, service_id)
+        registers[reg_id] = value
+        out_channel.push(_new_token(state, "Ack"))
+        return True
+
+    if (service_type, method) == ("RegFile", "read"):
+        reg_id = str(node.metadata.get("register_id"))
+        registers = _regfile_registers(state, service_id)
+        out_channel.push(_new_token(state, int(registers.get(reg_id, 0))))
+        return True
+
+    raise SimulationError(f"unsupported service call: {service_type}.{method}")
 
 
 def _choose_merge_input(
@@ -585,6 +662,35 @@ def _new_token(state: SimulationState, value: Any) -> Token:
     return token
 
 
+def _unwrap_tagged_value(value: Any, expected_state: str) -> Any:
+    if not isinstance(value, dict) or value.get("state") != expected_state:
+        raise SimulationError(f"expected {expected_state} value, found {value!r}")
+    return value.get("value")
+
+
+def _regfile_registers(state: SimulationState, service_id: str) -> dict[str, int]:
+    service_state = state.service_states.get(service_id)
+    if not isinstance(service_state, dict):
+        raise SimulationError(f"service {service_id} is not a RegFile state")
+    registers = service_state.setdefault("registers", {})
+    if not isinstance(registers, dict):
+        raise SimulationError(f"service {service_id} has malformed register state")
+    return registers
+
+
+def _final_register_state(state: SimulationState) -> dict[str, dict[str, int]]:
+    result: dict[str, dict[str, int]] = {}
+    for service_id, service_state in state.service_states.items():
+        if isinstance(service_state, dict) and service_state.get("type") == "RegFile":
+            registers = service_state.get("registers", {})
+            if isinstance(registers, dict):
+                result[service_id] = {
+                    str(reg_id): int(value)
+                    for reg_id, value in sorted(registers.items(), key=lambda item: int(item[0]))
+                }
+    return result
+
+
 def _single_in_out(
     graph: Graph,
     state: SimulationState,
@@ -667,6 +773,10 @@ def _check_static_simulator_invariants(graph: Graph) -> None:
                 raise SimulationError(
                     f"simulator invariant violation: service_call node {node.id} has no ordering_domain"
                 )
+        if node.kind == "Commit" and node.metadata.get("input_value_state") != "speculative":
+            raise SimulationError(
+                f"simulator invariant violation: commit node {node.id} requires speculative input"
+            )
 
 
 def _snapshot_node_state(
@@ -683,7 +793,7 @@ def _snapshot_node_state(
         "output_ports": {channel.id: channel.source.port for channel in output_channels},
         "storage": list(state.nodes[node.id].storage),
         "collected": list(state.outputs.get(node.id, [])),
-        "services": dict(state.service_states),
+        "services": copy.deepcopy(state.service_states),
     }
 
 
@@ -698,6 +808,18 @@ def _check_dynamic_simulator_invariants(
 
     if node.kind == "Map" and (len(consumed) != 1 or len(produced) != 1):
         raise SimulationError(f"{message}: map must consume one and produce one")
+    if node.kind == "SpeculativeTag":
+        if len(consumed) != 1 or len(produced) != 1:
+            raise SimulationError(f"{message}: speculative tag must consume one and produce one")
+        if produced[0]["value"].get("state") != "speculative":
+            raise SimulationError(f"{message}: speculative tag produced non-speculative value")
+    if node.kind == "Commit":
+        if len(consumed) != 1 or len(produced) != 1:
+            raise SimulationError(f"{message}: commit must consume one and produce one")
+        if consumed[0]["value"].get("state") != "speculative":
+            raise SimulationError(f"{message}: commit consumed non-speculative value")
+        if produced[0]["value"].get("state") != "committed":
+            raise SimulationError(f"{message}: commit produced non-committed value")
     if node.kind == "Filter" and (len(consumed) != 1 or len(produced) not in {0, 1}):
         raise SimulationError(f"{message}: filter must consume one and produce zero or one")
     if node.kind == "Buffer":
@@ -727,6 +849,14 @@ def _check_dynamic_simulator_invariants(
                 raise SimulationError(f"{message}: counter state update does not match delta")
             if response != after_state:
                 raise SimulationError(f"{message}: counter response does not match updated state")
+        if node.metadata.get("service_type") == "RegFile" and node.metadata.get("method") == "write":
+            if consumed[0]["value"].get("state") != "committed":
+                raise SimulationError(f"{message}: regfile write consumed non-committed value")
+            if produced[0]["value"] != "Ack":
+                raise SimulationError(f"{message}: regfile write did not produce Ack")
+        if node.metadata.get("service_type") == "RegFile" and node.metadata.get("method") == "read":
+            if not isinstance(produced[0]["value"], int):
+                raise SimulationError(f"{message}: regfile read did not produce UInt<32>")
 
 
 def _make_trace_entry(
@@ -761,6 +891,11 @@ def _make_trace_entry(
             "state_before": before["services"].get(service_id),
             "state_after": after["services"].get(service_id),
         }
+    if node.kind == "Commit":
+        entry["commit"] = {
+            "input_state": consumed[0]["value"].get("state") if consumed else None,
+            "output_state": produced[0]["value"].get("state") if produced else None,
+        }
     return entry
 
 
@@ -783,6 +918,53 @@ def _make_service_call_entry(
         "state_after": after["services"].get(service_id),
         "consumed_effect_token": consumed[0] if consumed else None,
         "produced_effect_token": produced[0] if produced else None,
+    }
+
+
+def _make_regfile_call_entry(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    step: int,
+) -> dict[str, Any]:
+    consumed = _consumed_tokens(before, after)
+    produced = _produced_tokens(before, after, node)
+    service_id = str(node.metadata.get("service_id"))
+    reg_id = str(node.metadata.get("register_id"))
+    before_registers = before["services"].get(service_id, {}).get("registers", {})
+    after_registers = after["services"].get(service_id, {}).get("registers", {})
+    value = None
+    if node.metadata.get("method") == "write" and consumed:
+        value = _unwrap_tagged_value(consumed[0]["value"], "committed")
+    elif node.metadata.get("method") == "read" and produced:
+        value = produced[0]["value"]
+    return {
+        "step": step,
+        "node": node.id,
+        "service_id": service_id,
+        "method": node.metadata.get("method"),
+        "ordering_domain": node.metadata.get("ordering_domain"),
+        "register_id": int(reg_id),
+        "value": value,
+        "state_before": before_registers.get(reg_id, 0),
+        "state_after": after_registers.get(reg_id, 0),
+    }
+
+
+def _make_commit_entry(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    step: int,
+) -> dict[str, Any]:
+    consumed = _consumed_tokens(before, after)
+    produced = _produced_tokens(before, after, node)
+    return {
+        "step": step,
+        "node": node.id,
+        "input_state": consumed[0]["value"].get("state") if consumed else None,
+        "output_state": produced[0]["value"].get("state") if produced else None,
+        "value": produced[0]["value"].get("value") if produced else None,
     }
 
 

@@ -64,6 +64,10 @@ Obligations are attached to semantic versions such as:
 - `map_effect.v0.6`
 - `service_call.v0.6`
 - `counter.inc.v0.6`
+- `speculative_tag.v0.7`
+- `commit_in_order.v0.7`
+- `regfile.read.v0.7`
+- `regfile.write.v0.7`
 
 The registry entry for each obligation records:
 
@@ -121,6 +125,7 @@ entries:
 - buffer occupancy changes
 - merge decision when applicable
 - service-call state transition when applicable
+- commit transition when applicable
 
 The simulator also performs runtime invariant checks that mirror obligation
 intent where the abstract execution model can observe it. These checks validate

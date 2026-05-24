@@ -23,6 +23,10 @@ DOCUMENTED_SEMANTICS = {
     "map_effect.v0.6",
     "service_call.v0.6",
     "counter.inc.v0.6",
+    "speculative_tag.v0.7",
+    "commit_in_order.v0.7",
+    "regfile.read.v0.7",
+    "regfile.write.v0.7",
 }
 
 SIMULATOR_SUPPORTED_SEMANTICS = {
@@ -36,6 +40,10 @@ SIMULATOR_SUPPORTED_SEMANTICS = {
     "map_effect.v0.6",
     "service_call.v0.6",
     "counter.inc.v0.6",
+    "speculative_tag.v0.7",
+    "commit_in_order.v0.7",
+    "regfile.read.v0.7",
+    "regfile.write.v0.7",
 }
 
 

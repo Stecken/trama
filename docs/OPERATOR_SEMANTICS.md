@@ -22,6 +22,10 @@ TRAMA v0.3 adds explicit resource operators that relax linear token discipline:
 TRAMA v0.6 adds explicit effect/service operators. Their normative semantics
 are defined in [EFFECTS_AND_SERVICES.md](EFFECTS_AND_SERVICES.md).
 
+TRAMA v0.7 adds speculative/committed value tags and the RegFile architectural
+state service. Their normative semantics are defined in
+[SPECULATIVE_COMMIT_DISCIPLINE.md](SPECULATIVE_COMMIT_DISCIPLINE.md).
+
 ## Common Model
 
 A stream is an ordered asynchronous sequence of linear tokens. A token is

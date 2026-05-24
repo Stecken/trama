@@ -1,0 +1,5 @@
+fn bad(input: Stream<UInt<32>>) -> Stream<Ack> {
+  input
+    |> map(fn x => speculative(x))
+    |> map_effect(fn v => regs0.write(1, v))
+}

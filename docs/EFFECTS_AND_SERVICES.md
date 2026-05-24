@@ -108,26 +108,23 @@ For the counter pipeline, the output is `[1, 3, 6]` and the final service state 
 
 ## MVP Limitations
 
-TRAMA v0.6 intentionally does not implement:
+TRAMA v0.6 intentionally did not implement:
 
 - general service declarations
 - memory systems
-- register files
 - multiple methods per service
 - service arbitration routers
-- speculation
-- `Speculative<T>` or `Committed<T>`
 - CPU pipelines
 - RISC-V
+
+TRAMA v0.7 adds a first built-in `RegFile` service plus
+`Speculative<T>`/`Committed<T>` metadata; the broader limitations still apply.
 
 ## Future Work
 
 Later versions may add:
 
-- `RegFile`
 - `Memory`
 - service protocols with multiple request/response phases
 - explicit service arbiters and ordering queues
-- `Speculative<T>`
-- `Committed<T>`
 - transactional commit/rollback effects

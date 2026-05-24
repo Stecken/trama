@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -24,6 +25,10 @@ class ServiceUsage:
 @dataclass
 class EffectsReport:
     service_usages: list[ServiceUsage] = field(default_factory=list)
+    speculative_nodes: list[str] = field(default_factory=list)
+    commit_nodes: list[str] = field(default_factory=list)
+    architectural_state_services: list[str] = field(default_factory=list)
+    writes_requiring_committed_values: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
     @property
@@ -56,6 +61,21 @@ def analyze_effects_and_services(graph: Graph) -> EffectsReport:
     calls_by_service: dict[str, list[str]] = defaultdict(list)
 
     for node in graph.nodes:
+        if node.kind == "SpeculativeTag":
+            report.speculative_nodes.append(node.id)
+        if node.kind == "Commit":
+            report.commit_nodes.append(node.id)
+            if node.metadata.get("input_value_state") != "speculative":
+                report.errors.append(
+                    f"{node.id}: commit_in_order requires Speculative<T> input"
+                )
+            if node.metadata.get("output_value_state") != "committed":
+                report.errors.append(
+                    f"{node.id}: commit_in_order must produce Committed<T>"
+                )
+
+        _check_architectural_state_hidden_write(report, node)
+
         if not _is_service_call(node):
             continue
 
@@ -87,10 +107,35 @@ def analyze_effects_and_services(graph: Graph) -> EffectsReport:
         if not ordering_domain:
             report.errors.append(f"{node.id}: service_call requires ordering_domain metadata")
 
-        if service_type and method and (service_type, method) != ("Counter", "inc"):
+        if service_type and bool(node.metadata.get("architectural_state")):
+            if service_id not in report.architectural_state_services:
+                report.architectural_state_services.append(service_id)
+
+        supported_methods = {
+            ("Counter", "inc"),
+            ("RegFile", "read"),
+            ("RegFile", "write"),
+        }
+        if service_type and method and (service_type, method) not in supported_methods:
             report.errors.append(
                 f"{node.id}: unsupported service method {service_type}.{method}"
             )
+
+        if service_type == "RegFile" and method == "write":
+            report.writes_requiring_committed_values.append(node.id)
+            if not bool(node.metadata.get("architectural_state")):
+                report.errors.append(
+                    f"{node.id}: RegFile.write must be marked architectural_state=true"
+                )
+            input_state = node.metadata.get("input_value_state")
+            if input_state == "speculative":
+                report.errors.append(
+                    f"{node.id}: Speculative<T> cannot write architectural state"
+                )
+            elif input_state != "committed":
+                report.errors.append(
+                    f"{node.id}: RegFile.write requires Committed<T>, found {input_state or 'unknown'}"
+                )
 
         if service_id:
             calls_by_service[service_id].append(node.id)
@@ -106,10 +151,21 @@ def analyze_effects_and_services(graph: Graph) -> EffectsReport:
         )
 
     for service_id, node_ids in calls_by_service.items():
-        if len(node_ids) > 1:
+        service_type = declared_services.get(service_id)
+        write_nodes = [
+            node_id
+            for node_id in node_ids
+            if _is_state_writing_service_call(_node_by_id(graph, node_id))
+        ]
+        if service_type == "Counter" and len(node_ids) > 1:
             report.errors.append(
                 f"{service_id}: multiple unordered writers to one service instance "
                 f"({', '.join(node_ids)})"
+            )
+        elif len(write_nodes) > 1:
+            report.errors.append(
+                f"{service_id}: multiple unordered writers to one service instance "
+                f"({', '.join(write_nodes)})"
             )
 
     return report
@@ -122,6 +178,35 @@ def _is_service_call(node: Node) -> bool:
 def _metadata_string(node: Node, key: str) -> str:
     value = node.metadata.get(key)
     return value if isinstance(value, str) else ""
+
+
+def _check_architectural_state_hidden_write(report: EffectsReport, node: Node) -> None:
+    if node.kind == "ServiceCall":
+        return
+    text = " ".join(
+        str(value)
+        for key, value in node.metadata.items()
+        if key in {"function", "effect"}
+    )
+    if re.search(r"\bregs0\s*\.\s*write\s*\(", text):
+        report.errors.append(f"{node.id}: architectural state write outside service_call")
+
+
+def _is_state_writing_service_call(node: Node | None) -> bool:
+    if node is None:
+        return False
+    return (
+        node.kind == "ServiceCall"
+        and node.metadata.get("service_type") == "RegFile"
+        and node.metadata.get("method") == "write"
+    )
+
+
+def _node_by_id(graph: Graph, node_id: str) -> Node | None:
+    for node in graph.nodes:
+        if node.id == node_id:
+            return node
+    return None
 
 
 def _format_effect_errors(report: EffectsReport) -> str:

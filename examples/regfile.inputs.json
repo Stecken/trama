@@ -1,0 +1,10 @@
+{
+  "input": [0],
+  "services": {
+    "regs0": {
+      "registers": {
+        "1": 42
+      }
+    }
+  }
+}

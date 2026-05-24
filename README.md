@@ -40,6 +40,10 @@ TRAMA v0.6 adds explicit ordered service effects, starting with a built-in
 `Counter` service. See
 [docs/EFFECTS_AND_SERVICES.md](docs/EFFECTS_AND_SERVICES.md).
 
+TRAMA v0.7 adds a first speculative/committed discipline and a built-in
+`RegFile` architectural state service. See
+[docs/SPECULATIVE_COMMIT_DISCIPLINE.md](docs/SPECULATIVE_COMMIT_DISCIPLINE.md).
+
 Run an example:
 
 ```powershell
@@ -50,6 +54,7 @@ python -m trama examples/drop.trama -o build/drop
 python -m trama examples/merge.trama -o build/merge
 python -m trama examples/event_pipeline.trama --simulate examples/event_pipeline.inputs.json -o build/event_pipeline
 python -m trama examples/counter.trama --simulate examples/counter.inputs.json -o build/counter
+python -m trama examples/commit_writeback.trama --simulate examples/commit_writeback.inputs.json -o build/commit_writeback
 ```
 
 Run tests:

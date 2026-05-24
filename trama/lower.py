@@ -14,7 +14,7 @@ from .parser_utils import parse_call, split_pipeline, split_top_level
 DEFAULT_PROTOCOL = "Bundled4Phase"
 MERGE_POLICIES = {"PriorityLeft", "PriorityRight", "Fair"}
 RESERVED_MERGE_POLICIES = {"RoundRobin"}
-SERVICE_TYPES = {"Counter"}
+SERVICE_TYPES = {"Counter", "RegFile"}
 
 
 @dataclass
@@ -38,6 +38,8 @@ class GraphBuilder:
             for param in function.params
             if param.type.strip() in SERVICE_TYPES
         }
+        if re.search(r"\bregs0\s*\.", function.body):
+            self.service_instances.setdefault("regs0", "RegFile")
 
     def add_node(
         self,
@@ -357,7 +359,11 @@ def _lower_merge(
 
 
 def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint:
-    call = parse_call(step.strip())
+    step = step.strip()
+    if step == "commit_in_order":
+        return _lower_commit_in_order(builder, current)
+
+    call = parse_call(step)
     if not call:
         raise LoweringError(f"unsupported pipeline step: {step}")
 
@@ -368,6 +374,21 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
             raise LoweringError(
                 "service call inside pure map is forbidden; use map_effect for effects"
             )
+        if _is_speculative_tag_expr(function_ref):
+            node = builder.add_node(
+                "SpeculativeTag",
+                inputs=["in"],
+                outputs=["out"],
+                metadata={
+                    "semantics": "speculative_tag.v0.7",
+                    "function": _compact_expr(function_ref),
+                    "input_value_state": value_state(current.payload_type),
+                    "output_value_state": "speculative",
+                },
+                preferred_id=builder._next_node_id("speculative_tag"),
+            )
+            builder.connect(current, node.id, "in")
+            return Endpoint(node.id, "out", f"Speculative<{current.payload_type}>")
         output_type = _infer_map_output(builder, function_ref, current.payload_type)
         if is_effect_type(output_type):
             raise LoweringError("Effect<T> cannot be treated as a plain T; use map_effect")
@@ -408,9 +429,10 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
 
     if name == "map_effect":
         effect_ref = args[0] if args else "<missing>"
-        service_id, service_type, method, response_type = _parse_counter_effect_call(
+        call_metadata, response_type = _parse_effect_service_call(
             builder,
             effect_ref,
+            current.payload_type,
         )
         node = builder.add_node(
             "ServiceCall",
@@ -421,17 +443,19 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
                 "semantic_versions": [
                     "map_effect.v0.6",
                     "service_call.v0.6",
-                    "counter.inc.v0.6",
                 ],
                 "source_operator": "map_effect",
                 "effect": _compact_expr(effect_ref),
                 "effectful": True,
-                "service_id": service_id,
-                "service_type": service_type,
-                "method": method,
-                "effect_type": f"Effect<{response_type}>",
                 "response_type": response_type,
-                "ordering_domain": f"service:{service_id}",
+                **call_metadata,
+            }
+            | {
+                "semantic_versions": [
+                    "map_effect.v0.6",
+                    "service_call.v0.6",
+                    str(call_metadata["semantics"]),
+                ]
             },
             preferred_id=builder._next_node_id("service_call"),
         )
@@ -459,10 +483,11 @@ def is_effect_type(type_name: str) -> bool:
     return type_name.strip().startswith("Effect<")
 
 
-def _parse_counter_effect_call(
+def _parse_effect_service_call(
     builder: GraphBuilder,
     effect_ref: str,
-) -> tuple[str, str, str, str]:
+    input_type: str,
+) -> tuple[dict[str, object], str]:
     match = re.fullmatch(
         r"fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*=>\s*"
         r"([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)",
@@ -471,21 +496,145 @@ def _parse_counter_effect_call(
     )
     if not match:
         raise LoweringError(
-            "map_effect v0.6 supports only fn x => counter.inc(x) service calls"
+            "map_effect supports only fn x => service.method(...) service calls"
         )
 
     param_name, service_id, method, args_text = match.groups()
     args = split_top_level(args_text, ",")
-    if args != [param_name]:
-        raise LoweringError("counter.inc expects exactly the input token as its delta")
     if service_id not in builder.service_instances:
         raise LoweringError(
-            f"service_call uses undeclared service {service_id!r}; declare a Counter parameter"
+            f"service_call uses undeclared service {service_id!r}"
         )
     service_type = builder.service_instances[service_id]
-    if service_type != "Counter" or method != "inc":
-        raise LoweringError("TRAMA v0.6 supports only Counter.inc service calls")
-    return service_id, service_type, method, "UInt<32>"
+
+    common: dict[str, object] = {
+        "service_id": service_id,
+        "service_type": service_type,
+        "method": method,
+        "ordering_domain": f"service:{service_id}",
+        "input_value_state": value_state(input_type),
+    }
+
+    if service_type == "Counter" and method == "inc":
+        if args != [param_name]:
+            raise LoweringError("counter.inc expects exactly the input token as its delta")
+        return (
+            common
+            | {
+                "semantics": "counter.inc.v0.6",
+                "effect_type": "Effect<UInt<32>>",
+                "architectural_state": False,
+            },
+            "UInt<32>",
+        )
+
+    if service_type == "RegFile" and method == "write":
+        if len(args) != 2 or args[1].strip() != param_name:
+            raise LoweringError("regs0.write expects reg_id and the input value")
+        reg_id = _parse_reg_id(args[0])
+        state = value_state(input_type)
+        if state == "speculative":
+            raise LoweringError(
+                "Speculative<T> cannot write architectural state; pass through commit_in_order"
+            )
+        if state != "committed":
+            raise LoweringError(
+                "RegFile.write requires Committed<UInt<32>>; pass through commit_in_order"
+            )
+        inner_type = value_inner_type(input_type)
+        if inner_type != "UInt<32>":
+            raise LoweringError(
+                f"RegFile.write requires Committed<UInt<32>>, found {input_type}"
+            )
+        return (
+            common
+            | {
+                "semantics": "regfile.write.v0.7",
+                "effect_type": "Effect<Ack>",
+                "architectural_state": True,
+                "requires_value_state": "committed",
+                "register_id": reg_id,
+            },
+            "Ack",
+        )
+
+    if service_type == "RegFile" and method == "read":
+        if len(args) != 1:
+            raise LoweringError("regs0.read expects exactly one reg_id")
+        reg_id = _parse_reg_id(args[0])
+        return (
+            common
+            | {
+                "semantics": "regfile.read.v0.7",
+                "effect_type": "Effect<UInt<32>>",
+                "architectural_state": True,
+                "register_id": reg_id,
+            },
+            "UInt<32>",
+        )
+
+    raise LoweringError(f"unsupported service method: {service_type}.{method}")
+
+
+def _lower_commit_in_order(builder: GraphBuilder, current: Endpoint) -> Endpoint:
+    state = value_state(current.payload_type)
+    if state == "committed":
+        raise LoweringError("commit_in_order cannot be applied to an already Committed<T> stream")
+    if state != "speculative":
+        raise LoweringError("commit_in_order requires a Speculative<T> stream")
+
+    inner_type = value_inner_type(current.payload_type)
+    node = builder.add_node(
+        "Commit",
+        inputs=["in"],
+        outputs=["out"],
+        metadata={
+            "semantics": "commit_in_order.v0.7",
+            "input_value_state": "speculative",
+            "output_value_state": "committed",
+            "commit_policy": "in_order",
+        },
+        preferred_id=builder._next_node_id("commit_in_order"),
+    )
+    builder.connect(current, node.id, "in")
+    return Endpoint(node.id, "out", f"Committed<{inner_type}>")
+
+
+def value_state(type_name: str) -> str:
+    stripped = type_name.strip()
+    if stripped.startswith("Speculative<") and stripped.endswith(">"):
+        return "speculative"
+    if stripped.startswith("Committed<") and stripped.endswith(">"):
+        return "committed"
+    return "plain"
+
+
+def value_inner_type(type_name: str) -> str:
+    stripped = type_name.strip()
+    for prefix in ("Speculative<", "Committed<", "Effect<"):
+        if stripped.startswith(prefix) and stripped.endswith(">"):
+            return stripped[len(prefix) : -1].strip()
+    return stripped
+
+
+def _is_speculative_tag_expr(function_ref: str) -> bool:
+    return bool(
+        re.fullmatch(
+            r"fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*=>\s*speculative\s*\(\s*\1\s*\)",
+            function_ref.strip(),
+            re.S,
+        )
+    )
+
+
+def _parse_reg_id(expr: str) -> int:
+    text = expr.strip()
+    if not re.fullmatch(r"\d+", text):
+        raise LoweringError("RegFile register id must be a constant UInt<5> in v0.7")
+    value = int(text)
+    if value < 0 or value > 31:
+        raise LoweringError("RegFile register id must be in range 0..31")
+    return value
 
 
 def _parse_depth(args: list[str]) -> int:
@@ -513,7 +662,10 @@ def _check_effect_safety(program: Program, function: FunctionDef) -> None:
     if ".write(" not in function.body:
         return
     for param in function.params:
-        if "Stream<Speculative<" in param.type or param.type.startswith("Speculative<"):
+        if (
+            "commit_in_order" not in function.body
+            and ("Stream<Speculative<" in param.type or param.type.startswith("Speculative<"))
+        ):
             raise LoweringError(
                 "Cannot write Speculative<T> to committed architectural state. "
                 "Hint: pass the value through commit_in_order before writeback."

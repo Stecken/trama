@@ -357,6 +357,107 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
             "ordering domain is service-local",
         ),
     ),
+    "speculative_tag.v0.7": OperatorSemantics(
+        id="speculative_tag.v0.7",
+        operator="speculative",
+        inputs_outputs="Stream<T> -> Stream<Speculative<T>>",
+        token_consumption="Consumes exactly one plain input token per firing.",
+        token_production="Produces exactly one Speculative<T> token per input token.",
+        ordering="Preserves input order on the speculative output stream.",
+        backpressure="Propagates downstream backpressure upstream; introduces no hidden queue.",
+        capacity="Introduces no storage capacity; adjacent channels remain bounded.",
+        safety=(
+            "speculative tag is explicit",
+            "no architectural state write is permitted from speculative value",
+            "one output per input",
+        ),
+        liveness="If input is available and downstream accepts, the speculative token eventually appears.",
+        obligations=(
+            "SPECULATIVE_VALUE_CANNOT_WRITE_ARCH_STATE",
+        ),
+        lowering_tests=(
+            "map(fn x => speculative(x)) lowers to SpeculativeTag",
+            "output payload is Speculative<T>",
+            "metadata marks output_value_state=speculative",
+        ),
+    ),
+    "commit_in_order.v0.7": OperatorSemantics(
+        id="commit_in_order.v0.7",
+        operator="commit_in_order",
+        inputs_outputs="Stream<Speculative<T>> -> Stream<Committed<T>>",
+        token_consumption="Consumes exactly one Speculative<T> token per firing.",
+        token_production="Produces exactly one Committed<T> token per input token.",
+        ordering="Commits tokens in input stream order.",
+        backpressure="Propagates downstream backpressure upstream; introduces no hidden queue.",
+        capacity="Introduces no storage capacity; adjacent channels remain bounded.",
+        safety=(
+            "consumes only speculative input",
+            "produces committed output",
+            "preserves order",
+        ),
+        liveness="If input is available and downstream accepts, commit eventually produces the committed token.",
+        obligations=(
+            "COMMIT_CONSUMES_SPECULATIVE",
+            "COMMIT_PRODUCES_COMMITTED",
+            "COMMIT_PRESERVES_ORDER",
+        ),
+        lowering_tests=(
+            "commit_in_order lowers to Commit",
+            "input_value_state is speculative",
+            "output_value_state is committed",
+        ),
+    ),
+    "regfile.read.v0.7": OperatorSemantics(
+        id="regfile.read.v0.7",
+        operator="regfile.read",
+        inputs_outputs="trigger stream plus RegFile.read(reg_id) -> Stream<UInt<32>>",
+        token_consumption="Consumes exactly one trigger token per read call.",
+        token_production="Produces exactly one UInt<32> token with the current committed register value.",
+        ordering="RegFile calls to the same instance share an ordering domain.",
+        backpressure="Backpressures input until the read response can be produced.",
+        capacity="RegFile state is finite architectural state; request/response channels are bounded.",
+        safety=(
+            "read observes committed architectural state",
+            "one response per request",
+            "calls are ordered within the service instance",
+        ),
+        liveness="If the RegFile service is live and downstream accepts, every accepted read receives a response.",
+        obligations=(
+            "REGFILE_READ_RETURNS_CURRENT_COMMITTED_STATE",
+            "REGFILE_SERVICE_CALLS_ARE_ORDERED",
+        ),
+        lowering_tests=(
+            "regs0.read lowers to ServiceCall",
+            "architectural_state metadata is true",
+            "register_id metadata is present",
+        ),
+    ),
+    "regfile.write.v0.7": OperatorSemantics(
+        id="regfile.write.v0.7",
+        operator="regfile.write",
+        inputs_outputs="Stream<Committed<UInt<32>>> plus reg_id -> Stream<Ack>",
+        token_consumption="Consumes exactly one Committed<UInt<32>> token per write call.",
+        token_production="Produces exactly one Ack token per completed write.",
+        ordering="Writes to the same RegFile instance update architectural state in accepted request order.",
+        backpressure="Backpressures input until the write and Ack response can complete.",
+        capacity="RegFile state is finite architectural state; request/response channels are bounded.",
+        safety=(
+            "requires committed value",
+            "updates architectural state in order",
+            "speculative values cannot write architectural state",
+        ),
+        liveness="If the RegFile service is live and downstream accepts, every accepted write receives an Ack.",
+        obligations=(
+            "REGFILE_WRITE_REQUIRES_COMMITTED_VALUE",
+            "REGFILE_WRITE_UPDATES_ARCH_STATE_IN_ORDER",
+            "REGFILE_SERVICE_CALLS_ARE_ORDERED",
+        ),
+        lowering_tests=(
+            "regs0.write lowers to ServiceCall",
+            "input_value_state is committed",
+            "effect type is Effect<Ack>",
+        ),
+    ),
 }
 
 
@@ -441,6 +542,23 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("counter.inc.v0.6", "COUNTER_STATE_UPDATES_IN_ORDER", "safety", "counter state is updated in accepted request order", "counter_state_updates_in_order"),
         _spec("counter.inc.v0.6", "COUNTER_RESPONSE_MATCHES_UPDATED_STATE", "safety", "counter response equals the state after applying the delta", "counter_response_matches_updated_state"),
     ),
+    "speculative_tag.v0.7": (
+        _spec("speculative_tag.v0.7", "SPECULATIVE_VALUE_CANNOT_WRITE_ARCH_STATE", "safety", "speculative values cannot mutate architectural state", "speculative_value_cannot_write_arch_state"),
+    ),
+    "commit_in_order.v0.7": (
+        _spec("commit_in_order.v0.7", "COMMIT_CONSUMES_SPECULATIVE", "safety", "commit_in_order consumes only Speculative<T> values", "commit_consumes_speculative"),
+        _spec("commit_in_order.v0.7", "COMMIT_PRODUCES_COMMITTED", "safety", "commit_in_order produces Committed<T> values", "commit_produces_committed"),
+        _spec("commit_in_order.v0.7", "COMMIT_PRESERVES_ORDER", "safety", "commit_in_order preserves input stream order", "commit_preserves_order"),
+    ),
+    "regfile.read.v0.7": (
+        _spec("regfile.read.v0.7", "REGFILE_READ_RETURNS_CURRENT_COMMITTED_STATE", "safety", "RegFile.read returns the current committed register value", "regfile_read_returns_current_committed_state"),
+        _spec("regfile.read.v0.7", "REGFILE_SERVICE_CALLS_ARE_ORDERED", "safety", "RegFile service calls share one ordering domain per instance", "regfile_service_calls_are_ordered"),
+    ),
+    "regfile.write.v0.7": (
+        _spec("regfile.write.v0.7", "REGFILE_WRITE_REQUIRES_COMMITTED_VALUE", "safety", "RegFile.write accepts only Committed<UInt<32>> values", "regfile_write_requires_committed_value"),
+        _spec("regfile.write.v0.7", "REGFILE_WRITE_UPDATES_ARCH_STATE_IN_ORDER", "safety", "RegFile.write updates architectural state in accepted request order", "regfile_write_updates_arch_state_in_order"),
+        _spec("regfile.write.v0.7", "REGFILE_SERVICE_CALLS_ARE_ORDERED", "safety", "RegFile service calls share one ordering domain per instance", "regfile_service_calls_are_ordered"),
+    ),
 }
 
 
@@ -463,9 +581,17 @@ def semantics_for_node(node: Node) -> OperatorSemantics | None:
         return OPERATOR_SEMANTICS["drop.v0.3"]
     if node.kind == "Merge":
         return OPERATOR_SEMANTICS["merge.v0.3"]
+    if node.kind == "SpeculativeTag":
+        return OPERATOR_SEMANTICS["speculative_tag.v0.7"]
+    if node.kind == "Commit":
+        return OPERATOR_SEMANTICS["commit_in_order.v0.7"]
     if node.kind == "ServiceCall":
         if node.metadata.get("service_type") == "Counter" and node.metadata.get("method") == "inc":
             return OPERATOR_SEMANTICS["counter.inc.v0.6"]
+        if node.metadata.get("service_type") == "RegFile" and node.metadata.get("method") == "read":
+            return OPERATOR_SEMANTICS["regfile.read.v0.7"]
+        if node.metadata.get("service_type") == "RegFile" and node.metadata.get("method") == "write":
+            return OPERATOR_SEMANTICS["regfile.write.v0.7"]
         return OPERATOR_SEMANTICS["service_call.v0.6"]
     if node.kind == "MapEffect":
         return OPERATOR_SEMANTICS["map_effect.v0.6"]

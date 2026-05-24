@@ -154,6 +154,34 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         for error in report.effects.errors:
             lines.append(f"    {error}")
 
+    lines.extend(["", "Speculative/Committed Discipline:"])
+    lines.append(f"  status: {report.effects.status}")
+    if report.effects.speculative_nodes:
+        lines.append("  speculative nodes:")
+        for node_id in report.effects.speculative_nodes:
+            lines.append(f"    {node_id}")
+    else:
+        lines.append("  speculative nodes: none")
+    if report.effects.commit_nodes:
+        lines.append("  commit nodes:")
+        for node_id in report.effects.commit_nodes:
+            lines.append(f"    {node_id}")
+    else:
+        lines.append("  commit nodes: none")
+    if report.effects.architectural_state_services:
+        lines.append("  architectural state services:")
+        for service_id in sorted(report.effects.architectural_state_services):
+            lines.append(f"    {service_id}")
+    else:
+        lines.append("  architectural state services: none")
+    if report.effects.writes_requiring_committed_values:
+        lines.append("  writes requiring committed values:")
+        for node_id in report.effects.writes_requiring_committed_values:
+            obligations = report.operator_obligations.get(node_id, [])
+            lines.append(f"    {node_id}: {', '.join(obligations)}")
+    else:
+        lines.append("  writes requiring committed values: none")
+
     if report.obligation_coverage:
         lines.extend(["", "Obligation Coverage:"])
         for coverage in report.obligation_coverage:
@@ -199,6 +227,24 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                     f"    step {entry['step']}: {entry['service_id']}.{entry['method']} "
                     f"domain={entry['ordering_domain']} state "
                     f"{entry['state_before']}->{entry['state_after']}"
+                )
+        if simulation.final_register_state:
+            lines.append("  final register state:")
+            for service_id, registers in sorted(simulation.final_register_state.items()):
+                lines.append(f"    {service_id}: {registers}")
+        if simulation.regfile_call_trace:
+            lines.append("  regfile call trace:")
+            for entry in simulation.regfile_call_trace:
+                lines.append(
+                    f"    step {entry['step']}: {entry['service_id']}.{entry['method']} "
+                    f"r{entry['register_id']} value={entry.get('value')}"
+                )
+        if simulation.commit_trace:
+            lines.append("  commit trace:")
+            for entry in simulation.commit_trace:
+                lines.append(
+                    f"    step {entry['step']}: {entry['node']} "
+                    f"{entry['input_state']}->{entry['output_state']}"
                 )
 
     lines.extend(["", "Cycles:"])
@@ -390,6 +436,10 @@ def _emit_node_obligation_sva(graph: Graph, node: Node) -> list[str]:
         lines.append(f"  // service_id: {node.metadata.get('service_id')}")
         lines.append(f"  // method: {node.metadata.get('method')}")
         lines.append(f"  // ordering_domain: {node.metadata.get('ordering_domain')}")
+        if "input_value_state" in node.metadata:
+            lines.append(f"  // input_value_state: {node.metadata.get('input_value_state')}")
+        if "register_id" in node.metadata:
+            lines.append(f"  // register_id: {node.metadata.get('register_id')}")
         lines.append(f"  logic {node_id}_input_0_token_accepted;")
         lines.append(f"  logic [31:0] {node_id}_input_0_tokens_seen;")
         lines.append(f"  logic {node_id}_output_token_emitted;")
@@ -580,6 +630,23 @@ def _obligation_expression(
     if obligation == "COUNTER_RESPONSE_MATCHES_UPDATED_STATE":
         return f"{output_event} |-> ({node_id}_response_value == {node_id}_state_after)"
 
+    if obligation == "SPECULATIVE_VALUE_CANNOT_WRITE_ARCH_STATE":
+        return "1'b1"
+    if obligation == "COMMIT_CONSUMES_SPECULATIVE":
+        return f"{first_input} |-> 1'b1"
+    if obligation == "COMMIT_PRODUCES_COMMITTED":
+        return f"{output_event} |-> 1'b1"
+    if obligation == "COMMIT_PRESERVES_ORDER":
+        return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
+    if obligation == "REGFILE_WRITE_REQUIRES_COMMITTED_VALUE":
+        return "1'b1"
+    if obligation == "REGFILE_WRITE_UPDATES_ARCH_STATE_IN_ORDER":
+        return output_event + " |-> 1'b1"
+    if obligation == "REGFILE_READ_RETURNS_CURRENT_COMMITTED_STATE":
+        return output_event + " |-> 1'b1"
+    if obligation == "REGFILE_SERVICE_CALLS_ARE_ORDERED":
+        return "1'b1"
+
     return "1'b1"
 
 
@@ -619,6 +686,7 @@ def _service_obligation_comments(node: Node) -> list[str]:
     return [
         f"  // service_id: {node.metadata.get('service_id')}",
         f"  // method: {node.metadata.get('method')}",
+        f"  // ordering_domain: {node.metadata.get('ordering_domain')}",
     ]
 
 

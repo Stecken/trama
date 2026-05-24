@@ -1,0 +1,6 @@
+fn writeback(input: Stream<UInt<32>>) -> Stream<Ack> {
+  input
+    |> map(fn x => speculative(x))
+    |> commit_in_order
+    |> map_effect(fn v => regs0.write(1, v))
+}

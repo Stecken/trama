@@ -1,5 +1,5 @@
 module async_merge2_priority #(
-  parameter int WIDTH = 32,
+  parameter WIDTH = 32,
   parameter PREFER_RIGHT = 1'b0
 )(
   input  wire [WIDTH-1:0] in0_data,

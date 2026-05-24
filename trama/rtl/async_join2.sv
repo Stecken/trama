@@ -1,7 +1,7 @@
 module async_join2 #(
-  parameter int W0 = 32,
-  parameter int W1 = 32,
-  parameter int WOUT = W0 + W1
+  parameter W0 = 32,
+  parameter W1 = 32,
+  parameter WOUT = W0 + W1
 )(
   input  wire [W0-1:0]   in0_data,
   input  wire            in0_req,
@@ -9,7 +9,7 @@ module async_join2 #(
   input  wire [W1-1:0]   in1_data,
   input  wire            in1_req,
   output wire            in1_ack,
-  output logic [WOUT-1:0] out_data,
+  output wire [WOUT-1:0] out_data,
   output wire            out_req,
   input  wire            out_ack
 );
@@ -17,11 +17,8 @@ module async_join2 #(
   assign in0_ack = out_ack & in1_req;
   assign in1_ack = out_ack & in0_req;
 
-  always_comb begin
-    out_data = '0;
-    out_data[W0-1:0] = in0_data;
-    out_data[W0+W1-1:W0] = in1_data;
-  end
+  assign out_data[W0-1:0] = in0_data;
+  assign out_data[W0+W1-1:W0] = in1_data;
 endmodule
 
 `ifdef TRAMA_FORMAL

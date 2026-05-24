@@ -1,5 +1,5 @@
 module async_drop #(
-  parameter int WIDTH = 32
+  parameter WIDTH = 32
 )(
   input  wire [WIDTH-1:0] in_data,
   input  wire             in_req,

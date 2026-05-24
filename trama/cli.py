@@ -4,9 +4,11 @@ import argparse
 import json
 from pathlib import Path
 
+from .activity import ActivityError, evaluate_activity, write_activity_json
 from .analysis import analyze_graph
 from .asic_flow import run_asic_flow, write_asic_flow_json
 from .components import emit_component_library, emit_component_testbench_templates
+from .energy_model import estimate_energy, load_energy_model, write_energy_json
 from .emit import emit_dot, emit_json, emit_report, emit_sva, emit_systemverilog, emit_testbench
 from .formal import run_formal_checks, write_formal_json
 from .hdl_sim import normalize_tnet_observables, run_hdl_equivalence, write_equivalence_json
@@ -50,6 +52,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--require-synth", action="store_true", help="Fail if synthesis validation cannot run successfully")
     parser.add_argument("--post-synth-sim", action="store_true", help="Run post-synthesis observable simulation when possible")
     parser.add_argument("--require-post-synth-sim", action="store_true", help="Fail if post-synthesis simulation cannot pass")
+    parser.add_argument("--activity", action="store_true", help="Compute activity metrics from traced TNet simulation")
+    parser.add_argument("--energy", action="store_true", help="Estimate abstract energy units from activity metrics")
+    parser.add_argument("--energy-model", help="Path to a JSON file overriding default abstract energy weights")
     parser.add_argument("--trace", action="store_true", help="Include abstract simulation trace entries")
     parser.add_argument("--max-steps", type=int, default=1000, help="Maximum abstract simulation steps")
     parser.add_argument("-o", "--out", default="build/trama", help="Output directory")
@@ -67,11 +72,22 @@ def main(argv: list[str] | None = None) -> int:
     formal_result = None
     asic_flow = None
     synthesis_result = None
+    activity_result = None
+    energy_result = None
+
+    if (args.activity or args.energy) and not args.simulate:
+        print("activity/energy evaluation requires --simulate with an input fixture")
+        return 1
 
     if args.simulate:
         fixture_path = Path(args.simulate)
         inputs = json.loads(fixture_path.read_text(encoding="utf-8"))
-        simulation = simulate_tnet(graph, inputs, max_steps=args.max_steps, trace=args.trace)
+        simulation = simulate_tnet(
+            graph,
+            inputs,
+            max_steps=args.max_steps,
+            trace=args.trace or args.activity or args.energy,
+        )
         report.simulation = simulation
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -90,6 +106,35 @@ def main(argv: list[str] | None = None) -> int:
     )
     if simulation is not None:
         (out_dir / "simulation.json").write_text(simulation.to_json(), encoding="utf-8")
+
+    if args.activity or args.energy:
+        try:
+            activity_result = evaluate_activity(
+                graph=graph,
+                simulation=simulation,
+                source_file=str(source_path),
+                entry=args.entry or graph.function,
+            )
+        except ActivityError as exc:
+            print(str(exc))
+            return 1
+        report.activity_result = activity_result
+        write_activity_json(out_dir / "activity.json", activity_result)
+
+    if args.energy:
+        energy_model = load_energy_model(Path(args.energy_model)) if args.energy_model else None
+        if activity_result is None:
+            print("energy evaluation requires activity metrics; pass --activity or --energy with --simulate")
+            return 1
+        energy_result = estimate_energy(
+            graph=graph,
+            activity=activity_result,
+            source_file=str(source_path),
+            entry=args.entry or graph.function,
+            model=energy_model,
+        )
+        report.energy_result = energy_result
+        write_energy_json(out_dir / "energy.json", energy_result)
 
     should_run_equivalence = args.hdl_sim or args.equivalence or args.require_hdl_sim
     if should_run_equivalence:
@@ -223,4 +268,15 @@ def main(argv: list[str] | None = None) -> int:
             reason = post.get("reason") if post else "post-synthesis simulation was not run"
             print(f"required post-synthesis simulation did not pass: {reason}")
             return 1
+    if activity_result is not None:
+        print(
+            "activity: "
+            f"node_firings={activity_result.get('total_node_firings')}, "
+            f"channel_transactions={activity_result.get('total_channel_transactions')}"
+        )
+    if energy_result is not None:
+        print(
+            "energy: "
+            f"estimated_units={energy_result.get('estimated_total_energy_units')}"
+        )
     return 0

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -179,6 +180,7 @@ def _run_command(command: list[str], cwd: Path) -> dict[str, Any]:
     completed = subprocess.run(
         command,
         cwd=str(cwd),
+        env=eda_runtime_env(command),
         text=True,
         capture_output=True,
         check=False,
@@ -189,6 +191,54 @@ def _run_command(command: list[str], cwd: Path) -> dict[str, Any]:
         "stdout": completed.stdout,
         "stderr": completed.stderr,
     }
+
+
+def eda_runtime_env(command: list[str]) -> dict[str, str]:
+    """Return an environment with tool runtime directories on PATH.
+
+    Some Windows package-manager shims launch helper binaries that need DLLs
+    from the package's own bin directory. Keeping this local to EDA subprocesses
+    avoids depending on the user's interactive shell being refreshed.
+    """
+    env = os.environ.copy()
+    path_entries = _runtime_path_entries(command)
+    if path_entries:
+        env["PATH"] = os.pathsep.join(path_entries + [env.get("PATH", "")])
+    return env
+
+
+def _runtime_path_entries(command: list[str]) -> list[str]:
+    entries: list[str] = []
+    for raw in command:
+        executable = Path(raw)
+        name = executable.name.lower()
+        stem = executable.stem.lower()
+        if stem in {"iverilog", "vvp"}:
+            entries.extend(_scoop_app_bins(executable, "iverilog"))
+        elif stem.startswith("yosys"):
+            entries.extend(_scoop_app_bins(executable, "yosys"))
+        elif name in {"iverilog", "vvp", "iverilog.exe", "vvp.exe"}:
+            entries.extend(_scoop_app_bins(executable, "iverilog"))
+        elif name in {"yosys", "yosys.exe"}:
+            entries.extend(_scoop_app_bins(executable, "yosys"))
+    deduped: list[str] = []
+    for entry in entries:
+        if entry and entry not in deduped and Path(entry).exists():
+            deduped.append(entry)
+    return deduped
+
+
+def _scoop_app_bins(executable: Path, app: str) -> list[str]:
+    parts = [part.lower() for part in executable.parts]
+    if "scoop" not in parts:
+        return []
+    scoop_index = parts.index("scoop")
+    scoop_root = Path(*executable.parts[: scoop_index + 1])
+    candidates = [
+        scoop_root / "apps" / app / "current" / "bin",
+        scoop_root / "apps" / app / "current",
+    ]
+    return [str(candidate) for candidate in candidates]
 
 
 def _parse_hdl_observables(stdout: str) -> dict[str, Any] | None:

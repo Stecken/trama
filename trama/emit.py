@@ -92,6 +92,78 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
     else:
         lines.append("  instances: none")
 
+    lines.extend(["", "Activity Evaluation:"])
+    activity = report.activity_result
+    if activity is None:
+        lines.append("  run: no")
+        lines.append("  total node firings: not run")
+        lines.append("  total token transactions: not run")
+    else:
+        lines.append("  run: yes")
+        lines.append(f"  total node firings: {activity.get('total_node_firings')}")
+        lines.append(
+            f"  total token transactions: {activity.get('total_channel_transactions')}"
+        )
+        lines.append(f"  trace length: {activity.get('trace_length')}")
+        lines.append(f"  estimated activity score: {activity.get('estimated_activity_score')}")
+        busiest = sorted(
+            (activity.get("node_firing_counts") or {}).items(),
+            key=lambda item: item[1],
+            reverse=True,
+        )[:5]
+        lines.append("  busiest nodes:")
+        if busiest:
+            for node_id, count in busiest:
+                lines.append(f"    {node_id}: {count}")
+        else:
+            lines.append("    none")
+        buffers = activity.get("buffer_occupancy_stats") or {}
+        lines.append("  buffer occupancy summary:")
+        if buffers:
+            for node_id, stats in sorted(buffers.items()):
+                lines.append(
+                    f"    {node_id}: max={stats.get('max')} "
+                    f"avg={stats.get('average')}"
+                )
+        else:
+            lines.append("    none")
+        service_calls = activity.get("service_calls") or {}
+        lines.append("  service calls:")
+        if service_calls:
+            for name, count in sorted(service_calls.items()):
+                lines.append(f"    {name}: {count}")
+        else:
+            lines.append("    none")
+        lines.append("  limitations:")
+        for limitation in activity.get("limitations", []):
+            lines.append(f"    {limitation}")
+
+    lines.extend(["", "Energy Evaluation:"])
+    energy = report.energy_result
+    if energy is None:
+        lines.append("  run: no")
+        lines.append("  estimated energy units: not run")
+        lines.append("  energy per instruction/event/token: not run")
+    else:
+        lines.append("  run: yes")
+        lines.append(
+            f"  estimated energy units: {energy.get('estimated_total_energy_units')}"
+        )
+        lines.append(f"  energy per input token: {energy.get('energy_per_input_token')}")
+        lines.append(f"  energy per output token: {energy.get('energy_per_output_token')}")
+        lines.append(f"  energy per event: {energy.get('energy_per_event')}")
+        lines.append(f"  energy per instruction: {energy.get('energy_per_instruction')}")
+        lines.append("  top contributing nodes:")
+        contributors = energy.get("top_contributing_nodes") or []
+        if contributors:
+            for item in contributors:
+                lines.append(f"    {item['node']}: {item['energy_units']}")
+        else:
+            lines.append("    none")
+        lines.append("  limitations:")
+        for limitation in energy.get("limitations", []):
+            lines.append(f"    {limitation}")
+
     semantic_nodes = [(node, semantics_for_node(node)) for node in graph.nodes]
     semantic_nodes = [(node, semantics) for node, semantics in semantic_nodes if semantics is not None]
     if semantic_nodes:

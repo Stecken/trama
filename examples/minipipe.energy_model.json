@@ -1,0 +1,16 @@
+{
+  "map_fire_cost": 1.0,
+  "filter_fire_cost": 1.0,
+  "buffer_push_cost": 0.4,
+  "buffer_pop_cost": 0.4,
+  "join_fire_cost": 1.4,
+  "fork_fire_cost": 1.2,
+  "merge_fire_cost": 1.3,
+  "service_call_cost": 2.0,
+  "regfile_read_cost": 2.5,
+  "regfile_write_cost": 3.0,
+  "commit_cost": 0.8,
+  "pipeline_stage_cost": 1.1,
+  "input_output_cost": 0.2,
+  "channel_transaction_cost": 0.05
+}

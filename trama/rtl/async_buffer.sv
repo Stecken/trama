@@ -1,6 +1,6 @@
 module async_buffer #(
-  parameter int WIDTH = 32,
-  parameter int DEPTH = 1
+  parameter WIDTH = 32,
+  parameter DEPTH = 1
 )(
   input  wire [WIDTH-1:0] in_data,
   input  wire             in_req,

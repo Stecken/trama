@@ -65,6 +65,9 @@ TRAMA v1.3 adds synthesis-aware validation and post-synthesis comparison
 plumbing. See
 [docs/SYNTHESIS_AND_POST_SYNTHESIS_VALIDATION.md](docs/SYNTHESIS_AND_POST_SYNTHESIS_VALIDATION.md).
 
+TRAMA v1.4 adds traced activity metrics and abstract energy estimation. See
+[docs/ACTIVITY_AND_ENERGY_EVALUATION.md](docs/ACTIVITY_AND_ENERGY_EVALUATION.md).
+
 Run an example:
 
 ```powershell
@@ -81,6 +84,7 @@ python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json
 python -m trama examples/minipipe.trama --formal -o build/minipipe_formal
 python -m trama examples/minipipe.trama --asic-flow -o build/minipipe_asic
 python -m trama examples/minipipe.trama --asic-flow --synth -o build/minipipe_synth
+python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json --activity --energy -o build/minipipe_energy
 ```
 
 Run tests:

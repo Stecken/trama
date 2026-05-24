@@ -12,6 +12,7 @@ from .hdl_sim import (
     HDL_OBSERVABLE_PREFIX,
     compare_observables,
     discover_hdl_simulator,
+    eda_runtime_env,
     normalize_hdl_observables,
     normalize_tnet_observables,
 )
@@ -315,6 +316,7 @@ def _run_command(command: list[str], cwd: Path) -> dict[str, Any]:
     completed = subprocess.run(
         command,
         cwd=str(cwd),
+        env=eda_runtime_env(command),
         text=True,
         capture_output=True,
         check=False,

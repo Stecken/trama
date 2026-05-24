@@ -25,6 +25,8 @@ class AnalysisReport:
     formal_result: Any = None
     asic_flow: Any = None
     synthesis_result: Any = None
+    activity_result: Any = None
+    energy_result: Any = None
     notes: List[str] = field(default_factory=list)
 
     @property

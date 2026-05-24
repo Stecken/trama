@@ -7,7 +7,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from trama.cli import main
-from trama.hdl_sim import compare_observables, normalize_hdl_observables, normalize_tnet_observables
+from trama.hdl_sim import (
+    compare_observables,
+    eda_runtime_env,
+    normalize_hdl_observables,
+    normalize_tnet_observables,
+)
 from trama.lower import lower_program
 from trama.parser import parse_program
 from trama.simulator import simulate_tnet
@@ -107,6 +112,19 @@ class HDLEquivalenceTests(unittest.TestCase):
             data = json.loads((out_dir / "equivalence.json").read_text(encoding="utf-8"))
             self.assertEqual(data["status"], "skipped")
             self.assertEqual(data["reason"], "no HDL simulator found")
+
+    def test_scoop_iverilog_runtime_path_is_added_for_subprocesses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "scoop"
+            shim = root / "shims" / "iverilog.EXE"
+            app_bin = root / "apps" / "iverilog" / "current" / "bin"
+            shim.parent.mkdir(parents=True)
+            app_bin.mkdir(parents=True)
+            shim.write_text("", encoding="utf-8")
+
+            env = eda_runtime_env([str(shim), "-V"])
+
+        self.assertIn(str(app_bin), env["PATH"])
 
 
 if __name__ == "__main__":

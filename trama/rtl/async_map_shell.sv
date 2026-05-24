@@ -1,6 +1,6 @@
 module async_map_shell #(
-  parameter int IN_WIDTH = 32,
-  parameter int OUT_WIDTH = 32
+  parameter IN_WIDTH = 32,
+  parameter OUT_WIDTH = 32
 )(
   input  wire [IN_WIDTH-1:0]  in_data,
   input  wire                 in_req,

@@ -1,5 +1,5 @@
 module async_filter_shell #(
-  parameter int WIDTH = 32,
+  parameter WIDTH = 32,
   parameter PASS = 1'b1
 )(
   input  wire [WIDTH-1:0] in_data,

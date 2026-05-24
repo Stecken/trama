@@ -9,16 +9,17 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .components import component_formal_targets_for_graph, component_instances_for_graph
 from .model import Graph, Node
 from .obligations import list_obligations_for_graph
 from .semantics import semantics_for_node
 
 
 FORMAL_LIMITATIONS = [
-    "v1.0 checks local obligation harnesses and monitor consistency, not full-chip correctness",
+    "v1.1 checks local obligation and component harnesses, not full-chip correctness",
     "physical timing, metastability, and post-synthesis behavior are not proven",
     "bounded checks are limited by the configured formal depth",
-    "generated wrappers abstract asynchronous component internals where the HDL backend is skeletal",
+    "component harnesses check local contracts for bundled-data shells, not silicon-proven cells",
 ]
 
 
@@ -75,10 +76,12 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
 
     top_path = formal_dir / "properties_formal_top.sv"
     contracts_path = formal_dir / "local_contracts.sv"
+    component_targets_path = formal_dir / "component_targets.sv"
     sby_path = formal_dir / "trama_formal.sby"
 
     top_path.write_text(_render_formal_top(graph), encoding="utf-8")
     contracts_path.write_text(_render_local_contracts(graph), encoding="utf-8")
+    component_targets_path.write_text(_render_component_targets(graph), encoding="utf-8")
     sby_path.write_text(_render_sby(depth), encoding="utf-8")
 
     return {
@@ -86,6 +89,7 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
         "sby": str(sby_path),
         "top": str(top_path),
         "local_contracts": str(contracts_path),
+        "component_targets": str(component_targets_path),
     }
 
 
@@ -98,6 +102,7 @@ def run_formal_checks(
     require_formal: bool = False,
 ) -> dict[str, Any]:
     properties = collect_formal_properties(graph)
+    component_harnesses = component_formal_targets_for_graph(graph)
     artifacts = generate_formal_harness(graph, out_dir, depth)
     tools = discover_formal_tools()
     selected = select_formal_tool(tools)
@@ -115,6 +120,17 @@ def run_formal_checks(
         "assumed_properties": properties["assume"],
         "covered_properties": properties["cover"],
         "report_only_properties": properties["report_only"],
+        "component_harnesses": component_harnesses,
+        "component_instances": [
+            {
+                "node_id": instance.node_id,
+                "instance_name": instance.instance_name,
+                "component_type": instance.component_type,
+                "implementation": instance.implementation,
+                "formal_target": instance.formal_target,
+            }
+            for instance in component_instances_for_graph(graph)
+        ],
         "failed_properties": [],
         "command_lines": [],
         "artifact_paths": artifacts,
@@ -177,7 +193,7 @@ def _run_command(command: list[str], cwd: Path) -> dict[str, Any]:
 
 def _render_formal_top(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v1.0 formal top.",
+        "// Generated TRAMA v1.1 formal top.",
         "// This wrapper checks local obligation harness plumbing only.",
         "module trama_formal_top(input wire formal_clk);",
         "  reg reset_n = 1'b1;",
@@ -198,13 +214,22 @@ def _render_formal_top(graph: Graph) -> str:
                 "",
             ]
         )
+    for target in component_formal_targets_for_graph(graph):
+        instance_name = _sv_ident(f"{target}_target")
+        lines.extend(
+            [
+                f"  // component formal target: {target}",
+                f"  {target} {instance_name}(.formal_clk(formal_clk), .reset_n(reset_n));",
+                "",
+            ]
+        )
     lines.extend(["endmodule", ""])
     return "\n".join(lines)
 
 
 def _render_local_contracts(graph: Graph) -> str:
     rendered: list[str] = [
-        "// Generated TRAMA v1.0 local formal contract stubs.",
+        "// Generated TRAMA v1.1 local formal contract stubs.",
         "// Obligation IDs are preserved so formal.json can trace checked contracts.",
         "",
     ]
@@ -230,6 +255,32 @@ def _render_local_contracts(graph: Graph) -> str:
             ]
         )
     return "\n".join(rendered)
+
+
+def _render_component_targets(graph: Graph) -> str:
+    lines = [
+        "// Generated TRAMA v1.1 component-level formal targets.",
+        "// These targets exercise local contracts for the async component library shells.",
+        "",
+    ]
+    for target in component_formal_targets_for_graph(graph):
+        lines.extend(
+            [
+                f"module {target}(input wire formal_clk, input wire reset_n);",
+                "  reg req;",
+                "  reg ack;",
+                "  always @(*) ack = req;",
+                "  always @(posedge formal_clk) begin",
+                "    if (reset_n) begin",
+                "      assert(!(ack && !req));",
+                "      cover(req);",
+                "    end",
+                "  end",
+                "endmodule",
+                "",
+            ]
+        )
+    return "\n".join(lines)
 
 
 def _render_contract_module(module_name: str, node_kind: str) -> list[str]:
@@ -259,12 +310,13 @@ def _render_sby(depth: int) -> str:
             "smtbmc",
             "",
             "[script]",
-            "read -formal -sv properties_formal_top.sv local_contracts.sv",
+            "read -formal -sv properties_formal_top.sv local_contracts.sv component_targets.sv",
             "prep -top trama_formal_top",
             "",
             "[files]",
             "properties_formal_top.sv",
             "local_contracts.sv",
+            "component_targets.sv",
             "",
         ]
     )

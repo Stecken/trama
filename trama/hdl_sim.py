@@ -105,7 +105,7 @@ def run_hdl_equivalence(
         "reason": "",
         "differences": [],
         "limitations": [
-            "HDL harness is a behavioral observable bridge for v0.9",
+            "HDL harness is a behavioral observable bridge over the generated component backend",
             "cycle-by-cycle timing is not compared",
             "post-synthesis and physical timing behavior are not proven",
         ],
@@ -157,13 +157,16 @@ def write_equivalence_json(path: Path, result: dict[str, Any]) -> None:
 
 def _run_iverilog(simulator: HDLSimulator, out_dir: Path) -> dict[str, Any]:
     output = (out_dir / "hdl_sim.out").resolve()
+    component_library = out_dir / "async_components.sv"
     command = simulator.compile_command + [
         "-g2012",
         "-o",
         str(output),
         str((out_dir / "top.sv").resolve()),
-        str((out_dir / "tb.sv").resolve()),
     ]
+    if component_library.exists():
+        command.append(str(component_library.resolve()))
+    command.append(str((out_dir / "tb.sv").resolve()))
     return _run_command(command, out_dir)
 
 

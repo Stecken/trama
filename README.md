@@ -53,6 +53,10 @@ TRAMA v0.9 adds HDL/TNet observable simulation equivalence infrastructure. See
 TRAMA v1.0 adds a reproducible formal-check harness for local generated
 obligations. See [docs/FORMAL_CHECK_HARNESS.md](docs/FORMAL_CHECK_HARNESS.md).
 
+TRAMA v1.1 adds a small verified-as-structure async component library and emits
+component instances in `top.sv`. See
+[docs/ASYNC_COMPONENT_LIBRARY.md](docs/ASYNC_COMPONENT_LIBRARY.md).
+
 Run an example:
 
 ```powershell

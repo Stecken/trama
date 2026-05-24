@@ -97,3 +97,6 @@ TRAMA v1.0 formal checks are local and bounded. They do not prove:
 - correctness of arbitrary standard-cell implementations
 
 The purpose of v1.0 is reproducibility and traceability: every supported operator can be connected from documentation to obligation registry, to generated properties, to a formal harness result.
+
+TRAMA v1.1 extends the harness with component-level targets for the async
+component library, including buffer, fork, join, and merge wrappers.

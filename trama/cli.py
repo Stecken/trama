@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from .analysis import analyze_graph
+from .components import emit_component_library, emit_component_testbench_templates
 from .emit import emit_dot, emit_json, emit_report, emit_sva, emit_systemverilog, emit_testbench
 from .formal import run_formal_checks, write_formal_json
 from .hdl_sim import normalize_tnet_observables, run_hdl_equivalence, write_equivalence_json
@@ -50,6 +51,11 @@ def main(argv: list[str] | None = None) -> int:
     (out_dir / "tnet.json").write_text(emit_json(graph), encoding="utf-8")
     (out_dir / "graph.dot").write_text(emit_dot(graph), encoding="utf-8")
     (out_dir / "top.sv").write_text(emit_systemverilog(graph), encoding="utf-8")
+    (out_dir / "async_components.sv").write_text(emit_component_library(), encoding="utf-8")
+    (out_dir / "component_testbenches.sv").write_text(
+        emit_component_testbench_templates(),
+        encoding="utf-8",
+    )
     (out_dir / "properties.sv").write_text(emit_sva(graph), encoding="utf-8")
     (out_dir / "tb.sv").write_text(
         emit_testbench(graph, normalize_tnet_observables(simulation)),

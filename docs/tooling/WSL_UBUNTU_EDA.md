@@ -2,7 +2,7 @@
 
 WSL Ubuntu is the preferred optional environment for TRAMA tools that are
 awkward or unavailable in native Windows package managers. TRAMA does not
-require WSL, but v1.5 can detect and use it when configured.
+require WSL, but TRAMA can detect and use it when configured.
 
 ## Detect WSL
 
@@ -61,7 +61,7 @@ Environment variables:
 `auto` prefers explicit environment tool paths, then native tools, then WSL
 tools for missing commands.
 
-## Reproduce v1.5 Checks
+## Reproduce v1.6 Checks
 
 ```powershell
 python -m trama doctor --eda-backend auto -o build/toolchain

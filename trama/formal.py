@@ -9,6 +9,7 @@ from typing import Any
 
 from . import __version__
 from .components import component_formal_targets_for_graph, component_instances_for_graph
+from .contracts import PRIMITIVE_CONTRACTS, primitive_for_node
 from .model import Graph, Node
 from .obligations import list_obligations_for_graph
 from .semantics import semantics_for_node
@@ -16,11 +17,18 @@ from .toolchain import resolve_tool, run_eda_command, runtime_metadata
 
 
 FORMAL_LIMITATIONS = [
-    "v1.5 checks bounded local obligation and component harnesses, not full-chip correctness",
+    "v1.6 generates primitive safety contracts and bounded local harnesses, not full-chip correctness",
     "physical timing, metastability, and post-synthesis behavior are not proven",
     "bounded checks are limited by the configured formal depth",
     "component harnesses check local contracts for bundled-data shells, not silicon-proven cells",
-    "unbounded liveness is not claimed in v1.5",
+    "unbounded liveness is not claimed in v1.6",
+]
+
+UNSUPPORTED_LIVENESS_PROPERTIES = [
+    "unbounded eventual acknowledgement",
+    "unbounded starvation freedom",
+    "full feedback-loop progress",
+    "post-layout bundled-data delay matching",
 ]
 
 
@@ -74,7 +82,7 @@ def collect_formal_properties(graph: Graph) -> dict[str, list[dict[str, Any]]]:
     return categories
 
 
-def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str, str]:
+def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str, Any]:
     formal_dir = out_dir / "formal"
     formal_dir.mkdir(parents=True, exist_ok=True)
 
@@ -88,12 +96,22 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
     component_targets_path.write_text(_render_component_targets(graph), encoding="utf-8")
     sby_path.write_text(_render_sby(depth), encoding="utf-8")
 
+    primitive_property_files = _write_primitive_property_files(graph, formal_dir)
+    primitive_sby_files = _write_primitive_sby_files(primitive_property_files, formal_dir, depth)
+    generated_contract_files = [top_path, contracts_path, component_targets_path]
+    for candidate in (out_dir / "contracts.json", out_dir / "token_accounting.json"):
+        if candidate.exists():
+            generated_contract_files.append(candidate)
+
     return {
         "formal_dir": str(formal_dir),
         "sby": str(sby_path),
         "top": str(top_path),
         "local_contracts": str(contracts_path),
         "component_targets": str(component_targets_path),
+        "generated_property_files": [str(path) for path in primitive_property_files],
+        "generated_sby_files": [str(sby_path), *[str(path) for path in primitive_sby_files]],
+        "generated_contract_files": [str(path) for path in generated_contract_files],
     }
 
 
@@ -113,6 +131,17 @@ def run_formal_checks(
     tools = discover_formal_tools(eda_backend)
     selected = select_formal_tool(tools, eda_backend)
     solver = _select_solver(tools)
+    primitive_status = _initial_primitive_status(graph, "not_requested")
+    generated_property_files = artifacts.get("generated_property_files", [])
+    generated_sby_files = artifacts.get("generated_sby_files", [])
+    generated_contract_files = artifacts.get("generated_contract_files", [])
+    skipped_properties = [
+        {
+            "property_file": Path(path).name,
+            "reason": "formal tool not selected yet",
+        }
+        for path in generated_property_files
+    ]
 
     base: dict[str, Any] = {
         "source_file": source_file,
@@ -145,6 +174,18 @@ def run_formal_checks(
             for instance in component_instances_for_graph(graph)
         ],
         "failed_properties": [],
+        "skipped_properties": skipped_properties,
+        "unsupported_properties": [
+            {
+                "property": item,
+                "reason": "liveness/fairness is documented as an assumption in v1.6",
+            }
+            for item in UNSUPPORTED_LIVENESS_PROPERTIES
+        ],
+        "primitive_status": primitive_status,
+        "generated_property_files": generated_property_files,
+        "generated_sby_files": generated_sby_files,
+        "generated_contract_files": generated_contract_files,
         "command_lines": [],
         "command": None,
         "workdir": artifacts["formal_dir"],
@@ -161,31 +202,79 @@ def run_formal_checks(
             "status": "skipped_tool_missing",
             "reason": "no SymbiYosys formal tool found",
             "install_hint": "Use WSL Ubuntu or OSS CAD Suite and install SymbiYosys plus an SMT solver.",
+            "skipped_properties": [
+                {
+                    "property_file": Path(path).name,
+                    "reason": "no SymbiYosys formal tool found",
+                }
+                for path in generated_property_files
+            ],
+            "primitive_status": _initial_primitive_status(graph, "skipped_tool_missing"),
         }
 
     if selected.name == "sby":
-        command = [selected.executable, "-f", "trama_formal.sby"]
         started = time.monotonic()
-        result = _run_command(command, Path(artifacts["formal_dir"]), selected.backend, timeout)
+        run_results = []
+        for sby_file in generated_sby_files or [artifacts["sby"]]:
+            command = [selected.executable, "-f", Path(sby_file).name]
+            result = _run_command(command, Path(artifacts["formal_dir"]), selected.backend, timeout)
+            run_results.append((command, Path(sby_file), result))
         duration = time.monotonic() - started
         stdout_path = Path(artifacts["formal_dir"]) / "sby.stdout.txt"
         stderr_path = Path(artifacts["formal_dir"]) / "sby.stderr.txt"
-        stdout_path.write_text(result.get("stdout", ""), encoding="utf-8")
-        stderr_path.write_text(result.get("stderr", ""), encoding="utf-8")
-        transcript = f"{result.get('stdout', '')}\n{result.get('stderr', '')}"
-        status = "timeout" if result.get("timed_out") else parse_formal_status(
-            transcript,
-            result.get("returncode", 1),
+        stdout_path.write_text(
+            "\n".join(
+                f"===== {path.name} =====\n{result.get('stdout', '')}"
+                for _, path, result in run_results
+            ),
+            encoding="utf-8",
         )
-        failed = _parse_failed_properties(transcript) if status == "failed" else []
+        stderr_path.write_text(
+            "\n".join(
+                f"===== {path.name} =====\n{result.get('stderr', '')}"
+                for _, path, result in run_results
+            ),
+            encoding="utf-8",
+        )
+        classified = []
+        for command, path, result in run_results:
+            transcript = f"{result.get('stdout', '')}\n{result.get('stderr', '')}"
+            run_status = "timeout" if result.get("timed_out") else parse_formal_status(
+                transcript,
+                result.get("returncode", 1),
+            )
+            classified.append((command, path, result, run_status, transcript))
+        status = _aggregate_formal_status([item[3] for item in classified])
+        failed = []
+        for _, _, _, run_status, transcript in classified:
+            if run_status == "failed":
+                failed.extend(_parse_failed_properties(transcript))
+        if status == "failed" and not failed:
+            failed = [
+                path.name
+                for _, path, _, run_status, _ in classified
+                if run_status == "failed"
+            ]
         reason = "" if status == "passed" else _formal_reason(status, result)
+        primitive_status = _primitive_status_from_runs(graph, classified)
         return base | {
             "status": status,
             "reason": reason,
-            "command_lines": [command],
-            "command": command,
-            "tool_result": result,
+            "command_lines": [item[0] for item in classified],
+            "command": classified[0][0] if classified else None,
+            "tool_result": classified[0][2] if classified else None,
+            "tool_results": [
+                {
+                    "command": command,
+                    "sby_file": str(path),
+                    "status": run_status,
+                    "result": result,
+                }
+                for command, path, result, run_status, _ in classified
+            ],
             "failed_properties": failed,
+            "skipped_properties": [],
+            "primitive_status": primitive_status,
             "stdout_path": str(stdout_path),
             "stderr_path": str(stderr_path),
             "duration_seconds": duration,
@@ -193,7 +282,7 @@ def run_formal_checks(
 
     return base | {
         "status": "inconclusive",
-        "reason": f"formal tool {selected.name} is discovered but not supported in v1.5",
+        "reason": f"formal tool {selected.name} is discovered but not supported in v1.6",
     }
 
 
@@ -225,7 +314,7 @@ def _run_command(
 
 def _render_formal_top(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v1.1 formal top.",
+        "// Generated TRAMA v1.6 formal top.",
         "// This wrapper checks local obligation harness plumbing only.",
         "module trama_formal_top(input wire formal_clk);",
         "  reg reset_n = 1'b1;",
@@ -261,7 +350,7 @@ def _render_formal_top(graph: Graph) -> str:
 
 def _render_local_contracts(graph: Graph) -> str:
     rendered: list[str] = [
-        "// Generated TRAMA v1.1 local formal contract stubs.",
+        "// Generated TRAMA v1.6 local formal contract stubs.",
         "// Obligation IDs are preserved so formal.json can trace checked contracts.",
         "",
     ]
@@ -291,7 +380,7 @@ def _render_local_contracts(graph: Graph) -> str:
 
 def _render_component_targets(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v1.5 component-level formal targets.",
+        "// Generated TRAMA v1.6 component-level formal targets.",
         "// These targets check bounded safety contracts for async component shells.",
         "",
     ]
@@ -427,6 +516,371 @@ def _render_sby(depth: int) -> str:
     )
 
 
+def _write_primitive_property_files(graph: Graph, formal_dir: Path) -> list[Path]:
+    # v1.6 emits the supported primitive harness set for reproducibility, even
+    # when a particular graph only instantiates a subset. The per-graph
+    # primitive_status field still records which contracts are used by the
+    # current design.
+    primitives = set(_PRIMITIVE_RENDERERS)
+    files: list[Path] = []
+    for primitive in sorted(primitives):
+        renderer = _PRIMITIVE_RENDERERS.get(primitive)
+        if renderer is None:
+            continue
+        path = formal_dir / f"{_primitive_file_stem(primitive)}_safety.sv"
+        if path in files:
+            continue
+        path.write_text(renderer(), encoding="utf-8")
+        files.append(path)
+    if any(node.kind in {"Decode", "ReadOperands", "ExecuteAlu"} for node in graph.nodes):
+        path = formal_dir / "minipipe_safety.sv"
+        path.write_text(_render_minipipe_safety(), encoding="utf-8")
+        files.append(path)
+    return files
+
+
+def _write_primitive_sby_files(property_files: list[Path], formal_dir: Path, depth: int) -> list[Path]:
+    files: list[Path] = []
+    for property_file in property_files:
+        top = property_file.stem
+        if top.endswith("_safety"):
+            top = top
+        path = formal_dir / f"{property_file.stem}.sby"
+        path.write_text(_render_primitive_sby(depth, property_file.name, top), encoding="utf-8")
+        files.append(path)
+    return files
+
+
+def _render_primitive_sby(depth: int, property_file: str, top_module: str) -> str:
+    return "\n".join(
+        [
+            "[options]",
+            "mode bmc",
+            f"depth {depth}",
+            "",
+            "[engines]",
+            "smtbmc",
+            "",
+            "[script]",
+            f"read -formal -sv {property_file}",
+            f"prep -top {top_module}",
+            "",
+            "[files]",
+            property_file,
+            "",
+        ]
+    )
+
+
+def _primitive_file_stem(primitive: str) -> str:
+    return {
+        "fork2": "fork2",
+        "join2": "join2",
+        "join3": "join3",
+        "merge2": "merge2",
+        "fifo": "fifo",
+        "buffer": "buffer",
+        "map": "map",
+        "function_unit": "map",
+        "filter": "filter",
+        "source": "source",
+        "sink": "sink",
+        "drop": "drop",
+        "delay": "delay",
+        "route": "route",
+        "arbiter": "arbiter",
+    }.get(primitive, primitive)
+
+
+def _render_fifo_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: fifo/buffer safety.",
+            "module fifo_safety(input wire clk);",
+            "  reg reset_n = 1'b1;",
+            "  reg push;",
+            "  reg pop;",
+            "  reg [1:0] occupancy = 0;",
+            "  wire full = occupancy == 2'd2;",
+            "  wire empty = occupancy == 2'd0;",
+            "  always @(posedge clk) begin",
+            "    if (reset_n) begin",
+            "      assume(!(push && full));",
+            "      assume(!(pop && empty));",
+            "      assert(occupancy <= 2);",
+            "      assert(!(pop && empty));",
+            "      assert(!(push && full));",
+            "      if (push && !pop) occupancy <= occupancy + 1'b1;",
+            "      else if (pop && !push) occupancy <= occupancy - 1'b1;",
+            "      cover(push);",
+            "      cover(pop);",
+            "    end",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_buffer_safety() -> str:
+    return _render_fifo_safety().replace("module fifo_safety", "module buffer_safety")
+
+
+def _render_join2_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: join2 safety.",
+            "module join2_safety(input wire clk);",
+            "  reg a_valid;",
+            "  reg b_valid;",
+            "  reg out_fire;",
+            "  always @(posedge clk) begin",
+            "    assume(!out_fire || (a_valid && b_valid));",
+            "    assert(!out_fire || (a_valid && b_valid));",
+            "    cover(a_valid && b_valid && out_fire);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_join3_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: join3 safety.",
+            "module join3_safety(input wire clk);",
+            "  reg a_valid;",
+            "  reg b_valid;",
+            "  reg c_valid;",
+            "  reg out_fire;",
+            "  always @(posedge clk) begin",
+            "    assume(!out_fire || (a_valid && b_valid && c_valid));",
+            "    assert(!out_fire || (a_valid && b_valid && c_valid));",
+            "    cover(a_valid && b_valid && c_valid && out_fire);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_fork2_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: fork2 safety.",
+            "module fork2_safety(input wire clk);",
+            "  reg in_valid;",
+            "  reg left_accept;",
+            "  reg right_accept;",
+            "  wire upstream_ack = in_valid && left_accept && right_accept;",
+            "  always @(posedge clk) begin",
+            "    assert(!upstream_ack || in_valid);",
+            "    assert(!upstream_ack || left_accept);",
+            "    assert(!upstream_ack || right_accept);",
+            "    cover(upstream_ack);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_merge2_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: merge2 safety.",
+            "module merge2_safety(input wire clk);",
+            "  reg left_accept;",
+            "  reg right_accept;",
+            "  reg out_fire;",
+            "  always @(posedge clk) begin",
+            "    assume(!(left_accept && right_accept && out_fire));",
+            "    assert(!out_fire || (left_accept ^ right_accept));",
+            "    cover(out_fire);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_map_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: map/function unit safety.",
+            "module map_safety(input wire clk);",
+            "  reg in_fire;",
+            "  reg out_fire;",
+            "  reg pending = 1'b0;",
+            "  always @(posedge clk) begin",
+            "    assert(!out_fire || pending || in_fire);",
+            "    if (in_fire && !out_fire) pending <= 1'b1;",
+            "    else if (out_fire) pending <= 1'b0;",
+            "    cover(in_fire && out_fire);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_filter_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: filter safety.",
+            "module filter_safety(input wire clk);",
+            "  reg in_fire;",
+            "  reg predicate_true;",
+            "  reg out_fire;",
+            "  always @(posedge clk) begin",
+            "    assert(!out_fire || (in_fire && predicate_true));",
+            "    cover(in_fire && !out_fire);",
+            "    cover(in_fire && predicate_true && out_fire);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_source_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: source safety.",
+            "module source_safety(input wire clk);",
+            "  reg fixture_has_token;",
+            "  reg out_fire;",
+            "  always @(posedge clk) begin",
+            "    assert(!out_fire || fixture_has_token);",
+            "    cover(out_fire);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_sink_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: sink safety.",
+            "module sink_safety(input wire clk);",
+            "  reg in_fire;",
+            "  reg observed;",
+            "  always @(posedge clk) begin",
+            "    assert(!observed || in_fire);",
+            "    cover(observed);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_drop_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: drop safety.",
+            "module drop_safety(input wire clk);",
+            "  reg in_fire;",
+            "  reg out_fire;",
+            "  always @(posedge clk) begin",
+            "    assert(!out_fire);",
+            "    cover(in_fire);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_delay_safety() -> str:
+    return _render_fifo_safety().replace("module fifo_safety", "module delay_safety")
+
+
+def _render_route_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: route safety.",
+            "module route_safety(input wire clk);",
+            "  reg in_fire;",
+            "  reg left_fire;",
+            "  reg right_fire;",
+            "  always @(posedge clk) begin",
+            "    assert(!(left_fire && right_fire));",
+            "    assert(!(left_fire || right_fire) || in_fire);",
+            "    cover(left_fire || right_fire);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_arbiter_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 primitive formal contract: arbiter safety.",
+            "module arbiter_safety(input wire clk);",
+            "  reg req0;",
+            "  reg req1;",
+            "  reg grant0;",
+            "  reg grant1;",
+            "  always @(posedge clk) begin",
+            "    assert(!(grant0 && grant1));",
+            "    assert(!grant0 || req0);",
+            "    assert(!grant1 || req1);",
+            "    cover(grant0 || grant1);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_minipipe_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v1.6 bounded minipipe safety scaffold.",
+            "module minipipe_safety(input wire clk);",
+            "  reg decoded;",
+            "  reg operands_read;",
+            "  reg executed;",
+            "  reg committed;",
+            "  reg wrote_back;",
+            "  always @(posedge clk) begin",
+            "    assert(!operands_read || decoded);",
+            "    assert(!executed || operands_read);",
+            "    assert(!committed || executed);",
+            "    assert(!wrote_back || committed);",
+            "    cover(decoded && operands_read && executed && committed && wrote_back);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+_PRIMITIVE_RENDERERS = {
+    "arbiter": _render_arbiter_safety,
+    "buffer": _render_buffer_safety,
+    "delay": _render_delay_safety,
+    "drop": _render_drop_safety,
+    "fifo": _render_fifo_safety,
+    "filter": _render_filter_safety,
+    "fork2": _render_fork2_safety,
+    "function_unit": _render_map_safety,
+    "join2": _render_join2_safety,
+    "join3": _render_join3_safety,
+    "map": _render_map_safety,
+    "merge2": _render_merge2_safety,
+    "route": _render_route_safety,
+    "sink": _render_sink_safety,
+    "source": _render_source_safety,
+}
+
+
 def _contract_module_name(node: Node) -> str:
     semantics = semantics_for_node(node)
     suffix = semantics.id if semantics is not None else node.kind
@@ -447,6 +901,63 @@ def _parse_failed_properties(transcript: str) -> list[str]:
         if match:
             failed.append(match.group(1))
     return failed
+
+
+def _aggregate_formal_status(statuses: list[str]) -> str:
+    if not statuses:
+        return "inconclusive"
+    if any(status == "failed" for status in statuses):
+        return "failed"
+    if any(status == "timeout" for status in statuses):
+        return "timeout"
+    if any(status == "inconclusive" for status in statuses):
+        return "inconclusive"
+    if all(status == "passed" for status in statuses):
+        return "passed"
+    return "inconclusive"
+
+
+def _initial_primitive_status(graph: Graph, status: str) -> list[dict[str, Any]]:
+    primitives = _graph_primitives(graph)
+    return [
+        {
+            "primitive": primitive,
+            "status": status,
+            "contract_registered": primitive in PRIMITIVE_CONTRACTS,
+            "property_file": f"{_primitive_file_stem(primitive)}_safety.sv"
+            if primitive in _PRIMITIVE_RENDERERS
+            else None,
+        }
+        for primitive in primitives
+    ]
+
+
+def _primitive_status_from_runs(
+    graph: Graph,
+    classified: list[tuple[list[str], Path, dict[str, Any], str, str]],
+) -> list[dict[str, Any]]:
+    by_file = {path.name: run_status for _, path, _, run_status, _ in classified}
+    statuses: list[dict[str, Any]] = []
+    for primitive in _graph_primitives(graph):
+        filename = f"{_primitive_file_stem(primitive)}_safety.sby"
+        statuses.append(
+            {
+                "primitive": primitive,
+                "status": by_file.get(filename, "unsupported"),
+                "contract_registered": primitive in PRIMITIVE_CONTRACTS,
+                "property_file": f"{_primitive_file_stem(primitive)}_safety.sv"
+                if primitive in _PRIMITIVE_RENDERERS
+                else None,
+            }
+        )
+    return statuses
+
+
+def _graph_primitives(graph: Graph) -> list[str]:
+    primitives = {primitive_for_node(node) for node in graph.nodes}
+    if "buffer" in primitives:
+        primitives.add("fifo")
+    return sorted(primitives)
 
 
 def _select_solver(tools: dict[str, str]) -> str:

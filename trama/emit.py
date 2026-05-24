@@ -92,6 +92,54 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
     else:
         lines.append("  instances: none")
 
+    lines.extend(["", "Primitive Formal Contracts:"])
+    contracts = report.contracts
+    if contracts is None:
+        lines.append("  contracts.json: not generated")
+        lines.append("  primitive instances: 0")
+    else:
+        summary = contracts.get("summary", {})
+        lines.append("  contracts.json: generated")
+        lines.append(f"  primitive instances: {summary.get('instance_count', 0)}")
+        primitives = summary.get("primitives_used") or []
+        lines.append(
+            "  primitives used: "
+            + (", ".join(primitives) if primitives else "none")
+        )
+        lines.append("  instance contracts:")
+        for item in contracts.get("instances", [])[:12]:
+            contract = item.get("contract", {})
+            lines.append(
+                f"    {item.get('id')}: {item.get('primitive')} "
+                f"ratio={contract.get('allowed_token_ratio')} "
+                f"nondeterministic={contract.get('nondeterministic')}"
+            )
+        if len(contracts.get("instances", [])) > 12:
+            lines.append("    ...")
+
+    lines.extend(["", "Token Accounting:"])
+    token_accounting = report.token_accounting
+    if token_accounting is None:
+        lines.append("  token_accounting.json: not generated")
+    else:
+        summary = token_accounting.get("summary", {})
+        lines.append("  token_accounting.json: generated")
+        lines.append(f"  total instances: {summary.get('total_instances')}")
+        lines.append(f"  conservative: {summary.get('conservative_instances')}")
+        lines.append(f"  duplicating: {summary.get('duplicating_instances')}")
+        lines.append(f"  filtering: {summary.get('filtering_instances')}")
+        lines.append(f"  joining: {summary.get('joining_instances')}")
+        lines.append(f"  merging: {summary.get('merging_instances')}")
+        lines.append(f"  discarding: {summary.get('discarding_instances')}")
+        lines.append("  instance ratios:")
+        for item in token_accounting.get("instances", [])[:12]:
+            lines.append(
+                f"    {item.get('id')}: {item.get('primitive')} "
+                f"{item.get('token_ratio')} {item.get('classification')}"
+            )
+        if len(token_accounting.get("instances", [])) > 12:
+            lines.append("    ...")
+
     lines.extend(["", "Activity Evaluation:"])
     activity = report.activity_result
     if activity is None:
@@ -481,6 +529,26 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             "  component harnesses: "
             + (", ".join(component_harnesses) if component_harnesses else "none")
         )
+        generated_property_files = formal_result.get("generated_property_files") or []
+        generated_sby_files = formal_result.get("generated_sby_files") or []
+        generated_contract_files = formal_result.get("generated_contract_files") or []
+        lines.append(f"  generated property files: {len(generated_property_files)}")
+        for path in generated_property_files[:8]:
+            lines.append(f"    {path}")
+        if len(generated_property_files) > 8:
+            lines.append("    ...")
+        lines.append(f"  generated sby files: {len(generated_sby_files)}")
+        lines.append(f"  generated contract files: {len(generated_contract_files)}")
+        unsupported = formal_result.get("unsupported_properties") or []
+        lines.append(f"  unsupported properties: {len(unsupported)}")
+        primitive_status = formal_result.get("primitive_status") or []
+        if primitive_status:
+            lines.append("  primitive status:")
+            for item in primitive_status:
+                lines.append(
+                    f"    {item.get('primitive')}: {item.get('status')} "
+                    f"property={item.get('property_file')}"
+                )
         failed = formal_result.get("failed_properties") or []
         if failed:
             lines.append("  failed properties:")

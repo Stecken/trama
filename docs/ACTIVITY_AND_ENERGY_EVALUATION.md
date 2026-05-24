@@ -36,6 +36,12 @@ python -m trama examples/minipipe.trama \
 If no simulation trace is available, activity evaluation fails with a diagnostic
 instead of fabricating metrics.
 
+TRAMA v1.6 also emits `token_accounting.json`. Token accounting is static rather
+than trace-based, but it complements activity evaluation by identifying which
+instances are conservative, duplicating, filtering, joining, merging, or
+discarding. This helps explain why two designs with similar input counts can
+produce different transaction and energy estimates.
+
 ## Optional VCD Support
 
 If a VCD file is supplied to the activity layer, v1.4 can count basic signal

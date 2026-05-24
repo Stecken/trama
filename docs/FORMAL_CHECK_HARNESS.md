@@ -1,8 +1,8 @@
 # TRAMA v1.0 Formal Check Harness
 
 See also [FORMAL_VERIFICATION.md](FORMAL_VERIFICATION.md) for the v1.5 formal
-lifecycle, WSL/backend selection, timeout handling, and `skipped_tool_missing`
-status.
+lifecycle and [FORMAL_CONTRACTS.md](FORMAL_CONTRACTS.md) for the v1.6 primitive
+contract artifacts.
 
 TRAMA v1.0 turns emitted property obligations into a reproducible formal-check flow. A formal check is an executable attempt to discharge generated local obligations against generated monitor harnesses using an external formal tool when one is available.
 
@@ -58,7 +58,8 @@ TRAMA discovers formal tools from the local environment. The preferred tool is S
 CLI behavior:
 
 - `--formal` generates the formal harness and attempts a run when a supported tool is available.
-- If no supported formal tool is available, `formal.json` is written with `status = "skipped"`.
+- If no supported formal tool is available, `formal.json` is written with
+  `status = "skipped_tool_missing"`.
 - `--require-formal` makes a skipped formal run a compiler failure.
 - `--formal-depth N` controls bounded-check depth.
 
@@ -68,7 +69,7 @@ CLI behavior:
 
 - `passed`: the selected formal command completed with a recognized pass result.
 - `failed`: the selected formal command reported a failure or returned a failing exit code.
-- `skipped`: no supported formal tool was available.
+- `skipped_tool_missing`: no supported formal tool was available.
 - `inconclusive`: a tool ran, but TRAMA could not classify the result as passed or failed.
 
 ## Machine-Readable Results
@@ -104,3 +105,8 @@ The purpose of v1.0 is reproducibility and traceability: every supported operato
 
 TRAMA v1.1 extends the harness with component-level targets for the async
 component library, including buffer, fork, join, and merge wrappers.
+
+TRAMA v1.6 extends the harness with generated primitive contract files,
+primitive safety `.sv` files, matching `.sby` files, `contracts.json`, and
+`token_accounting.json`. These files are generated even when SymbiYosys is not
+installed; the result remains skipped rather than faked.

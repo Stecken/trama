@@ -74,6 +74,11 @@ support, and a real formal-check lifecycle. See
 [docs/tooling/WSL_UBUNTU_EDA.md](docs/tooling/WSL_UBUNTU_EDA.md), and
 [docs/FORMAL_VERIFICATION.md](docs/FORMAL_VERIFICATION.md).
 
+TRAMA v1.6 adds primitive formal contracts, generated bounded safety harnesses,
+`contracts.json`, and `token_accounting.json`. See
+[docs/FORMAL_CONTRACTS.md](docs/FORMAL_CONTRACTS.md) and
+[docs/TOKEN_ACCOUNTING.md](docs/TOKEN_ACCOUNTING.md).
+
 Run an example:
 
 ```powershell

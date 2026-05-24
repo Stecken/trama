@@ -69,8 +69,9 @@ must report skipped status for flows that require them.
 - Post-synthesis comparison: `iverilog` and `vvp` attempt observable simulation
   of `top_synth.v` when a synthesized netlist and TNet simulation reference
   are available.
-- Formal checks: `sby` is preferred. Without it, v1.5 formal reports are
-  generated but marked `skipped_tool_missing`.
+- Formal checks: `sby` is preferred. Without it, v1.6 formal contract files,
+  primitive safety harnesses, and reports are generated but marked
+  `skipped_tool_missing`.
 
 ## Doctor Command
 

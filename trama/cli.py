@@ -9,6 +9,7 @@ from .activity import ActivityError, evaluate_activity, write_activity_json
 from .analysis import analyze_graph
 from .asic_flow import run_asic_flow, write_asic_flow_json
 from .components import emit_component_library, emit_component_testbench_templates
+from .contracts import contracts_for_graph, write_contracts_json
 from .energy_model import estimate_energy, load_energy_model, write_energy_json
 from .emit import emit_dot, emit_json, emit_report, emit_sva, emit_systemverilog, emit_testbench
 from .formal import run_formal_checks, write_formal_json
@@ -21,6 +22,7 @@ from .synthesis import (
     write_post_synth_equivalence_json,
     write_synthesis_json,
 )
+from .token_accounting import token_accounting_for_graph, write_token_accounting_json
 from .toolchain import discover_toolchain, render_toolchain_summary, write_toolchain_report
 
 
@@ -99,6 +101,18 @@ def main(argv: list[str] | None = None) -> int:
     program = parse_program(source, filename=str(source_path))
     graph = lower_program(program, entry=args.entry)
     report = analyze_graph(graph)
+    contracts_result = contracts_for_graph(
+        graph,
+        source_file=str(source_path),
+        entry=args.entry or graph.function,
+    )
+    token_accounting_result = token_accounting_for_graph(
+        graph,
+        source_file=str(source_path),
+        entry=args.entry or graph.function,
+    )
+    report.contracts = contracts_result
+    report.token_accounting = token_accounting_result
     simulation = None
     equivalence = None
     formal_result = None
@@ -132,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
         encoding="utf-8",
     )
     (out_dir / "properties.sv").write_text(emit_sva(graph), encoding="utf-8")
+    write_contracts_json(out_dir / "contracts.json", contracts_result)
+    write_token_accounting_json(out_dir / "token_accounting.json", token_accounting_result)
     (out_dir / "tb.sv").write_text(
         emit_testbench(graph, normalize_tnet_observables(simulation)),
         encoding="utf-8",

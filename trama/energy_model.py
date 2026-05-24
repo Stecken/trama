@@ -79,6 +79,28 @@ def estimate_energy(
         float(activity.get("total_channel_transactions", 0))
         * weights["channel_transaction_cost"]
     )
+    regfile_read_energy = sum(
+        node_contributions.get(node.id, 0.0)
+        for node in graph.nodes
+        if node.kind == "ReadOperands"
+        or (
+            node.kind == "ServiceCall"
+            and node.metadata.get("service_type") == "RegFile"
+            and node.metadata.get("method") == "read"
+        )
+    )
+    regfile_write_energy = sum(
+        node_contributions.get(node.id, 0.0)
+        for node in graph.nodes
+        if node.kind == "ServiceCall"
+        and node.metadata.get("service_type") == "RegFile"
+        and node.metadata.get("method") == "write"
+    )
+    commit_energy = sum(
+        node_contributions.get(node.id, 0.0)
+        for node in graph.nodes
+        if node.kind == "Commit"
+    )
     estimated_total = sum(node_contributions.values()) + channel_energy
     input_tokens = int(activity.get("total_input_tokens", 0))
     output_tokens = int(activity.get("total_output_tokens", 0))
@@ -96,6 +118,9 @@ def estimate_energy(
         "energy_per_instruction": _ratio(estimated_total, instruction_count),
         "node_energy_contributions": dict(sorted(node_contributions.items())),
         "operator_energy_contributions": dict(sorted(operator_contributions.items())),
+        "regfile_read_energy_units": regfile_read_energy,
+        "regfile_write_energy_units": regfile_write_energy,
+        "commit_energy_units": commit_energy,
         "channel_transaction_energy_units": channel_energy,
         "top_contributing_nodes": _top_contributors(node_contributions),
         "assumptions": [

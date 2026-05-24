@@ -9,7 +9,17 @@ class ReferenceError(TramaError):
     pass
 
 
-SUPPORTED_MINIPIPE_OPS = {"MovImm", "AddImm", "Add", "AndImm"}
+SUPPORTED_MINIPIPE_OPS = {
+    "Nop",
+    "MovImm",
+    "AddImm",
+    "Add",
+    "Sub",
+    "And",
+    "Or",
+    "Xor",
+    "AndImm",
+}
 
 
 def execute_minipipe_reference(
@@ -33,10 +43,13 @@ def decode_instruction(instr: dict[str, Any]) -> dict[str, Any]:
     if op not in SUPPORTED_MINIPIPE_OPS:
         raise ReferenceError(f"unknown instruction op: {op}")
 
+    if op == "Nop":
+        return {"op": "Nop", "rd": 0}
+
     decoded: dict[str, Any] = {"op": op, "rd": _reg_id(instr.get("rd"), "rd")}
-    if op in {"AddImm", "Add", "AndImm"}:
+    if op in {"AddImm", "Add", "Sub", "And", "Or", "Xor", "AndImm"}:
         decoded["rs1"] = _reg_id(instr.get("rs1"), "rs1")
-    if op == "Add":
+    if op in {"Add", "Sub", "And", "Or", "Xor"}:
         decoded["rs2"] = _reg_id(instr.get("rs2"), "rs2")
     if op in {"MovImm", "AddImm", "AndImm"}:
         decoded["imm"] = int(instr.get("imm", 0))
@@ -55,12 +68,22 @@ def read_operands(decoded: dict[str, Any], registers: dict[str, int]) -> dict[st
 def execute_operands(operands: dict[str, Any]) -> dict[str, int]:
     op = operands.get("op")
     rd = _reg_id(operands.get("rd"), "rd")
-    if op == "MovImm":
+    if op == "Nop":
+        value = 0
+    elif op == "MovImm":
         value = int(operands["imm"])
     elif op == "AddImm":
         value = int(operands["rs1_value"]) + int(operands["imm"])
     elif op == "Add":
         value = int(operands["rs1_value"]) + int(operands["rs2_value"])
+    elif op == "Sub":
+        value = int(operands["rs1_value"]) - int(operands["rs2_value"])
+    elif op == "And":
+        value = int(operands["rs1_value"]) & int(operands["rs2_value"])
+    elif op == "Or":
+        value = int(operands["rs1_value"]) | int(operands["rs2_value"])
+    elif op == "Xor":
+        value = int(operands["rs1_value"]) ^ int(operands["rs2_value"])
     elif op == "AndImm":
         value = int(operands["rs1_value"]) & int(operands["imm"])
     else:

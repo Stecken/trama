@@ -438,28 +438,34 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
             effect_ref,
             current.payload_type,
         )
+        semantic_versions = [
+            "map_effect.v0.6",
+            "service_call.v0.6",
+            str(call_metadata["semantics"]),
+        ]
+        if (
+            _is_testcpu_builder(builder)
+            and call_metadata.get("service_type") == "RegFile"
+            and call_metadata.get("method") == "write"
+        ):
+            semantic_versions.append("testcpu.writeback.v1.9")
+            call_metadata = call_metadata | {
+                "demonstrator": "TestCPU",
+                "isa": "TestCPU",
+                "x0_fixed_zero": True,
+            }
         node = builder.add_node(
             "ServiceCall",
             inputs=["in"],
             outputs=["out"],
             metadata={
                 "semantics": "counter.inc.v0.6",
-                "semantic_versions": [
-                    "map_effect.v0.6",
-                    "service_call.v0.6",
-                ],
+                "semantic_versions": semantic_versions,
                 "source_operator": "map_effect",
                 "effect": _compact_expr(effect_ref),
                 "effectful": True,
                 "response_type": response_type,
                 **call_metadata,
-            }
-            | {
-                "semantic_versions": [
-                    "map_effect.v0.6",
-                    "service_call.v0.6",
-                    str(call_metadata["semantics"]),
-                ]
             },
             preferred_id=builder._next_node_id("service_call"),
         )
@@ -485,11 +491,20 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
 def _lower_decode(builder: GraphBuilder, current: Endpoint) -> Endpoint:
     if current.payload_type != "Instr":
         raise LoweringError(f"decode requires Stream<Instr>, found Stream<{current.payload_type}>")
+    metadata: dict[str, object] = {"semantics": "decode.v0.8"}
+    if _is_testcpu_builder(builder):
+        metadata.update(
+            {
+                "semantic_versions": ["decode.v0.8", "testcpu.decode.v1.9"],
+                "demonstrator": "TestCPU",
+                "isa": "TestCPU",
+            }
+        )
     node = builder.add_node(
         "Decode",
         inputs=["in"],
         outputs=["out"],
-        metadata={"semantics": "decode.v0.8"},
+        metadata=metadata,
         preferred_id=builder._next_node_id("decode"),
     )
     builder.connect(current, node.id, "in")
@@ -513,18 +528,29 @@ def _lower_read_operands(
     if builder.service_instances[service_id] != "RegFile":
         raise LoweringError("read_operands requires a RegFile service")
 
+    metadata: dict[str, object] = {
+        "semantics": "read_operands.v0.8",
+        "service_id": service_id,
+        "service_type": "RegFile",
+        "method": "read_operands",
+        "ordering_domain": f"service:{service_id}",
+        "architectural_state": True,
+    }
+    if _is_testcpu_builder(builder):
+        metadata.update(
+            {
+                "semantic_versions": ["read_operands.v0.8", "testcpu.read_operands.v1.9"],
+                "demonstrator": "TestCPU",
+                "isa": "TestCPU",
+                "x0_fixed_zero": True,
+            }
+        )
+
     node = builder.add_node(
         "ReadOperands",
         inputs=["in"],
         outputs=["out"],
-        metadata={
-            "semantics": "read_operands.v0.8",
-            "service_id": service_id,
-            "service_type": "RegFile",
-            "method": "read_operands",
-            "ordering_domain": f"service:{service_id}",
-            "architectural_state": True,
-        },
+        metadata=metadata,
         preferred_id=builder._next_node_id("read_operands"),
     )
     builder.connect(current, node.id, "in")
@@ -536,11 +562,20 @@ def _lower_execute_alu(builder: GraphBuilder, current: Endpoint) -> Endpoint:
         raise LoweringError(
             f"execute_alu requires Stream<Operands>, found Stream<{current.payload_type}>"
         )
+    metadata: dict[str, object] = {"semantics": "execute_alu.v0.8"}
+    if _is_testcpu_builder(builder):
+        metadata.update(
+            {
+                "semantic_versions": ["execute_alu.v0.8", "testcpu.execute_alu.v1.9"],
+                "demonstrator": "TestCPU",
+                "isa": "TestCPU",
+            }
+        )
     node = builder.add_node(
         "ExecuteAlu",
         inputs=["in"],
         outputs=["out"],
-        metadata={"semantics": "execute_alu.v0.8"},
+        metadata=metadata,
         preferred_id=builder._next_node_id("execute_alu"),
     )
     builder.connect(current, node.id, "in")
@@ -681,16 +716,26 @@ def _lower_commit_in_order(builder: GraphBuilder, current: Endpoint) -> Endpoint
         raise LoweringError("commit_in_order requires a Speculative<T> stream")
 
     inner_type = value_inner_type(current.payload_type)
+    metadata: dict[str, object] = {
+        "semantics": "commit_in_order.v0.7",
+        "input_value_state": "speculative",
+        "output_value_state": "committed",
+        "commit_policy": "in_order",
+    }
+    if _is_testcpu_builder(builder):
+        metadata.update(
+            {
+                "semantic_versions": ["commit_in_order.v0.7", "testcpu.commit.v1.9"],
+                "demonstrator": "TestCPU",
+                "isa": "TestCPU",
+            }
+        )
+
     node = builder.add_node(
         "Commit",
         inputs=["in"],
         outputs=["out"],
-        metadata={
-            "semantics": "commit_in_order.v0.7",
-            "input_value_state": "speculative",
-            "output_value_state": "committed",
-            "commit_policy": "in_order",
-        },
+        metadata=metadata,
         preferred_id=builder._next_node_id("commit_in_order"),
     )
     builder.connect(current, node.id, "in")
@@ -704,6 +749,10 @@ def value_state(type_name: str) -> str:
     if stripped.startswith("Committed<") and stripped.endswith(">"):
         return "committed"
     return "plain"
+
+
+def _is_testcpu_builder(builder: GraphBuilder) -> bool:
+    return builder.function.name == "testcpu"
 
 
 def value_inner_type(type_name: str) -> str:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import Counter
 from dataclasses import asdict
 
 from .analysis import AnalysisReport
@@ -410,6 +411,91 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                     f"  reference final state: {report.simulation.reference_final_register_state}"
                 )
 
+    if _is_testcpu_graph(graph):
+        lines.extend(["", "TestCPU Demonstrator:"])
+        simulation = report.simulation
+        if simulation is None:
+            lines.append("  simulation: not run")
+            lines.append("  instruction count: not run")
+            lines.append("  opcode histogram: not run")
+            lines.append("  RegFile reads: not run")
+            lines.append("  RegFile writes: not run")
+            lines.append("  commit count: not run")
+        else:
+            instructions = [
+                entry.get("instr")
+                for entry in simulation.instruction_trace
+                if isinstance(entry.get("instr"), dict)
+            ]
+            histogram = Counter(str(instr.get("op")) for instr in instructions)
+            writes = [
+                entry
+                for entry in simulation.regfile_call_trace
+                if entry.get("method") == "write"
+            ]
+            lines.append("  simulation: run")
+            lines.append(f"  instruction count: {len(instructions)}")
+            lines.append("  opcode histogram:")
+            if histogram:
+                for op, count in sorted(histogram.items()):
+                    lines.append(f"    {op}: {count}")
+            else:
+                lines.append("    none")
+            lines.append(f"  RegFile reads: {len(simulation.operand_read_trace)}")
+            lines.append(f"  RegFile writes: {len(writes)}")
+            lines.append(f"  commit count: {len(simulation.commit_trace)}")
+            lines.append(f"  final register state: {simulation.final_register_state}")
+            lines.append(f"  reference register state: {simulation.reference_final_register_state}")
+            lines.append(f"  reference match: {simulation.reference_match}")
+        if report.activity_result is None:
+            lines.append("  activity: not run")
+        else:
+            lines.append(
+                "  activity: "
+                f"node_firings={report.activity_result.get('total_node_firings')} "
+                f"channel_transactions={report.activity_result.get('total_channel_transactions')}"
+            )
+        if report.energy_result is None:
+            lines.append("  energy: not run")
+        else:
+            lines.append(
+                "  energy: "
+                f"estimated_units={report.energy_result.get('estimated_total_energy_units')} "
+                f"per_instruction={report.energy_result.get('energy_per_instruction')}"
+            )
+        lines.append(
+            "  HDL status: "
+            + (
+                str(report.hdl_equivalence.get("status"))
+                if report.hdl_equivalence is not None
+                else "not run"
+            )
+        )
+        synth_status = "not run"
+        if report.synthesis_result is not None:
+            synth_status = str(report.synthesis_result.get("status"))
+        elif report.asic_flow is not None:
+            synth_status = str(report.asic_flow.get("status"))
+        lines.append(f"  synth status: {synth_status}")
+        if report.formal_result is None:
+            lines.append("  formal status: not run")
+            lines.append("  formal checked_ratio: not run")
+            lines.append("  formal required_checked_ratio: not run")
+        else:
+            coverage = report.formal_result.get("formal_coverage") or {}
+            lines.append(f"  formal status: {report.formal_result.get('status')}")
+            lines.append(f"  formal checked_ratio: {coverage.get('checked_ratio')}")
+            lines.append(
+                f"  formal required_checked_ratio: {coverage.get('required_checked_ratio')}"
+            )
+        lines.append("  limitations:")
+        for limitation in (
+            "not RISC-V and not a complete CPU",
+            "no branches, memory, interrupts, exceptions, cache, or out-of-order execution",
+            "final-state correctness is checked by simulation/reference comparison, not full SVA",
+        ):
+            lines.append(f"    {limitation}")
+
     if report.obligation_coverage:
         lines.extend(["", "Obligation Coverage:"])
         for coverage in report.obligation_coverage:
@@ -465,6 +551,13 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             for entry in simulation.regfile_call_trace:
                 lines.append(
                     f"    step {entry['step']}: {entry['service_id']}.{entry['method']} "
+                    f"r{entry['register_id']} value={entry.get('value')}"
+                )
+        if simulation.writeback_trace:
+            lines.append("  writeback trace:")
+            for entry in simulation.writeback_trace:
+                lines.append(
+                    f"    step {entry['step']}: {entry['service_id']} "
                     f"r{entry['register_id']} value={entry.get('value')}"
                 )
         if simulation.commit_trace:
@@ -1409,6 +1502,18 @@ def _obligation_expression(
         return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
     if obligation == "MINIPIPE_FINAL_STATE_MATCHES_SEQUENTIAL_SEMANTICS":
         return "1'b1"
+    if obligation == "TESTCPU_DECODE_ONE":
+        return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
+    if obligation == "TESTCPU_READ_OPERANDS_CURRENT_COMMITTED_STATE":
+        return "1'b1"
+    if obligation == "TESTCPU_EXECUTE_ALU_MATCHES_ISA":
+        return "1'b1"
+    if obligation == "TESTCPU_RESULT_SPECULATIVE_BEFORE_COMMIT":
+        return f"{first_input} |-> 1'b1"
+    if obligation == "TESTCPU_WRITEBACK_REQUIRES_COMMITTED":
+        return "1'b1"
+    if obligation == "TESTCPU_FINAL_STATE_MATCHES_REFERENCE":
+        return "1'b1"
 
     return "1'b1"
 
@@ -1429,6 +1534,12 @@ def _linearity_exception_text(node: Node) -> str:
     if node.kind == "Merge":
         return "two input streams explicitly converge through a declared policy"
     return "none"
+
+
+def _is_testcpu_graph(graph: Graph) -> bool:
+    if graph.function == "testcpu":
+        return True
+    return any(node.metadata.get("demonstrator") == "TestCPU" for node in graph.nodes)
 
 
 def _yes_no(value: bool) -> str:

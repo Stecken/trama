@@ -540,6 +540,85 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
             "semantics metadata is execute_alu.v0.8",
         ),
     ),
+    "testcpu.decode.v1.9": OperatorSemantics(
+        id="testcpu.decode.v1.9",
+        operator="testcpu.decode",
+        inputs_outputs="Stream<Instr> -> Stream<DecodedInstr>",
+        token_consumption="Consumes one TestCPU instruction token per decode firing.",
+        token_production="Produces one decoded TestCPU instruction token per input instruction.",
+        ordering="Preserves instruction order.",
+        backpressure="Uses the surrounding pipeline backpressure.",
+        capacity="Introduces no storage.",
+        safety=(
+            "decode validates TestCPU opcode and register fields",
+            "one decoded token per instruction token",
+        ),
+        liveness="If input and downstream are available, decode can fire.",
+        obligations=("TESTCPU_DECODE_ONE",),
+        lowering_tests=("testcpu decode node carries TestCPU semantic metadata",),
+    ),
+    "testcpu.read_operands.v1.9": OperatorSemantics(
+        id="testcpu.read_operands.v1.9",
+        operator="testcpu.read_operands",
+        inputs_outputs="Stream<DecodedInstr> plus RegFile -> Stream<Operands>",
+        token_consumption="Consumes one decoded TestCPU instruction per firing.",
+        token_production="Produces one operand bundle per decoded instruction.",
+        ordering="Reads committed RegFile state in instruction order.",
+        backpressure="Waits for prior writebacks in the MVP simulator.",
+        capacity="Introduces no hidden unbounded storage.",
+        safety=("operand values match current committed RegFile state",),
+        liveness="If prior writebacks have completed and downstream accepts, operand read can fire.",
+        obligations=("TESTCPU_READ_OPERANDS_CURRENT_COMMITTED_STATE",),
+        lowering_tests=("testcpu read_operands node carries RegFile metadata",),
+    ),
+    "testcpu.execute_alu.v1.9": OperatorSemantics(
+        id="testcpu.execute_alu.v1.9",
+        operator="testcpu.execute_alu",
+        inputs_outputs="Stream<Operands> -> Stream<ExecResult>",
+        token_consumption="Consumes one TestCPU operand bundle per firing.",
+        token_production="Produces one execution result per operand bundle.",
+        ordering="Preserves instruction order.",
+        backpressure="Uses the surrounding pipeline backpressure.",
+        capacity="Introduces no storage.",
+        safety=("ALU result matches the TestCPU ISA reference semantics",),
+        liveness="If input and downstream are available, execute can fire.",
+        obligations=("TESTCPU_EXECUTE_ALU_MATCHES_ISA",),
+        lowering_tests=("testcpu execute_alu node carries TestCPU semantic metadata",),
+    ),
+    "testcpu.commit.v1.9": OperatorSemantics(
+        id="testcpu.commit.v1.9",
+        operator="testcpu.commit",
+        inputs_outputs="Stream<Speculative<ExecResult>> -> Stream<Committed<ExecResult>>",
+        token_consumption="Consumes one speculative TestCPU result per firing.",
+        token_production="Produces one committed TestCPU result per firing.",
+        ordering="Commits in input order.",
+        backpressure="Uses the surrounding pipeline backpressure.",
+        capacity="Introduces no storage.",
+        safety=("writeback-visible results pass through commit first",),
+        liveness="If input and downstream are available, commit can fire.",
+        obligations=("TESTCPU_RESULT_SPECULATIVE_BEFORE_COMMIT",),
+        lowering_tests=("testcpu commit node carries TestCPU semantic metadata",),
+    ),
+    "testcpu.writeback.v1.9": OperatorSemantics(
+        id="testcpu.writeback.v1.9",
+        operator="testcpu.writeback",
+        inputs_outputs="Stream<Committed<ExecResult>> plus RegFile -> Stream<Ack>",
+        token_consumption="Consumes one committed TestCPU result per writeback.",
+        token_production="Produces one Ack per writeback request.",
+        ordering="Writes architectural state in committed instruction order.",
+        backpressure="Uses RegFile service backpressure.",
+        capacity="RegFile state is finite architectural state.",
+        safety=(
+            "writeback accepts committed values only",
+            "final RegFile state matches the sequential TestCPU reference",
+        ),
+        liveness="If the RegFile service and downstream are available, writeback can fire.",
+        obligations=(
+            "TESTCPU_WRITEBACK_REQUIRES_COMMITTED",
+            "TESTCPU_FINAL_STATE_MATCHES_REFERENCE",
+        ),
+        lowering_tests=("testcpu writeback is an explicit RegFile service call",),
+    ),
 }
 
 
@@ -604,6 +683,11 @@ _GRAPH_SEMANTICS = {
     "decode.v0.8",
     "read_operands.v0.8",
     "execute_alu.v0.8",
+    "testcpu.decode.v1.9",
+    "testcpu.read_operands.v1.9",
+    "testcpu.execute_alu.v1.9",
+    "testcpu.commit.v1.9",
+    "testcpu.writeback.v1.9",
 }
 
 
@@ -735,6 +819,22 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("execute_alu.v0.8", "PIPELINE_WRITEBACK_REQUIRES_COMMITTED", "safety", "pipeline writeback is allowed only after commit", "pipeline_writeback_requires_committed"),
         _spec("execute_alu.v0.8", "PIPELINE_PRESERVES_INSTRUCTION_ORDER", "safety", "pipeline stage preserves instruction token order", "pipeline_preserves_instruction_order"),
         _spec("execute_alu.v0.8", "MINIPIPE_FINAL_STATE_MATCHES_SEQUENTIAL_SEMANTICS", "safety", "minipipe final state matches the sequential reference interpreter", "minipipe_final_state_matches_sequential_semantics", severity="report_only"),
+    ),
+    "testcpu.decode.v1.9": (
+        _spec("testcpu.decode.v1.9", "TESTCPU_DECODE_ONE", "safety", "each TestCPU instruction token decodes to one decoded instruction token", "testcpu_decode_one", formal_status="placeholder", expected_harness="node", formal_reason="TestCPU decode is validated by the simulator/reference path; a dedicated node formal harness is deferred"),
+    ),
+    "testcpu.read_operands.v1.9": (
+        _spec("testcpu.read_operands.v1.9", "TESTCPU_READ_OPERANDS_CURRENT_COMMITTED_STATE", "safety", "TestCPU operand read observes current committed RegFile state", "testcpu_read_operands_current_committed_state", severity="report_only", formal_reason="checked by ordered abstract simulation and reference comparison, not asserted in SVA"),
+    ),
+    "testcpu.execute_alu.v1.9": (
+        _spec("testcpu.execute_alu.v1.9", "TESTCPU_EXECUTE_ALU_MATCHES_ISA", "safety", "TestCPU ALU results match the documented ISA semantics", "testcpu_execute_alu_matches_isa", severity="report_only", formal_reason="checked by the TestCPU reference interpreter, not by the bounded local formal harness"),
+    ),
+    "testcpu.commit.v1.9": (
+        _spec("testcpu.commit.v1.9", "TESTCPU_RESULT_SPECULATIVE_BEFORE_COMMIT", "safety", "TestCPU execution results are speculative before commit", "testcpu_result_speculative_before_commit", severity="report_only", formal_reason="enforced by value-state lowering and simulator invariants, not by a dedicated formal harness"),
+    ),
+    "testcpu.writeback.v1.9": (
+        _spec("testcpu.writeback.v1.9", "TESTCPU_WRITEBACK_REQUIRES_COMMITTED", "safety", "TestCPU RegFile writeback accepts only committed execution results", "testcpu_writeback_requires_committed", severity="report_only", formal_reason="enforced by lowering/effects and simulator invariants, not by a dedicated formal harness"),
+        _spec("testcpu.writeback.v1.9", "TESTCPU_FINAL_STATE_MATCHES_REFERENCE", "safety", "TestCPU final RegFile state matches the sequential reference interpreter", "testcpu_final_state_matches_reference", severity="report_only", formal_reason="simulation/reference-level obligation; full SVA proof is deferred"),
     ),
 }
 

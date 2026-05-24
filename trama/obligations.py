@@ -30,6 +30,11 @@ DOCUMENTED_SEMANTICS = {
     "decode.v0.8",
     "read_operands.v0.8",
     "execute_alu.v0.8",
+    "testcpu.decode.v1.9",
+    "testcpu.read_operands.v1.9",
+    "testcpu.execute_alu.v1.9",
+    "testcpu.commit.v1.9",
+    "testcpu.writeback.v1.9",
 }
 
 SIMULATOR_SUPPORTED_SEMANTICS = {
@@ -50,6 +55,11 @@ SIMULATOR_SUPPORTED_SEMANTICS = {
     "decode.v0.8",
     "read_operands.v0.8",
     "execute_alu.v0.8",
+    "testcpu.decode.v1.9",
+    "testcpu.read_operands.v1.9",
+    "testcpu.execute_alu.v1.9",
+    "testcpu.commit.v1.9",
+    "testcpu.writeback.v1.9",
 }
 
 

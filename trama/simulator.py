@@ -15,6 +15,14 @@ from .reference import (
     execute_operands,
     read_operands as reference_read_operands,
 )
+from .testcpu_reference import (
+    TestCPUReferenceError,
+    decode_testcpu_instruction,
+    execute_testcpu_operands,
+    execute_testcpu_reference,
+    read_testcpu_operands,
+    write_testcpu_result,
+)
 
 
 class SimulationError(TramaError):
@@ -69,6 +77,7 @@ class SimulationState:
     initial_service_states: dict[str, Any]
     service_call_trace: list[dict[str, Any]]
     regfile_call_trace: list[dict[str, Any]]
+    writeback_trace: list[dict[str, Any]]
     commit_trace: list[dict[str, Any]]
     instruction_trace: list[dict[str, Any]]
     decoded_trace: list[dict[str, Any]]
@@ -93,6 +102,7 @@ class SimulationResult:
     final_register_state: dict[str, dict[str, int]] = field(default_factory=dict)
     service_call_trace: list[dict[str, Any]] = field(default_factory=list)
     regfile_call_trace: list[dict[str, Any]] = field(default_factory=list)
+    writeback_trace: list[dict[str, Any]] = field(default_factory=list)
     commit_trace: list[dict[str, Any]] = field(default_factory=list)
     instruction_trace: list[dict[str, Any]] = field(default_factory=list)
     decoded_trace: list[dict[str, Any]] = field(default_factory=list)
@@ -119,6 +129,7 @@ class SimulationResult:
             "final_register_state": self.final_register_state,
             "service_call_trace": self.service_call_trace,
             "regfile_call_trace": self.regfile_call_trace,
+            "writeback_trace": self.writeback_trace,
             "commit_trace": self.commit_trace,
             "instruction_trace": self.instruction_trace,
             "decoded_trace": self.decoded_trace,
@@ -215,6 +226,7 @@ def simulate_tnet(
         final_register_state=final_register_state,
         service_call_trace=state.service_call_trace,
         regfile_call_trace=state.regfile_call_trace,
+        writeback_trace=state.writeback_trace,
         commit_trace=state.commit_trace,
         instruction_trace=state.instruction_trace,
         decoded_trace=state.decoded_trace,
@@ -260,6 +272,8 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
                             str(reg_id): int(value)
                             for reg_id, value in raw_registers.items()
                         }
+                if _is_testcpu_graph(graph):
+                    registers["0"] = 0
                 service_states[service_id] = {"type": "RegFile", "registers": registers}
             else:
                 initial = 0
@@ -269,7 +283,8 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
     else:
         for service_id, service_type in graph.service_instances.items():
             if service_type == "RegFile":
-                service_states[service_id] = {"type": "RegFile", "registers": {}}
+                registers = {"0": 0} if _is_testcpu_graph(graph) else {}
+                service_states[service_id] = {"type": "RegFile", "registers": registers}
             else:
                 service_states[service_id] = 0
 
@@ -286,6 +301,7 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
         initial_service_states=copy.deepcopy(service_states),
         service_call_trace=[],
         regfile_call_trace=[],
+        writeback_trace=[],
         commit_trace=[],
         instruction_trace=[],
         decoded_trace=[],
@@ -314,9 +330,10 @@ def _fire_one_node(
                     _make_service_call_entry(node, before, after, step)
                 )
                 if node.metadata.get("service_type") == "RegFile":
-                    state.regfile_call_trace.append(
-                        _make_regfile_call_entry(node, before, after, step)
-                    )
+                    entry = _make_regfile_call_entry(node, before, after, step)
+                    state.regfile_call_trace.append(entry)
+                    if node.metadata.get("method") == "write":
+                        state.writeback_trace.append(entry)
             if node.kind == "Commit":
                 state.commit_trace.append(_make_commit_entry(node, before, after, step))
             if node.kind == "Decode":
@@ -411,8 +428,11 @@ def _fire_decode(graph: Graph, state: SimulationState, node: Node) -> bool:
 
     token = in_channel.pop()
     try:
-        decoded = decode_instruction(token.value)
-    except ReferenceError as exc:
+        if node.metadata.get("isa") == "TestCPU":
+            decoded = decode_testcpu_instruction(token.value)
+        else:
+            decoded = decode_instruction(token.value)
+    except (ReferenceError, TestCPUReferenceError) as exc:
         raise SimulationError(str(exc)) from exc
     decoded["seq"] = token.id
     decoded["instr"] = copy.deepcopy(token.value)
@@ -437,7 +457,11 @@ def _fire_read_operands(graph: Graph, state: SimulationState, node: Node) -> boo
         return False
 
     in_channel.pop()
-    operands = reference_read_operands(decoded, _regfile_registers(state, service_id))
+    registers = _regfile_registers(state, service_id)
+    if node.metadata.get("isa") == "TestCPU":
+        operands = read_testcpu_operands(decoded, registers)
+    else:
+        operands = reference_read_operands(decoded, registers)
     out_channel.push(_new_token(state, operands))
     return True
 
@@ -451,8 +475,11 @@ def _fire_execute_alu(graph: Graph, state: SimulationState, node: Node) -> bool:
 
     token = in_channel.pop()
     try:
-        result = execute_operands(token.value)
-    except ReferenceError as exc:
+        if node.metadata.get("isa") == "TestCPU":
+            result = execute_testcpu_operands(token.value)
+        else:
+            result = execute_operands(token.value)
+    except (ReferenceError, TestCPUReferenceError) as exc:
         raise SimulationError(str(exc)) from exc
     result["seq"] = token.value.get("seq")
     result["op"] = token.value.get("op")
@@ -632,13 +659,22 @@ def _fire_service_call(graph: Graph, state: SimulationState, node: Node) -> bool
         if node.metadata.get("register_id_source") == "token.rd":
             if not isinstance(committed, dict):
                 raise SimulationError("RegFile.write expected committed ExecResult")
+            if node.metadata.get("x0_fixed_zero"):
+                write_testcpu_result(_regfile_registers(state, service_id), committed)
+                out_channel.push(_new_token(state, "Ack"))
+                return True
             reg_id = str(int(committed["rd"]))
             value = int(committed["value"])
         else:
             reg_id = str(node.metadata.get("register_id"))
             value = int(committed)
         registers = _regfile_registers(state, service_id)
-        registers[reg_id] = value
+        if node.metadata.get("x0_fixed_zero") and reg_id == "0":
+            registers["0"] = 0
+        else:
+            registers[reg_id] = value
+            if node.metadata.get("x0_fixed_zero"):
+                registers["0"] = 0
         out_channel.push(_new_token(state, "Ack"))
         return True
 
@@ -834,9 +870,17 @@ def _reference_final_register_state(
     if not isinstance(initial_registers, dict):
         initial_registers = {}
     try:
+        if _is_testcpu_graph(graph):
+            return {"regs0": execute_testcpu_reference(program, initial_registers)}
         return {"regs0": execute_minipipe_reference(program, initial_registers)}
-    except ReferenceError as exc:
+    except (ReferenceError, TestCPUReferenceError) as exc:
         raise SimulationError(str(exc)) from exc
+
+
+def _is_testcpu_graph(graph: Graph) -> bool:
+    if graph.function == "testcpu":
+        return True
+    return any(node.metadata.get("demonstrator") == "TestCPU" for node in graph.nodes)
 
 
 def _single_in_out(

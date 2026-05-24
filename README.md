@@ -32,6 +32,10 @@ TRAMA v0.4 adds an abstract TNet token-flow simulator documented in
 [docs/TNET_SIMULATOR.md](docs/TNET_SIMULATOR.md). It emits `simulation.json`
 when the CLI is run with `--simulate`.
 
+TRAMA v0.5 aligns operator semantics, obligation metadata, reports, SVA
+comments, and simulator traces. See
+[docs/PROPERTY_ALIGNMENT.md](docs/PROPERTY_ALIGNMENT.md).
+
 Run an example:
 
 ```powershell

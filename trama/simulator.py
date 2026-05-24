@@ -73,6 +73,8 @@ class SimulationResult:
     max_steps_reached: bool
     remaining_channel_queues: dict[str, list[Any]]
     node_firing_counts: dict[str, int]
+    trace: list[dict[str, Any]] = field(default_factory=list)
+    invariant_violations: list[str] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -86,6 +88,8 @@ class SimulationResult:
             "max_steps_reached": self.max_steps_reached,
             "remaining_channel_queues": self.remaining_channel_queues,
             "node_firing_counts": self.node_firing_counts,
+            "trace": self.trace,
+            "invariant_violations": self.invariant_violations,
             "messages": self.messages,
         }
 
@@ -102,11 +106,15 @@ def simulate_tnet(
     max_steps: int = 1000,
     functions: FunctionRegistry | None = None,
     predicates: FunctionRegistry | None = None,
+    trace: bool = False,
 ) -> SimulationResult:
+    _check_static_simulator_invariants(graph)
     state = _initial_state(graph, inputs)
     functions = functions or {}
     predicates = predicates or {}
     messages: list[str] = []
+    trace_entries: list[dict[str, Any]] = []
+    invariant_violations: list[str] = []
     max_steps_reached = False
     stuck = False
 
@@ -114,12 +122,21 @@ def simulate_tnet(
         if _is_quiesced(graph, state):
             break
 
-        fired = _fire_one_node(graph, state, functions, predicates)
+        fired, trace_entry = _fire_one_node(
+            graph,
+            state,
+            functions,
+            predicates,
+            step=state.step_count + 1,
+            trace_enabled=trace,
+        )
         if not fired:
             stuck = True
             messages.append("simulation stuck: no node could fire before quiescence")
             break
         state.step_count += 1
+        if trace and trace_entry is not None:
+            trace_entries.append(trace_entry)
         if _is_quiesced(graph, state):
             break
     else:
@@ -151,6 +168,8 @@ def simulate_tnet(
             node_id: node_state.firing_count
             for node_id, node_state in sorted(state.nodes.items())
         },
+        trace=trace_entries,
+        invariant_violations=invariant_violations,
         messages=messages,
     )
 
@@ -191,13 +210,19 @@ def _fire_one_node(
     state: SimulationState,
     functions: FunctionRegistry,
     predicates: FunctionRegistry,
-) -> bool:
+    step: int,
+    trace_enabled: bool,
+) -> tuple[bool, dict[str, Any] | None]:
     for node in graph.nodes:
+        before = _snapshot_node_state(graph, state, node)
         fired = _try_fire_node(graph, state, node, functions, predicates)
         if fired:
+            after = _snapshot_node_state(graph, state, node)
+            _check_dynamic_simulator_invariants(node, before, after)
             state.nodes[node.id].firing_count += 1
-            return True
-    return False
+            trace_entry = _make_trace_entry(node, before, after, step) if trace_enabled else None
+            return True, trace_entry
+    return False, None
 
 
 def _try_fire_node(
@@ -562,6 +587,135 @@ def _is_quiesced(graph: Graph, state: SimulationState) -> bool:
     channels_empty = all(not channel.queue for channel in state.channels.values())
     storages_empty = all(not node_state.storage for node_state in state.nodes.values())
     return inputs_done and channels_empty and storages_empty
+
+
+def _check_static_simulator_invariants(graph: Graph) -> None:
+    for node in graph.nodes:
+        if node.kind == "Drop" and node.outputs:
+            raise SimulationError(
+                f"simulator invariant violation: drop node {node.id} cannot produce output"
+            )
+        if node.kind == "Buffer" and int(node.metadata.get("depth", 0)) <= 0:
+            raise SimulationError(
+                f"simulator invariant violation: buffer node {node.id} has non-positive depth"
+            )
+        if node.kind == "Merge" and node.metadata.get("policy") not in {
+            "PriorityLeft",
+            "PriorityRight",
+            "Fair",
+        }:
+            raise SimulationError(
+                f"simulator invariant violation: merge node {node.id} has unsupported policy"
+            )
+
+
+def _snapshot_node_state(
+    graph: Graph,
+    state: SimulationState,
+    node: Node,
+) -> dict[str, Any]:
+    input_channels = _input_channels(graph, node)
+    output_channels = _output_channels(graph, node)
+    return {
+        "inputs": {channel.id: list(state.channels[channel.id].queue) for channel in input_channels},
+        "outputs": {channel.id: list(state.channels[channel.id].queue) for channel in output_channels},
+        "input_ports": {channel.id: channel.target.port for channel in input_channels},
+        "output_ports": {channel.id: channel.source.port for channel in output_channels},
+        "storage": list(state.nodes[node.id].storage),
+        "collected": list(state.outputs.get(node.id, [])),
+    }
+
+
+def _check_dynamic_simulator_invariants(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+) -> None:
+    consumed = _consumed_tokens(before, after)
+    produced = _produced_tokens(before, after, node)
+    message = f"simulator invariant violation at {node.id}"
+
+    if node.kind == "Map" and (len(consumed) != 1 or len(produced) != 1):
+        raise SimulationError(f"{message}: map must consume one and produce one")
+    if node.kind == "Filter" and (len(consumed) != 1 or len(produced) not in {0, 1}):
+        raise SimulationError(f"{message}: filter must consume one and produce zero or one")
+    if node.kind == "Buffer":
+        depth = int(node.metadata.get("depth", 1))
+        if len(after["storage"]) > depth:
+            raise SimulationError(f"{message}: buffer occupancy exceeded depth")
+    if node.kind.startswith("Join") and (len(consumed) != len(node.inputs) or len(produced) != 1):
+        raise SimulationError(f"{message}: join must consume all inputs and produce one tuple")
+    if node.kind == "Fork" and (len(consumed) != 1 or len(produced) != len(node.outputs)):
+        raise SimulationError(f"{message}: fork must consume one and produce one per output")
+    if node.kind == "Drop" and (len(consumed) != 1 or produced):
+        raise SimulationError(f"{message}: drop must consume one and produce no output")
+    if node.kind == "Merge" and (len(consumed) != 1 or len(produced) != 1):
+        raise SimulationError(f"{message}: merge must consume exactly one input and produce one output")
+
+
+def _make_trace_entry(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    step: int,
+) -> dict[str, Any]:
+    consumed = _consumed_tokens(before, after)
+    produced = _produced_tokens(before, after, node)
+    entry: dict[str, Any] = {
+        "step": step,
+        "fired_node": node.id,
+        "operator": node.kind,
+        "consumed_tokens": consumed,
+        "produced_tokens": produced,
+    }
+    if node.kind == "Buffer":
+        entry["buffer_occupancy"] = {
+            "before": len(before["storage"]),
+            "after": len(after["storage"]),
+        }
+    if node.kind == "Merge" and consumed:
+        port = consumed[0].get("port")
+        entry["merge_decision"] = "left" if port == "in0" else "right"
+    return entry
+
+
+def _consumed_tokens(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
+    consumed: list[dict[str, Any]] = []
+    for channel_id, before_queue in before["inputs"].items():
+        after_queue = after["inputs"].get(channel_id, [])
+        count = max(0, len(before_queue) - len(after_queue))
+        port = before["input_ports"].get(channel_id)
+        for token in before_queue[:count]:
+            consumed.append(_trace_token(token, channel_id, port))
+    return consumed
+
+
+def _produced_tokens(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    node: Node,
+) -> list[dict[str, Any]]:
+    produced: list[dict[str, Any]] = []
+    for channel_id, after_queue in after["outputs"].items():
+        before_queue = before["outputs"].get(channel_id, [])
+        count = max(0, len(after_queue) - len(before_queue))
+        port = after["output_ports"].get(channel_id)
+        for token in after_queue[-count:] if count else []:
+            produced.append(_trace_token(token, channel_id, port))
+    if node.kind == "Output":
+        count = max(0, len(after["collected"]) - len(before["collected"]))
+        for token in after["collected"][-count:] if count else []:
+            produced.append(_trace_token(token, "<external output>", "out"))
+    return produced
+
+
+def _trace_token(token: Token, channel_id: str, port: str | None) -> dict[str, Any]:
+    return {
+        "token_id": token.id,
+        "value": _jsonable(token.value),
+        "channel": channel_id,
+        "port": port,
+    }
 
 
 def _jsonable(value: Any) -> Any:

@@ -7,8 +7,9 @@ from dataclasses import asdict
 
 from .analysis import AnalysisReport
 from .model import Channel, Graph, Node, TypeDef
+from .obligations import list_obligations_for_node
 from .parser_utils import split_top_level
-from .semantics import obligation_names_for_node, semantics_for_node
+from .semantics import ObligationSpec, semantics_for_node
 
 
 def emit_json(graph: Graph) -> str:
@@ -66,7 +67,8 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             lines.append(f"    ordering: {semantics.ordering}")
             lines.append(f"    backpressure: {semantics.backpressure}")
             lines.append(f"    capacity: {semantics.capacity}")
-            lines.append(f"    obligations: {', '.join(obligation_names_for_node(node))}")
+            obligation_ids = [spec.obligation_id for spec in list_obligations_for_node(node)]
+            lines.append(f"    obligations: {', '.join(obligation_ids)}")
 
     lines.extend(["", "Linear Token Discipline:"])
     lines.append(f"  status: {report.linearity.status}")
@@ -106,7 +108,7 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         lines.extend(["", "Explicit Resource Operators:"])
         for node in resource_nodes:
             semantics = semantics_for_node(node)
-            obligations = obligation_names_for_node(node)
+            obligations = [spec.obligation_id for spec in list_obligations_for_node(node)]
             if node.kind == "Merge":
                 lines.append(
                     f"  {node.id}: Merge policy={node.metadata.get('policy')} "
@@ -119,6 +121,17 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             if semantics is not None:
                 lines.append(f"    linearity exception: {_linearity_exception_text(node)}")
                 lines.append(f"    obligations: {', '.join(obligations)}")
+
+    if report.obligation_coverage:
+        lines.extend(["", "Obligation Coverage:"])
+        for coverage in report.obligation_coverage:
+            lines.append(f"  {coverage.semantic_version}:")
+            lines.append(f"    docs: {_yes_no(coverage.docs)}")
+            lines.append(f"    registry: {_yes_no(coverage.registry)}")
+            lines.append(f"    report rendering: {_yes_no(coverage.report_rendering)}")
+            lines.append(f"    properties.sv: {_yes_no(coverage.properties_sv)}")
+            lines.append(f"    simulator: {_yes_no(coverage.simulator)}")
+            lines.append(f"    complete: {_yes_no(coverage.complete)}")
 
     lines.extend(["", "Abstract Simulation:"])
     simulation = report.simulation
@@ -340,22 +353,27 @@ def _emit_node_obligation_sva(graph: Graph, node: Node) -> list[str]:
             lines.append(f"  logic {node_id}_predicate_true;")
 
     lines.append("")
-    for obligation in obligation_names_for_node(node):
+    for obligation in list_obligations_for_node(node):
         lines.extend(_emit_obligation_property(node, obligation, input_channels, output_channels))
     return lines
 
 
 def _emit_obligation_property(
     node: Node,
-    obligation: str,
+    obligation: ObligationSpec,
     input_channels: list[Channel],
     output_channels: list[Channel],
 ) -> list[str]:
     node_id = _sv_ident(node.id)
-    prop_name = _sv_ident(f"{node.id}_{obligation}")
-    expression = _obligation_expression(node, obligation, input_channels, output_channels)
-    assertion = "assume" if obligation == "MERGE_FAIRNESS_ASSUMPTION" else "assert"
+    prop_name = _sv_ident(f"{node.id}_{obligation.sva_monitor_name}")
+    expression = _obligation_expression(node, obligation.obligation_id, input_channels, output_channels)
+    assertion = _sva_severity(obligation.severity)
     return [
+        f"  // TRAMA_OBLIGATION: {obligation.obligation_id}",
+        f"  // operator: {obligation.semantic_version}",
+        f"  // node: {node.id}",
+        f"  // kind: {obligation.obligation_kind}",
+        f"  // intent: {obligation.natural_language_description}",
         f"  property {prop_name};",
         "    @(posedge formal_clk) disable iff (!reset_n)",
         f"      {expression};",
@@ -507,6 +525,18 @@ def _linearity_exception_text(node: Node) -> str:
     if node.kind == "Merge":
         return "two input streams explicitly converge through a declared policy"
     return "none"
+
+
+def _yes_no(value: bool) -> str:
+    return "yes" if value else "no"
+
+
+def _sva_severity(severity: str) -> str:
+    if severity == "assume":
+        return "assume"
+    if severity == "cover":
+        return "cover"
+    return "assert"
 
 
 def _format_metadata(metadata: dict[str, object]) -> str:

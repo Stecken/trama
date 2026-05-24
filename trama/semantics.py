@@ -6,6 +6,17 @@ from .model import Node
 
 
 @dataclass(frozen=True)
+class ObligationSpec:
+    semantic_version: str
+    obligation_id: str
+    obligation_kind: str
+    natural_language_description: str
+    simulator_check_name: str | None
+    sva_monitor_name: str | None
+    severity: str
+
+
+@dataclass(frozen=True)
 class OperatorSemantics:
     id: str
     operator: str
@@ -19,6 +30,14 @@ class OperatorSemantics:
     liveness: str
     obligations: tuple[str, ...]
     lowering_tests: tuple[str, ...]
+
+    @property
+    def semantic_version(self) -> str:
+        return self.id
+
+    @property
+    def obligation_specs(self) -> tuple[ObligationSpec, ...]:
+        return OBLIGATION_DETAILS.get(self.id, ())
 
 
 OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
@@ -256,6 +275,78 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
             "policy metadata is present",
             "input payload types match",
         ),
+    ),
+}
+
+
+def _spec(
+    semantic_version: str,
+    obligation_id: str,
+    obligation_kind: str,
+    natural_language_description: str,
+    simulator_check_name: str | None,
+    severity: str = "assert",
+) -> ObligationSpec:
+    return ObligationSpec(
+        semantic_version=semantic_version,
+        obligation_id=obligation_id,
+        obligation_kind=obligation_kind,
+        natural_language_description=natural_language_description,
+        simulator_check_name=simulator_check_name,
+        sva_monitor_name=obligation_id,
+        severity=severity,
+    )
+
+
+OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
+    "map.v0.1": (
+        _spec("map.v0.1", "MAP_CONSUMES_ONE", "safety", "each map firing consumes exactly one input token", "map_consumes_one"),
+        _spec("map.v0.1", "MAP_PRODUCES_ONE", "safety", "each accepted input token produces exactly one output token", "map_produces_one"),
+        _spec("map.v0.1", "MAP_PRESERVES_ORDER", "safety", "map preserves input token order on its output stream", "map_preserves_order"),
+        _spec("map.v0.1", "MAP_BACKPRESSURE", "boundedness", "map does not accept input when its output cannot accept", "map_backpressure"),
+        _spec("map.v0.1", "MAP_FUNCTION_PURITY", "assumption", "the mapped function is pure", None, severity="assume"),
+    ),
+    "filter.v0.1": (
+        _spec("filter.v0.1", "FILTER_CONSUMES_ONE", "safety", "each filter firing consumes exactly one input token", "filter_consumes_one"),
+        _spec("filter.v0.1", "FILTER_PRODUCES_ZERO_OR_ONE", "safety", "each filter firing produces zero or one output token", "filter_produces_zero_or_one"),
+        _spec("filter.v0.1", "FILTER_OUTPUT_IMPLIES_INPUT", "safety", "every filter output corresponds to a consumed input token", "filter_output_implies_input"),
+        _spec("filter.v0.1", "FILTER_PRESERVES_PASS_ORDER", "safety", "filter preserves the order of passing tokens", "filter_preserves_pass_order"),
+        _spec("filter.v0.1", "FILTER_BACKPRESSURE_ON_PASS", "boundedness", "passing tokens respect downstream backpressure", "filter_backpressure_on_pass"),
+        _spec("filter.v0.1", "FILTER_PREDICATE_PURITY", "assumption", "the filter predicate is pure", None, severity="assume"),
+    ),
+    "buffer.v0.1": (
+        _spec("buffer.v0.1", "BUFFER_CAPACITY_POSITIVE", "boundedness", "buffer depth is a positive compile-time capacity", "buffer_capacity_positive"),
+        _spec("buffer.v0.1", "BUFFER_OCCUPANCY_BOUNDED", "boundedness", "buffer occupancy never exceeds its declared depth", "buffer_occupancy_bounded"),
+        _spec("buffer.v0.1", "BUFFER_NO_ENQUEUE_WHEN_FULL", "safety", "buffer never accepts input when full", "buffer_no_enqueue_when_full"),
+        _spec("buffer.v0.1", "BUFFER_NO_DEQUEUE_WHEN_EMPTY", "safety", "buffer never emits output when empty", "buffer_no_dequeue_when_empty"),
+        _spec("buffer.v0.1", "BUFFER_FIFO_ORDER", "safety", "buffer emits tokens in FIFO order", "buffer_fifo_order"),
+        _spec("buffer.v0.1", "BUFFER_BACKPRESSURE_WHEN_FULL", "boundedness", "a full buffer backpressures its input", "buffer_backpressure_when_full"),
+    ),
+    "join.v0.1": (
+        _spec("join.v0.1", "JOIN_ARITY_AT_LEAST_TWO", "safety", "join has at least two input streams", "join_arity_at_least_two"),
+        _spec("join.v0.1", "JOIN_CONSUMES_ALL_INPUTS", "safety", "each join firing consumes one token from every input", "join_consumes_all_inputs"),
+        _spec("join.v0.1", "JOIN_PRODUCES_ONE_TUPLE", "safety", "each join firing produces exactly one tuple token", "join_produces_one_tuple"),
+        _spec("join.v0.1", "JOIN_NO_EARLY_OUTPUT", "safety", "join output cannot occur before every input is present", "join_no_early_output"),
+        _spec("join.v0.1", "JOIN_PRESERVES_INPUT_ORDER", "safety", "join preserves per-input token order", "join_preserves_input_order"),
+        _spec("join.v0.1", "JOIN_BACKPRESSURE", "boundedness", "join respects downstream backpressure", "join_backpressure"),
+    ),
+    "fork.v0.3": (
+        _spec("fork.v0.3", "FORK_DUPLICATES_EXACTLY_ONCE", "safety", "each fork input is emitted once on each fork output", "fork_duplicates_exactly_once"),
+        _spec("fork.v0.3", "FORK_WAITS_FOR_ALL_OUTPUTS", "safety", "fork waits for all outputs before consuming the input", "fork_waits_for_all_outputs"),
+        _spec("fork.v0.3", "FORK_NO_EARLY_ACK", "safety", "fork cannot acknowledge input before output transfers are represented", "fork_no_early_ack"),
+        _spec("fork.v0.3", "FORK_PRESERVES_ORDER", "safety", "fork preserves input order on both outputs", "fork_preserves_order"),
+    ),
+    "drop.v0.3": (
+        _spec("drop.v0.3", "DROP_CONSUMES_EXPLICITLY", "safety", "drop consumes input tokens only at an explicit drop node", "drop_consumes_explicitly"),
+        _spec("drop.v0.3", "DROP_NO_OUTPUT", "safety", "drop emits no output tokens", "drop_no_output"),
+        _spec("drop.v0.3", "DROP_ACKS_ONLY_VALID_INPUT", "safety", "drop acknowledges only valid input tokens", "drop_acks_only_valid_input"),
+    ),
+    "merge.v0.3": (
+        _spec("merge.v0.3", "MERGE_OUTPUT_FROM_VALID_INPUT", "safety", "each merge output comes from exactly one valid input", "merge_output_from_valid_input"),
+        _spec("merge.v0.3", "MERGE_NO_TOKEN_DUPLICATION", "safety", "merge does not duplicate input tokens", "merge_no_token_duplication"),
+        _spec("merge.v0.3", "MERGE_PRESERVES_PER_INPUT_ORDER", "safety", "merge preserves order within each input stream", "merge_preserves_per_input_order"),
+        _spec("merge.v0.3", "MERGE_POLICY_DECLARED", "assumption", "merge has an explicit policy", "merge_policy_declared", severity="assume"),
+        _spec("merge.v0.3", "MERGE_FAIRNESS_ASSUMPTION", "fairness", "fair merge assumes eventually fair selection under contention", "merge_fairness_assumption", severity="assume"),
     ),
 }
 

@@ -16,6 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source", help="Path to a .trama source file")
     parser.add_argument("--entry", help="Entry function to compile")
     parser.add_argument("--simulate", help="Path to a JSON input fixture for abstract TNet simulation")
+    parser.add_argument("--trace", action="store_true", help="Include abstract simulation trace entries")
     parser.add_argument("--max-steps", type=int, default=1000, help="Maximum abstract simulation steps")
     parser.add_argument("-o", "--out", default="build/trama", help="Output directory")
     args = parser.parse_args(argv)
@@ -32,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.simulate:
         fixture_path = Path(args.simulate)
         inputs = json.loads(fixture_path.read_text(encoding="utf-8"))
-        simulation = simulate_tnet(graph, inputs, max_steps=args.max_steps)
+        simulation = simulate_tnet(graph, inputs, max_steps=args.max_steps, trace=args.trace)
         report.simulation = simulation
 
     out_dir.mkdir(parents=True, exist_ok=True)

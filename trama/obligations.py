@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .model import Graph, Node
+from .semantics import OBLIGATION_DETAILS, ObligationSpec, obligation_names_for_node, semantics_for_node
+
+
+DOCUMENTED_SEMANTICS = {
+    "map.v0.1",
+    "filter.v0.1",
+    "buffer.v0.1",
+    "join.v0.1",
+    "fork.v0.3",
+    "drop.v0.3",
+    "merge.v0.3",
+}
+
+SIMULATOR_SUPPORTED_SEMANTICS = {
+    "map.v0.1",
+    "filter.v0.1",
+    "buffer.v0.1",
+    "join.v0.1",
+    "fork.v0.3",
+    "drop.v0.3",
+    "merge.v0.3",
+}
+
+
+@dataclass(frozen=True)
+class ObligationCoverage:
+    semantic_version: str
+    docs: bool
+    registry: bool
+    report_rendering: bool
+    properties_sv: bool
+    simulator: bool
+
+    @property
+    def complete(self) -> bool:
+        return all(
+            [
+                self.docs,
+                self.registry,
+                self.report_rendering,
+                self.properties_sv,
+                self.simulator,
+            ]
+        )
+
+
+def list_obligations_for_node(node: Node) -> tuple[ObligationSpec, ...]:
+    semantics = semantics_for_node(node)
+    if semantics is None:
+        return ()
+
+    obligation_ids = obligation_names_for_node(node)
+    registered = {spec.obligation_id: spec for spec in OBLIGATION_DETAILS.get(semantics.id, ())}
+    return tuple(registered[obligation_id] for obligation_id in obligation_ids if obligation_id in registered)
+
+
+def list_obligations_for_graph(graph: Graph) -> dict[str, tuple[ObligationSpec, ...]]:
+    return {
+        node.id: list_obligations_for_node(node)
+        for node in graph.nodes
+        if list_obligations_for_node(node)
+    }
+
+
+def render_obligation_table(graph: Graph) -> str:
+    lines: list[str] = []
+    for node in graph.nodes:
+        semantics = semantics_for_node(node)
+        if semantics is None:
+            continue
+        lines.append(f"{node.id}: {semantics.id}")
+        for spec in list_obligations_for_node(node):
+            lines.append(
+                f"  {spec.obligation_id}: kind={spec.obligation_kind}, "
+                f"severity={spec.severity}, simulator={spec.simulator_check_name or 'none'}, "
+                f"sva={spec.sva_monitor_name or 'none'}"
+            )
+    return "\n".join(lines)
+
+
+def validate_obligation_coverage(graph: Graph) -> list[ObligationCoverage]:
+    semantic_versions = []
+    for node in graph.nodes:
+        semantics = semantics_for_node(node)
+        if semantics is None or semantics.id in semantic_versions:
+            continue
+        semantic_versions.append(semantics.id)
+
+    coverage: list[ObligationCoverage] = []
+    for semantic_version in semantic_versions:
+        specs = OBLIGATION_DETAILS.get(semantic_version, ())
+        coverage.append(
+            ObligationCoverage(
+                semantic_version=semantic_version,
+                docs=semantic_version in DOCUMENTED_SEMANTICS,
+                registry=bool(specs),
+                report_rendering=bool(specs),
+                properties_sv=bool(specs) and all(spec.sva_monitor_name for spec in specs),
+                simulator=semantic_version in SIMULATOR_SUPPORTED_SEMANTICS,
+            )
+        )
+    return coverage
+

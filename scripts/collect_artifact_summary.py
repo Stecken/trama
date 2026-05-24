@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+
+def read_json(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
+    simulation_path = build_dir / "testcpu" / "simulation.json"
+    energy_path = build_dir / "testcpu_energy" / "energy.json"
+    equivalence_path = build_dir / "testcpu_hdl" / "equivalence.json"
+    synthesis_path = build_dir / "testcpu_synth" / "asic" / "reports" / "synthesis.json"
+    formal_path = build_dir / "testcpu_formal" / "formal.json"
+
+    simulation = read_json(simulation_path) or {}
+    energy = read_json(energy_path) or {}
+    equivalence = read_json(equivalence_path) or {}
+    synthesis = read_json(synthesis_path) or {}
+    formal = read_json(formal_path) or {}
+    formal_coverage = formal.get("formal_coverage") or {}
+    tool_results = formal.get("tool_results") or []
+    local_sby_results = [
+        {
+            "sby_file": Path(str(item.get("sby_file", ""))).name,
+            "status": item.get("status"),
+        }
+        for item in tool_results
+        if Path(str(item.get("sby_file", ""))).name != "trama_formal.sby"
+    ]
+
+    return {
+        "artifact": "TRAMA TestCPU",
+        "simulation": {
+            "path": str(simulation_path),
+            "exists": simulation_path.exists(),
+            "reference_match": simulation.get("reference_match"),
+            "final_registers": simulation.get("final_register_state", {}).get("regs0"),
+            "reference_registers": simulation.get("reference_final_register_state", {}).get("regs0"),
+            "instruction_count": len(simulation.get("instruction_trace") or []),
+            "writeback_count": len(simulation.get("writeback_trace") or []),
+        },
+        "energy": {
+            "path": str(energy_path),
+            "exists": energy_path.exists(),
+            "estimated_total_energy_units": energy.get("estimated_total_energy_units"),
+            "energy_per_instruction": energy.get("energy_per_instruction"),
+            "regfile_read_energy_units": energy.get("regfile_read_energy_units"),
+            "regfile_write_energy_units": energy.get("regfile_write_energy_units"),
+            "commit_energy_units": energy.get("commit_energy_units"),
+        },
+        "hdl_equivalence": {
+            "path": str(equivalence_path),
+            "exists": equivalence_path.exists(),
+            "status": equivalence.get("status"),
+            "match": equivalence.get("match"),
+        },
+        "synthesis": {
+            "path": str(synthesis_path),
+            "exists": synthesis_path.exists(),
+            "status": synthesis.get("status"),
+            "selected_tool": synthesis.get("selected_tool"),
+        },
+        "formal": {
+            "path": str(formal_path),
+            "exists": formal_path.exists(),
+            "status": formal.get("status"),
+            "failed_assertions_count": len(formal.get("failed_assertions") or []),
+            "checked_ratio": formal_coverage.get("checked_ratio"),
+            "required_checked_ratio": formal_coverage.get("required_checked_ratio"),
+            "local_sby_results": local_sby_results,
+            "all_runnable_local_sby_passed": bool(local_sby_results)
+            and all(item.get("status") == "passed" for item in local_sby_results),
+        },
+        "artifact_paths": {
+            "simulation_json": str(simulation_path),
+            "testcpu_report": str(build_dir / "testcpu" / "report.txt"),
+            "properties_sv": str(build_dir / "testcpu" / "properties.sv"),
+            "activity_json": str(build_dir / "testcpu_energy" / "activity.json"),
+            "energy_json": str(energy_path),
+            "equivalence_json": str(equivalence_path),
+            "synthesis_json": str(synthesis_path),
+            "formal_json": str(formal_path),
+        },
+    }
+
+
+def render_markdown(summary: dict[str, Any]) -> str:
+    simulation = summary["simulation"]
+    energy = summary["energy"]
+    hdl = summary["hdl_equivalence"]
+    synthesis = summary["synthesis"]
+    formal = summary["formal"]
+    lines = [
+        "# TRAMA TestCPU Artifact Summary",
+        "",
+        f"- reference match: `{simulation.get('reference_match')}`",
+        f"- instruction count: `{simulation.get('instruction_count')}`",
+        f"- final registers: `{simulation.get('final_registers')}`",
+        f"- reference registers: `{simulation.get('reference_registers')}`",
+        f"- total energy: `{energy.get('estimated_total_energy_units')}` abstract units",
+        f"- energy per instruction: `{energy.get('energy_per_instruction')}` abstract units",
+        f"- HDL equivalence status: `{hdl.get('status')}`",
+        f"- HDL equivalence match: `{hdl.get('match')}`",
+        f"- synthesis status: `{synthesis.get('status')}`",
+        f"- formal status: `{formal.get('status')}`",
+        f"- failed assertions: `{formal.get('failed_assertions_count')}`",
+        f"- checked ratio: `{formal.get('checked_ratio')}`",
+        f"- required checked ratio: `{formal.get('required_checked_ratio')}`",
+        f"- all runnable local sby checks passed: `{formal.get('all_runnable_local_sby_passed')}`",
+        "",
+        "## Artifact Paths",
+        "",
+    ]
+    for name, path in summary["artifact_paths"].items():
+        lines.append(f"- `{name}`: `{path}`")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def write_summary(summary: dict[str, Any], build_dir: Path = Path("build")) -> tuple[Path, Path]:
+    build_dir.mkdir(parents=True, exist_ok=True)
+    json_path = build_dir / "artifact_summary.json"
+    md_path = build_dir / "artifact_summary.md"
+    json_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    md_path.write_text(render_markdown(summary), encoding="utf-8")
+    return json_path, md_path
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Collect TRAMA TestCPU artifact results")
+    parser.add_argument("--build-dir", default="build", help="Build directory to inspect")
+    args = parser.parse_args()
+    build_dir = Path(args.build_dir)
+    summary = collect_summary(build_dir)
+    json_path, md_path = write_summary(summary, build_dir)
+    print(f"artifact summary JSON: {json_path}")
+    print(f"artifact summary Markdown: {md_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

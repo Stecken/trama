@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -u
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+if [ -d /tmp/oss-cad-suite/bin ]; then
+  export PATH="/tmp/oss-cad-suite/bin:$PATH"
+fi
+export TRAMA_EDA_TMPDIR="${TRAMA_EDA_TMPDIR:-/tmp}"
+
+mkdir -p build
+
+FAILURES=0
+SUMMARY_LINES=()
+
+run_step() {
+  local label="$1"
+  shift
+  echo
+  echo "==> $label"
+  echo "+ $*"
+  "$@"
+  local status=$?
+  if [ "$status" -eq 0 ]; then
+    SUMMARY_LINES+=("PASS $label")
+  else
+    SUMMARY_LINES+=("FAIL $label (exit $status)")
+    FAILURES=$((FAILURES + 1))
+  fi
+  return 0
+}
+
+run_step "unit tests" python3 -m unittest discover -s tests
+run_step "compileall" python3 -m compileall -q trama
+
+run_step "TestCPU simulation" \
+  python3 -m trama examples/testcpu.trama \
+    --simulate examples/testcpu.inputs.json \
+    -o build/testcpu
+
+run_step "TestCPU activity and energy" \
+  python3 -m trama examples/testcpu.trama \
+    --simulate examples/testcpu.inputs.json \
+    --activity \
+    --energy \
+    -o build/testcpu_energy
+
+run_step "TestCPU HDL equivalence" \
+  python3 -m trama examples/testcpu.trama \
+    --simulate examples/testcpu.inputs.json \
+    --hdl-sim \
+    --equivalence \
+    -o build/testcpu_hdl
+
+run_step "TestCPU Yosys synthesis" \
+  python3 -m trama examples/testcpu.trama \
+    --asic-flow \
+    --synth \
+    -o build/testcpu_synth
+
+run_step "TestCPU formal checks" \
+  python3 -m trama examples/testcpu.trama \
+    --formal \
+    --formal-depth 10 \
+    -o build/testcpu_formal
+
+run_step "collect artifact summary" python3 scripts/collect_artifact_summary.py
+
+echo
+echo "==> Reproduction summary"
+for line in "${SUMMARY_LINES[@]}"; do
+  echo "$line"
+done
+
+if [ "$FAILURES" -ne 0 ]; then
+  echo
+  echo "Artifact reproduction completed with $FAILURES failing step(s)."
+  exit 1
+fi
+
+echo
+echo "Artifact reproduction completed successfully."

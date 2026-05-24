@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from trama import __version__
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_summary_module():
+    path = ROOT / "scripts" / "collect_artifact_summary.py"
+    spec = importlib.util.spec_from_file_location("collect_artifact_summary", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load collect_artifact_summary.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ArtifactReleaseTests(unittest.TestCase):
+    def test_reproduce_script_exists_and_is_executable(self) -> None:
+        script = ROOT / "scripts" / "reproduce_testcpu.sh"
+
+        self.assertTrue(script.exists())
+        self.assertIn("examples/testcpu.trama", script.read_text(encoding="utf-8"))
+        if os.name == "posix":
+            self.assertTrue(os.access(script, os.X_OK))
+
+    def test_artifact_summary_script_parses_json_fixtures(self) -> None:
+        module = _load_summary_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp)
+            (build / "testcpu").mkdir(parents=True)
+            (build / "testcpu_energy").mkdir(parents=True)
+            (build / "testcpu_hdl").mkdir(parents=True)
+            (build / "testcpu_synth" / "asic" / "reports").mkdir(parents=True)
+            (build / "testcpu_formal").mkdir(parents=True)
+
+            (build / "testcpu" / "simulation.json").write_text(
+                json.dumps(
+                    {
+                        "reference_match": True,
+                        "final_register_state": {"regs0": {"0": 0, "1": 10}},
+                        "reference_final_register_state": {"regs0": {"0": 0, "1": 10}},
+                        "instruction_trace": [{"instr": {"op": "MovImm"}}],
+                        "writeback_trace": [{"register_id": 1}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (build / "testcpu_energy" / "energy.json").write_text(
+                json.dumps(
+                    {
+                        "estimated_total_energy_units": 85.6,
+                        "energy_per_instruction": 10.7,
+                        "regfile_read_energy_units": 20.0,
+                        "regfile_write_energy_units": 24.0,
+                        "commit_energy_units": 6.4,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (build / "testcpu_hdl" / "equivalence.json").write_text(
+                json.dumps({"status": "passed", "match": True}),
+                encoding="utf-8",
+            )
+            (build / "testcpu_synth" / "asic" / "reports" / "synthesis.json").write_text(
+                json.dumps({"status": "synthesis_passed", "selected_tool": "yosys"}),
+                encoding="utf-8",
+            )
+            (build / "testcpu_formal" / "formal.json").write_text(
+                json.dumps(
+                    {
+                        "status": "incomplete",
+                        "failed_assertions": [],
+                        "formal_coverage": {
+                            "checked_ratio": 0.0,
+                            "required_checked_ratio": 0.0,
+                        },
+                        "tool_results": [
+                            {"sby_file": "buffer_safety.sby", "status": "passed"},
+                            {"sby_file": "fork2_safety.sby", "status": "passed"},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            summary = module.collect_summary(build)
+            json_path, md_path = module.write_summary(summary, build)
+
+            self.assertTrue(json_path.exists())
+            self.assertTrue(md_path.exists())
+            self.assertTrue(summary["simulation"]["reference_match"])
+            self.assertEqual(summary["energy"]["estimated_total_energy_units"], 85.6)
+            self.assertEqual(summary["hdl_equivalence"]["status"], "passed")
+            self.assertEqual(summary["synthesis"]["status"], "synthesis_passed")
+            self.assertEqual(summary["formal"]["failed_assertions_count"], 0)
+            self.assertTrue(summary["formal"]["all_runnable_local_sby_passed"])
+            self.assertIn("simulation_json", summary["artifact_paths"])
+
+    def test_docs_mention_artifact_limitations(self) -> None:
+        paper = (ROOT / "docs" / "PAPER_DRAFT.md").read_text(encoding="utf-8")
+        artifact = (ROOT / "docs" / "ARTIFACT_EVALUATION.md").read_text(encoding="utf-8")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+        combined = "\n".join([paper, artifact, readme])
+        flattened = combined.replace("\n", " ")
+        self.assertIn("not RISC-V", combined)
+        self.assertIn("not a full CPU", combined)
+        self.assertIn("abstract units", combined)
+        self.assertIn("not full design correctness", flattened)
+        self.assertIn("Reproducing The TestCPU Artifact", readme)
+
+    def test_version_is_2_0_0(self) -> None:
+        self.assertEqual(__version__, "2.0.0")
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('version = "2.0.0"', pyproject)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -85,6 +85,19 @@ modules, `source_report.json`, and WSL-oriented EDA validation hooks. See
 [docs/SOURCE_COMPILER.md](docs/SOURCE_COMPILER.md), and
 [docs/examples/SOURCE_EXAMPLES.md](docs/examples/SOURCE_EXAMPLES.md).
 
+TRAMA v1.8 expands formal coverage metrics and keeps local checked,
+report-only, placeholder, unsupported, failed, skipped, and incomplete
+obligations distinct. See
+[docs/FORMAL_COVERAGE_EXPANSION.md](docs/FORMAL_COVERAGE_EXPANSION.md).
+
+TRAMA v1.9 adds TestCPU, the canonical minimal processor-like demonstrator.
+TestCPU is not RISC-V and not a full CPU. See
+[docs/TESTCPU_ISA.md](docs/TESTCPU_ISA.md).
+
+TRAMA v2.0 freezes the first paper artifact around TestCPU. See
+[docs/PAPER_DRAFT.md](docs/PAPER_DRAFT.md) and
+[docs/ARTIFACT_EVALUATION.md](docs/ARTIFACT_EVALUATION.md).
+
 Run an example:
 
 ```powershell
@@ -112,3 +125,40 @@ Run tests:
 ```powershell
 python -m unittest discover -s tests
 ```
+
+## Reproducing The TestCPU Artifact
+
+One-command reproduction:
+
+```sh
+bash scripts/reproduce_testcpu.sh
+```
+
+The script runs the unit tests, compiles Python modules, runs TestCPU
+simulation, activity/energy evaluation, HDL equivalence, Yosys synthesis,
+formal checks, and artifact summary collection.
+
+Expected headline results:
+
+- `build/testcpu/simulation.json`: `reference_match=true`
+- `build/testcpu_hdl/equivalence.json`: `match=true` when HDL simulation tools
+  are available
+- `build/testcpu_synth/asic/reports/synthesis.json`: `status=synthesis_passed`
+  when Yosys is available
+- `build/testcpu_formal/formal.json`: `status=incomplete` with
+  `failed_assertions=[]`
+- all runnable local `.sby` checks pass when OSS CAD Suite is available
+- `build/testcpu_energy/energy.json`: total energy `85.6` abstract units and
+  energy per instruction `10.7` abstract units
+- `build/artifact_summary.json` and `build/artifact_summary.md` summarize the
+  run
+
+Skipped and incomplete statuses are intentional parts of the artifact contract.
+`skipped` means a required external tool was unavailable. `incomplete` means the
+tool ran, but some obligations remain report-only, placeholder, or unsupported.
+For TestCPU v2.0, formal `incomplete` is acceptable because the artifact only
+claims bounded local formal checks plus simulation/reference matching, not full
+design correctness.
+
+Energy numbers are weighted activity estimates in abstract units. They are not
+joule-level measurements and should not be read as silicon power claims.

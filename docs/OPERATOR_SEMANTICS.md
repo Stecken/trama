@@ -19,6 +19,9 @@ TRAMA v0.3 adds explicit resource operators that relax linear token discipline:
 `fork`, `drop`, and `merge`. Their normative semantics are defined in
 [EXPLICIT_RESOURCE_OPERATORS.md](EXPLICIT_RESOURCE_OPERATORS.md).
 
+TRAMA v0.6 adds explicit effect/service operators. Their normative semantics
+are defined in [EFFECTS_AND_SERVICES.md](EFFECTS_AND_SERVICES.md).
+
 ## Common Model
 
 A stream is an ordered asynchronous sequence of linear tokens. A token is

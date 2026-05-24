@@ -3,7 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .model import Graph, Node
-from .semantics import OBLIGATION_DETAILS, ObligationSpec, obligation_names_for_node, semantics_for_node
+from .semantics import (
+    OBLIGATION_DETAILS,
+    ObligationSpec,
+    obligation_names_for_node,
+    semantics_for_node,
+    semantics_for_node_all,
+)
 
 
 DOCUMENTED_SEMANTICS = {
@@ -14,6 +20,9 @@ DOCUMENTED_SEMANTICS = {
     "fork.v0.3",
     "drop.v0.3",
     "merge.v0.3",
+    "map_effect.v0.6",
+    "service_call.v0.6",
+    "counter.inc.v0.6",
 }
 
 SIMULATOR_SUPPORTED_SEMANTICS = {
@@ -24,6 +33,9 @@ SIMULATOR_SUPPORTED_SEMANTICS = {
     "fork.v0.3",
     "drop.v0.3",
     "merge.v0.3",
+    "map_effect.v0.6",
+    "service_call.v0.6",
+    "counter.inc.v0.6",
 }
 
 
@@ -50,13 +62,20 @@ class ObligationCoverage:
 
 
 def list_obligations_for_node(node: Node) -> tuple[ObligationSpec, ...]:
-    semantics = semantics_for_node(node)
-    if semantics is None:
+    semantics_items = semantics_for_node_all(node)
+    if not semantics_items:
         return ()
 
     obligation_ids = obligation_names_for_node(node)
-    registered = {spec.obligation_id: spec for spec in OBLIGATION_DETAILS.get(semantics.id, ())}
-    return tuple(registered[obligation_id] for obligation_id in obligation_ids if obligation_id in registered)
+    registered: dict[str, ObligationSpec] = {}
+    for semantics in semantics_items:
+        for spec in OBLIGATION_DETAILS.get(semantics.id, ()):
+            registered.setdefault(spec.obligation_id, spec)
+    return tuple(
+        registered[obligation_id]
+        for obligation_id in obligation_ids
+        if obligation_id in registered
+    )
 
 
 def list_obligations_for_graph(graph: Graph) -> dict[str, tuple[ObligationSpec, ...]]:
@@ -70,10 +89,10 @@ def list_obligations_for_graph(graph: Graph) -> dict[str, tuple[ObligationSpec, 
 def render_obligation_table(graph: Graph) -> str:
     lines: list[str] = []
     for node in graph.nodes:
-        semantics = semantics_for_node(node)
-        if semantics is None:
+        semantics_items = semantics_for_node_all(node)
+        if not semantics_items:
             continue
-        lines.append(f"{node.id}: {semantics.id}")
+        lines.append(f"{node.id}: {', '.join(item.id for item in semantics_items)}")
         for spec in list_obligations_for_node(node):
             lines.append(
                 f"  {spec.obligation_id}: kind={spec.obligation_kind}, "
@@ -86,10 +105,10 @@ def render_obligation_table(graph: Graph) -> str:
 def validate_obligation_coverage(graph: Graph) -> list[ObligationCoverage]:
     semantic_versions = []
     for node in graph.nodes:
-        semantics = semantics_for_node(node)
-        if semantics is None or semantics.id in semantic_versions:
-            continue
-        semantic_versions.append(semantics.id)
+        for semantics in semantics_for_node_all(node):
+            if semantics.id in semantic_versions:
+                continue
+            semantic_versions.append(semantics.id)
 
     coverage: list[ObligationCoverage] = []
     for semantic_version in semantic_versions:
@@ -105,4 +124,3 @@ def validate_obligation_coverage(graph: Graph) -> list[ObligationCoverage]:
             )
         )
     return coverage
-

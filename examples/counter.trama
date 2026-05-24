@@ -1,0 +1,3 @@
+fn pipeline(input: Stream<UInt<32>>, counter0: Counter) -> Stream<UInt<32>> {
+  input |> map_effect(fn x => counter0.inc(x))
+}

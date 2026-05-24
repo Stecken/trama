@@ -58,6 +58,8 @@ class SimulationState:
     input_tokens: dict[str, list[Token]]
     input_offsets: dict[str, int]
     outputs: dict[str, list[Token]]
+    service_states: dict[str, int]
+    service_call_trace: list[dict[str, Any]]
     next_token_id: int
     step_count: int = 0
 
@@ -73,6 +75,8 @@ class SimulationResult:
     max_steps_reached: bool
     remaining_channel_queues: dict[str, list[Any]]
     node_firing_counts: dict[str, int]
+    final_service_state: dict[str, int] = field(default_factory=dict)
+    service_call_trace: list[dict[str, Any]] = field(default_factory=list)
     trace: list[dict[str, Any]] = field(default_factory=list)
     invariant_violations: list[str] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
@@ -88,6 +92,8 @@ class SimulationResult:
             "max_steps_reached": self.max_steps_reached,
             "remaining_channel_queues": self.remaining_channel_queues,
             "node_firing_counts": self.node_firing_counts,
+            "final_service_state": self.final_service_state,
+            "service_call_trace": self.service_call_trace,
             "trace": self.trace,
             "invariant_violations": self.invariant_violations,
             "messages": self.messages,
@@ -102,7 +108,7 @@ FunctionRegistry = dict[str, Callable[..., Any]]
 
 def simulate_tnet(
     graph: Graph,
-    inputs: dict[str, list[Any]],
+    inputs: dict[str, Any],
     max_steps: int = 1000,
     functions: FunctionRegistry | None = None,
     predicates: FunctionRegistry | None = None,
@@ -168,17 +174,21 @@ def simulate_tnet(
             node_id: node_state.firing_count
             for node_id, node_state in sorted(state.nodes.items())
         },
+        final_service_state=dict(sorted(state.service_states.items())),
+        service_call_trace=state.service_call_trace,
         trace=trace_entries,
         invariant_violations=invariant_violations,
         messages=messages,
     )
 
 
-def _initial_state(graph: Graph, inputs: dict[str, list[Any]]) -> SimulationState:
+def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
     next_token_id = 0
     input_tokens: dict[str, list[Token]] = {}
     input_offsets: dict[str, int] = {}
     outputs: dict[str, list[Token]] = {}
+    fixture_services = inputs.get("services", {})
+    service_states: dict[str, int] = {}
 
     for node in graph.nodes:
         if node.kind == "Input":
@@ -192,6 +202,16 @@ def _initial_state(graph: Graph, inputs: dict[str, list[Any]]) -> SimulationStat
         elif node.kind == "Output":
             outputs[node.id] = []
 
+    if isinstance(fixture_services, dict):
+        for service_id, service_type in graph.service_instances.items():
+            raw_config = fixture_services.get(service_id, {})
+            initial = 0
+            if isinstance(raw_config, dict):
+                initial = int(raw_config.get("initial", 0))
+            service_states[service_id] = initial
+    else:
+        service_states = {service_id: 0 for service_id in graph.service_instances}
+
     return SimulationState(
         channels={
             channel.id: ChannelState(channel.id, channel.capacity)
@@ -201,6 +221,8 @@ def _initial_state(graph: Graph, inputs: dict[str, list[Any]]) -> SimulationStat
         input_tokens=input_tokens,
         input_offsets=input_offsets,
         outputs=outputs,
+        service_states=service_states,
+        service_call_trace=[],
         next_token_id=next_token_id,
     )
 
@@ -219,6 +241,10 @@ def _fire_one_node(
         if fired:
             after = _snapshot_node_state(graph, state, node)
             _check_dynamic_simulator_invariants(node, before, after)
+            if node.kind == "ServiceCall":
+                state.service_call_trace.append(
+                    _make_service_call_entry(node, before, after, step)
+                )
             state.nodes[node.id].firing_count += 1
             trace_entry = _make_trace_entry(node, before, after, step) if trace_enabled else None
             return True, trace_entry
@@ -250,6 +276,8 @@ def _try_fire_node(
         return _fire_drop(graph, state, node)
     if node.kind == "Merge":
         return _fire_merge(graph, state, node)
+    if node.kind == "ServiceCall":
+        return _fire_service_call(graph, state, node)
     return False
 
 
@@ -402,6 +430,29 @@ def _fire_merge(graph: Graph, state: SimulationState, node: Node) -> bool:
     if choice is None:
         return False
     out_channel.push(input_channels[choice].pop())
+    return True
+
+
+def _fire_service_call(graph: Graph, state: SimulationState, node: Node) -> bool:
+    in_channel, out_channel = _single_in_out(graph, state, node)
+    if in_channel is None or out_channel is None:
+        return False
+    if not in_channel.can_pop() or not out_channel.can_push():
+        return False
+
+    service_id = str(node.metadata.get("service_id", ""))
+    method = str(node.metadata.get("method", ""))
+    service_type = str(node.metadata.get("service_type", ""))
+    if not service_id or service_id not in state.service_states:
+        raise SimulationError(f"service_call {node.id} has undeclared service_id {service_id!r}")
+    if (service_type, method) != ("Counter", "inc"):
+        raise SimulationError(f"unsupported service call: {service_type}.{method}")
+
+    token = in_channel.pop()
+    delta = int(token.value)
+    updated = state.service_states[service_id] + delta
+    state.service_states[service_id] = updated
+    out_channel.push(_new_token(state, updated))
     return True
 
 
@@ -607,6 +658,15 @@ def _check_static_simulator_invariants(graph: Graph) -> None:
             raise SimulationError(
                 f"simulator invariant violation: merge node {node.id} has unsupported policy"
             )
+        if node.kind == "ServiceCall":
+            if not node.metadata.get("service_id"):
+                raise SimulationError(
+                    f"simulator invariant violation: service_call node {node.id} has no service_id"
+                )
+            if not node.metadata.get("ordering_domain"):
+                raise SimulationError(
+                    f"simulator invariant violation: service_call node {node.id} has no ordering_domain"
+                )
 
 
 def _snapshot_node_state(
@@ -623,6 +683,7 @@ def _snapshot_node_state(
         "output_ports": {channel.id: channel.source.port for channel in output_channels},
         "storage": list(state.nodes[node.id].storage),
         "collected": list(state.outputs.get(node.id, [])),
+        "services": dict(state.service_states),
     }
 
 
@@ -651,6 +712,21 @@ def _check_dynamic_simulator_invariants(
         raise SimulationError(f"{message}: drop must consume one and produce no output")
     if node.kind == "Merge" and (len(consumed) != 1 or len(produced) != 1):
         raise SimulationError(f"{message}: merge must consume exactly one input and produce one output")
+    if node.kind == "ServiceCall":
+        if len(consumed) != 1 or len(produced) != 1:
+            raise SimulationError(
+                f"{message}: service_call must consume one request and produce one response"
+            )
+        if node.metadata.get("service_type") == "Counter" and node.metadata.get("method") == "inc":
+            service_id = str(node.metadata.get("service_id"))
+            before_state = int(before["services"].get(service_id, 0))
+            after_state = int(after["services"].get(service_id, 0))
+            delta = int(consumed[0]["value"])
+            response = int(produced[0]["value"])
+            if after_state != before_state + delta:
+                raise SimulationError(f"{message}: counter state update does not match delta")
+            if response != after_state:
+                raise SimulationError(f"{message}: counter response does not match updated state")
 
 
 def _make_trace_entry(
@@ -676,7 +752,38 @@ def _make_trace_entry(
     if node.kind == "Merge" and consumed:
         port = consumed[0].get("port")
         entry["merge_decision"] = "left" if port == "in0" else "right"
+    if node.kind == "ServiceCall":
+        service_id = str(node.metadata.get("service_id"))
+        entry["service_call"] = {
+            "service_id": service_id,
+            "method": node.metadata.get("method"),
+            "ordering_domain": node.metadata.get("ordering_domain"),
+            "state_before": before["services"].get(service_id),
+            "state_after": after["services"].get(service_id),
+        }
     return entry
+
+
+def _make_service_call_entry(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    step: int,
+) -> dict[str, Any]:
+    consumed = _consumed_tokens(before, after)
+    produced = _produced_tokens(before, after, node)
+    service_id = str(node.metadata.get("service_id"))
+    return {
+        "step": step,
+        "node": node.id,
+        "service_id": service_id,
+        "method": node.metadata.get("method"),
+        "ordering_domain": node.metadata.get("ordering_domain"),
+        "state_before": before["services"].get(service_id),
+        "state_after": after["services"].get(service_id),
+        "consumed_effect_token": consumed[0] if consumed else None,
+        "produced_effect_token": produced[0] if produced else None,
+    }
 
 
 def _consumed_tokens(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:

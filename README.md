@@ -36,6 +36,10 @@ TRAMA v0.5 aligns operator semantics, obligation metadata, reports, SVA
 comments, and simulator traces. See
 [docs/PROPERTY_ALIGNMENT.md](docs/PROPERTY_ALIGNMENT.md).
 
+TRAMA v0.6 adds explicit ordered service effects, starting with a built-in
+`Counter` service. See
+[docs/EFFECTS_AND_SERVICES.md](docs/EFFECTS_AND_SERVICES.md).
+
 Run an example:
 
 ```powershell
@@ -45,6 +49,7 @@ python -m trama examples/fork.trama -o build/fork
 python -m trama examples/drop.trama -o build/drop
 python -m trama examples/merge.trama -o build/merge
 python -m trama examples/event_pipeline.trama --simulate examples/event_pipeline.inputs.json -o build/event_pipeline
+python -m trama examples/counter.trama --simulate examples/counter.inputs.json -o build/counter
 ```
 
 Run tests:

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Dict, List
 
 from .diagnostics import LoweringError
+from .effects import validate_effects_and_services
 from .linearity import validate_linear_stream_usage
 from .model import Channel, FunctionDef, Graph, Node, Param, PortRef, Program
 from .parser_utils import parse_call, split_pipeline, split_top_level
@@ -13,6 +14,7 @@ from .parser_utils import parse_call, split_pipeline, split_top_level
 DEFAULT_PROTOCOL = "Bundled4Phase"
 MERGE_POLICIES = {"PriorityLeft", "PriorityRight", "Fair"}
 RESERVED_MERGE_POLICIES = {"RoundRobin"}
+SERVICE_TYPES = {"Counter"}
 
 
 @dataclass
@@ -31,6 +33,11 @@ class GraphBuilder:
         self.channels: List[Channel] = []
         self.node_counts: Dict[str, int] = {}
         self.channel_count = 0
+        self.service_instances = {
+            param.name: param.type.strip()
+            for param in function.params
+            if param.type.strip() in SERVICE_TYPES
+        }
 
     def add_node(
         self,
@@ -79,6 +86,7 @@ class GraphBuilder:
             type_defs=self.program.types,
             nodes=self.nodes,
             channels=self.channels,
+            service_instances=self.service_instances,
         )
 
     def _next_node_id(self, prefix: str) -> str:
@@ -89,7 +97,7 @@ class GraphBuilder:
 
 def lower_program(program: Program, entry: str | None = None) -> Graph:
     function = _select_entry(program, entry)
-    _check_effect_safety(function)
+    _check_effect_safety(program, function)
 
     stream_params = [param for param in function.params if is_stream_type(param.type)]
     if not stream_params:
@@ -109,6 +117,7 @@ def lower_program(program: Program, entry: str | None = None) -> Graph:
     )
     builder.connect(current, output_node.id, "in")
     graph = builder.graph()
+    validate_effects_and_services(graph)
     validate_linear_stream_usage(graph)
     return graph
 
@@ -355,7 +364,13 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
     name, args = call
     if name == "map":
         function_ref = args[0] if args else "<missing>"
+        if _contains_service_call(function_ref):
+            raise LoweringError(
+                "service call inside pure map is forbidden; use map_effect for effects"
+            )
         output_type = _infer_map_output(builder, function_ref, current.payload_type)
+        if is_effect_type(output_type):
+            raise LoweringError("Effect<T> cannot be treated as a plain T; use map_effect")
         node = builder.add_node(
             "Map",
             inputs=["in"],
@@ -393,14 +408,35 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
 
     if name == "map_effect":
         effect_ref = args[0] if args else "<missing>"
+        service_id, service_type, method, response_type = _parse_counter_effect_call(
+            builder,
+            effect_ref,
+        )
         node = builder.add_node(
-            "MapEffect",
+            "ServiceCall",
             inputs=["in"],
             outputs=["out"],
-            metadata={"effect": _compact_expr(effect_ref)},
+            metadata={
+                "semantics": "counter.inc.v0.6",
+                "semantic_versions": [
+                    "map_effect.v0.6",
+                    "service_call.v0.6",
+                    "counter.inc.v0.6",
+                ],
+                "source_operator": "map_effect",
+                "effect": _compact_expr(effect_ref),
+                "effectful": True,
+                "service_id": service_id,
+                "service_type": service_type,
+                "method": method,
+                "effect_type": f"Effect<{response_type}>",
+                "response_type": response_type,
+                "ordering_domain": f"service:{service_id}",
+            },
+            preferred_id=builder._next_node_id("service_call"),
         )
         builder.connect(current, node.id, "in")
-        return Endpoint(node.id, "out", "Ack")
+        return Endpoint(node.id, "out", response_type)
 
     raise LoweringError(f"unsupported pipeline operator: {name}")
 
@@ -419,6 +455,39 @@ def _infer_map_output(builder: GraphBuilder, function_ref: str, input_type: str)
     return input_type
 
 
+def is_effect_type(type_name: str) -> bool:
+    return type_name.strip().startswith("Effect<")
+
+
+def _parse_counter_effect_call(
+    builder: GraphBuilder,
+    effect_ref: str,
+) -> tuple[str, str, str, str]:
+    match = re.fullmatch(
+        r"fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*=>\s*"
+        r"([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)",
+        effect_ref.strip(),
+        re.S,
+    )
+    if not match:
+        raise LoweringError(
+            "map_effect v0.6 supports only fn x => counter.inc(x) service calls"
+        )
+
+    param_name, service_id, method, args_text = match.groups()
+    args = split_top_level(args_text, ",")
+    if args != [param_name]:
+        raise LoweringError("counter.inc expects exactly the input token as its delta")
+    if service_id not in builder.service_instances:
+        raise LoweringError(
+            f"service_call uses undeclared service {service_id!r}; declare a Counter parameter"
+        )
+    service_type = builder.service_instances[service_id]
+    if service_type != "Counter" or method != "inc":
+        raise LoweringError("TRAMA v0.6 supports only Counter.inc service calls")
+    return service_id, service_type, method, "UInt<32>"
+
+
 def _parse_depth(args: list[str]) -> int:
     for arg in args:
         match = re.search(r"depth\s*=\s*(\d+)", arg)
@@ -435,7 +504,12 @@ def _require_positive_depth(depth: int) -> int:
     return depth
 
 
-def _check_effect_safety(function: FunctionDef) -> None:
+def _check_effect_safety(program: Program, function: FunctionDef) -> None:
+    for candidate in program.functions.values():
+        if candidate.is_pure and _contains_service_call(candidate.body):
+            raise LoweringError(
+                f"function {candidate.name}: service calls are not allowed in pure functions"
+            )
     if ".write(" not in function.body:
         return
     for param in function.params:
@@ -444,6 +518,10 @@ def _check_effect_safety(function: FunctionDef) -> None:
                 "Cannot write Speculative<T> to committed architectural state. "
                 "Hint: pass the value through commit_in_order before writeback."
             )
+
+
+def _contains_service_call(text: str) -> bool:
+    return bool(re.search(r"\b[A-Za-z_][A-Za-z0-9_]*\s*\.\s*(?:inc|write|read|load|store)\s*\(", text))
 
 
 def _normalize_body(body: str) -> str:

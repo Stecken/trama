@@ -68,4 +68,4 @@ class Graph:
     type_defs: list[TypeDef]
     nodes: list[Node]
     channels: list[Channel]
-
+    service_instances: dict[str, str] = field(default_factory=dict)

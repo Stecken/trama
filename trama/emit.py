@@ -9,7 +9,7 @@ from .analysis import AnalysisReport
 from .model import Channel, Graph, Node, TypeDef
 from .obligations import list_obligations_for_node
 from .parser_utils import split_top_level
-from .semantics import ObligationSpec, semantics_for_node
+from .semantics import ObligationSpec, semantics_for_node, semantics_for_node_all
 
 
 def emit_json(graph: Graph) -> str:
@@ -62,6 +62,12 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         lines.extend(["", "Operator Semantics:"])
         for node, semantics in semantic_nodes:
             lines.append(f"  {node.id}: {semantics.id}")
+            all_semantics = semantics_for_node_all(node)
+            if len(all_semantics) > 1:
+                lines.append(
+                    "    semantic versions: "
+                    + ", ".join(item.id for item in all_semantics)
+                )
             lines.append(f"    consumes: {semantics.token_consumption}")
             lines.append(f"    produces: {semantics.token_production}")
             lines.append(f"    ordering: {semantics.ordering}")
@@ -122,6 +128,32 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 lines.append(f"    linearity exception: {_linearity_exception_text(node)}")
                 lines.append(f"    obligations: {', '.join(obligations)}")
 
+    lines.extend(["", "Effects and Services:"])
+    lines.append(f"  status: {report.effects.status}")
+    if graph.service_instances:
+        lines.append("  declared services:")
+        for service_id, service_type in sorted(graph.service_instances.items()):
+            lines.append(f"    {service_id}: {service_type}")
+    else:
+        lines.append("  declared services: none")
+    if report.effects.service_usages:
+        lines.append("  effectful nodes:")
+        for usage in report.effects.service_usages:
+            obligations = report.operator_obligations.get(usage.node_id, [])
+            lines.append(
+                f"    {usage.node_id}: {usage.service_type}.{usage.method} "
+                f"service_id={usage.service_id} effect={usage.effect_type} "
+                f"ordering_domain={usage.ordering_domain}"
+            )
+            lines.append(f"      obligations: {', '.join(obligations)}")
+    else:
+        lines.append("  effectful nodes: none")
+    lines.append("  pure/effect separation: enforced")
+    if report.effects.errors:
+        lines.append("  errors:")
+        for error in report.effects.errors:
+            lines.append(f"    {error}")
+
     if report.obligation_coverage:
         lines.extend(["", "Obligation Coverage:"])
         for coverage in report.obligation_coverage:
@@ -156,6 +188,18 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             lines.append("  messages:")
             for message in simulation.messages:
                 lines.append(f"    {message}")
+        if simulation.final_service_state:
+            lines.append("  final service state:")
+            for service_id, state in sorted(simulation.final_service_state.items()):
+                lines.append(f"    {service_id}: {state}")
+        if simulation.service_call_trace:
+            lines.append("  service call trace:")
+            for entry in simulation.service_call_trace:
+                lines.append(
+                    f"    step {entry['step']}: {entry['service_id']}.{entry['method']} "
+                    f"domain={entry['ordering_domain']} state "
+                    f"{entry['state_before']}->{entry['state_after']}"
+                )
 
     lines.extend(["", "Cycles:"])
     if report.cycles:
@@ -314,7 +358,7 @@ def _emit_node_obligation_sva(graph: Graph, node: Node) -> list[str]:
     output_channels = _output_channels(graph, node)
     lines = [
         f"  // {node.id}: {semantics.id} operator obligations.",
-        "  // The *_event and *_count signals are abstract monitor hooks for this v0.1 skeleton.",
+        "  // The *_event and *_count signals are abstract monitor hooks for this prototype skeleton.",
     ]
 
     if node.kind == "Buffer":
@@ -342,6 +386,19 @@ def _emit_node_obligation_sva(graph: Graph, node: Node) -> list[str]:
         for index in range(2):
             lines.append(f"  logic {node_id}_input_{index}_token_accepted;")
             lines.append(f"  logic [31:0] {node_id}_input_{index}_tokens_seen;")
+    elif node.kind == "ServiceCall":
+        lines.append(f"  // service_id: {node.metadata.get('service_id')}")
+        lines.append(f"  // method: {node.metadata.get('method')}")
+        lines.append(f"  // ordering_domain: {node.metadata.get('ordering_domain')}")
+        lines.append(f"  logic {node_id}_input_0_token_accepted;")
+        lines.append(f"  logic [31:0] {node_id}_input_0_tokens_seen;")
+        lines.append(f"  logic {node_id}_output_token_emitted;")
+        lines.append(f"  logic [31:0] {node_id}_output_tokens_seen;")
+        lines.append(f"  logic {node_id}_downstream_ready;")
+        lines.append(f"  logic [31:0] {node_id}_delta_value;")
+        lines.append(f"  logic [31:0] {node_id}_state_before;")
+        lines.append(f"  logic [31:0] {node_id}_state_after;")
+        lines.append(f"  logic [31:0] {node_id}_response_value;")
     else:
         lines.append(f"  logic {node_id}_output_token_emitted;")
         lines.append(f"  logic [31:0] {node_id}_output_tokens_seen;")
@@ -372,6 +429,7 @@ def _emit_obligation_property(
         f"  // TRAMA_OBLIGATION: {obligation.obligation_id}",
         f"  // operator: {obligation.semantic_version}",
         f"  // node: {node.id}",
+        *(_service_obligation_comments(node)),
         f"  // kind: {obligation.obligation_kind}",
         f"  // intent: {obligation.natural_language_description}",
         f"  property {prop_name};",
@@ -506,6 +564,22 @@ def _obligation_expression(
     if obligation == "MERGE_FAIRNESS_ASSUMPTION":
         return "1'b1"
 
+    if obligation == "EFFECT_NOT_ALLOWED_IN_PURE_MAP":
+        return "1'b1"
+    if obligation == "SERVICE_CALL_CONSUMES_ONE":
+        return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
+    if obligation == "SERVICE_CALL_PRODUCES_ONE_RESPONSE":
+        return f"{node_id}_input_0_tokens_seen <= ({node_id}_output_tokens_seen + 1)"
+    if obligation == "SERVICE_CALLS_TO_SAME_INSTANCE_ARE_ORDERED":
+        return "1'b1"
+    if obligation == "COUNTER_STATE_UPDATES_IN_ORDER":
+        return (
+            f"{output_event} |-> "
+            f"({node_id}_state_after == ({node_id}_state_before + {node_id}_delta_value))"
+        )
+    if obligation == "COUNTER_RESPONSE_MATCHES_UPDATED_STATE":
+        return f"{output_event} |-> ({node_id}_response_value == {node_id}_state_after)"
+
     return "1'b1"
 
 
@@ -537,6 +611,15 @@ def _sva_severity(severity: str) -> str:
     if severity == "cover":
         return "cover"
     return "assert"
+
+
+def _service_obligation_comments(node: Node) -> list[str]:
+    if "service_id" not in node.metadata:
+        return []
+    return [
+        f"  // service_id: {node.metadata.get('service_id')}",
+        f"  // method: {node.metadata.get('method')}",
+    ]
 
 
 def _format_metadata(metadata: dict[str, object]) -> str:

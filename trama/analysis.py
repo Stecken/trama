@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Set
 
+from .effects import EffectsReport, analyze_effects_and_services
 from .linearity import LinearityReport, analyze_linear_stream_usage
 from .model import Graph
 from .obligations import ObligationCoverage, list_obligations_for_node, validate_obligation_coverage
@@ -17,6 +18,7 @@ class AnalysisReport:
     formal_properties: List[str] = field(default_factory=list)
     operator_obligations: Dict[str, List[str]] = field(default_factory=dict)
     linearity: LinearityReport = field(default_factory=LinearityReport)
+    effects: EffectsReport = field(default_factory=EffectsReport)
     obligation_coverage: List[ObligationCoverage] = field(default_factory=list)
     simulation: Any = None
     notes: List[str] = field(default_factory=list)
@@ -45,6 +47,7 @@ def analyze_graph(graph: Graph) -> AnalysisReport:
 
     report.cycles = _find_cycles(graph)
     report.linearity = analyze_linear_stream_usage(graph)
+    report.effects = analyze_effects_and_services(graph)
     report.obligation_coverage = validate_obligation_coverage(graph)
     report.arbitration_points = [
         node.id for node in graph.nodes if node.kind in {"Merge", "Arbiter"}
@@ -54,10 +57,12 @@ def analyze_graph(graph: Graph) -> AnalysisReport:
         semantics = semantics_for_node(node)
         if semantics is None:
             continue
-        obligations = [spec.obligation_id for spec in list_obligations_for_node(node)]
+        obligation_specs = list_obligations_for_node(node)
+        obligations = [spec.obligation_id for spec in obligation_specs]
         report.operator_obligations[node.id] = obligations
         report.formal_properties.extend(
-            f"{node.id}: {obligation} ({semantics.id})" for obligation in obligations
+            f"{node.id}: {spec.obligation_id} ({spec.semantic_version})"
+            for spec in obligation_specs
         )
 
     report.formal_properties.extend(

@@ -276,6 +276,87 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
             "input payload types match",
         ),
     ),
+    "map_effect.v0.6": OperatorSemantics(
+        id="map_effect.v0.6",
+        operator="map_effect",
+        inputs_outputs="Stream<A> -> effectful function A -> Effect<B> -> Stream<B>",
+        token_consumption="Consumes exactly one input token per explicit effect invocation.",
+        token_production="Produces exactly one response token when the effect completes.",
+        ordering="Preserves stream order for calls routed to the same service-call node.",
+        backpressure="Backpressures input while the service call or response output cannot proceed.",
+        capacity="Introduces no hidden unbounded storage; service ordering is explicit in metadata.",
+        safety=(
+            "effectful work is not hidden in pure map",
+            "one request per input token",
+            "one response per completed request",
+        ),
+        liveness=(
+            "If input is available, the service instance is live, and downstream eventually accepts, "
+            "the response eventually appears."
+        ),
+        obligations=(
+            "EFFECT_NOT_ALLOWED_IN_PURE_MAP",
+        ),
+        lowering_tests=(
+            "map_effect lowers to an explicit ServiceCall node",
+            "service metadata is present",
+            "effect type metadata is present",
+        ),
+    ),
+    "service_call.v0.6": OperatorSemantics(
+        id="service_call.v0.6",
+        operator="service_call",
+        inputs_outputs="request stream plus declared service method -> response stream",
+        token_consumption="Consumes exactly one request token per service invocation.",
+        token_production="Produces exactly one typed response token per completed invocation.",
+        ordering="Calls to the same service instance share an ordering domain.",
+        backpressure="Backpressures request input while the service or response channel cannot accept progress.",
+        capacity="Service calls use bounded request/response channels and no implicit queues.",
+        safety=(
+            "service_id is declared",
+            "method is declared",
+            "ordering domain is present",
+            "one response per request",
+        ),
+        liveness=(
+            "A live service eventually responds to each accepted request under its ordering discipline."
+        ),
+        obligations=(
+            "SERVICE_CALL_CONSUMES_ONE",
+            "SERVICE_CALL_PRODUCES_ONE_RESPONSE",
+            "SERVICE_CALLS_TO_SAME_INSTANCE_ARE_ORDERED",
+        ),
+        lowering_tests=(
+            "ServiceCall node has service_id",
+            "ServiceCall node has method",
+            "ServiceCall node has ordering_domain",
+        ),
+    ),
+    "counter.inc.v0.6": OperatorSemantics(
+        id="counter.inc.v0.6",
+        operator="counter.inc",
+        inputs_outputs="Stream<UInt<32>> delta -> Counter.inc -> Stream<UInt<32>> new_count",
+        token_consumption="Consumes exactly one UInt<32> delta token per call.",
+        token_production="Produces exactly one UInt<32> token equal to the updated counter value.",
+        ordering="Updates to one Counter instance occur in the order requests are accepted.",
+        backpressure="Backpressures input until the state update and response transfer can complete.",
+        capacity="Counter state is a single bounded service state cell in the MVP model.",
+        safety=(
+            "state updates in request order",
+            "response matches updated state",
+            "no hidden mutation in pure logic",
+        ),
+        liveness="If the Counter service is live and downstream accepts, every accepted inc receives a response.",
+        obligations=(
+            "COUNTER_STATE_UPDATES_IN_ORDER",
+            "COUNTER_RESPONSE_MATCHES_UPDATED_STATE",
+        ),
+        lowering_tests=(
+            "counter.inc lowers to ServiceCall",
+            "effect type is Effect<UInt<32>>",
+            "ordering domain is service-local",
+        ),
+    ),
 }
 
 
@@ -348,6 +429,18 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("merge.v0.3", "MERGE_POLICY_DECLARED", "assumption", "merge has an explicit policy", "merge_policy_declared", severity="assume"),
         _spec("merge.v0.3", "MERGE_FAIRNESS_ASSUMPTION", "fairness", "fair merge assumes eventually fair selection under contention", "merge_fairness_assumption", severity="assume"),
     ),
+    "map_effect.v0.6": (
+        _spec("map_effect.v0.6", "EFFECT_NOT_ALLOWED_IN_PURE_MAP", "safety", "effectful calls are explicit map_effect operations, never pure map work", "effect_not_allowed_in_pure_map"),
+    ),
+    "service_call.v0.6": (
+        _spec("service_call.v0.6", "SERVICE_CALL_CONSUMES_ONE", "safety", "each service call consumes exactly one request token", "service_call_consumes_one"),
+        _spec("service_call.v0.6", "SERVICE_CALL_PRODUCES_ONE_RESPONSE", "safety", "each service call produces exactly one response token", "service_call_produces_one_response"),
+        _spec("service_call.v0.6", "SERVICE_CALLS_TO_SAME_INSTANCE_ARE_ORDERED", "safety", "calls to the same service instance share one ordering domain", "service_calls_to_same_instance_are_ordered"),
+    ),
+    "counter.inc.v0.6": (
+        _spec("counter.inc.v0.6", "COUNTER_STATE_UPDATES_IN_ORDER", "safety", "counter state is updated in accepted request order", "counter_state_updates_in_order"),
+        _spec("counter.inc.v0.6", "COUNTER_RESPONSE_MATCHES_UPDATED_STATE", "safety", "counter response equals the state after applying the delta", "counter_response_matches_updated_state"),
+    ),
 }
 
 
@@ -370,13 +463,43 @@ def semantics_for_node(node: Node) -> OperatorSemantics | None:
         return OPERATOR_SEMANTICS["drop.v0.3"]
     if node.kind == "Merge":
         return OPERATOR_SEMANTICS["merge.v0.3"]
+    if node.kind == "ServiceCall":
+        if node.metadata.get("service_type") == "Counter" and node.metadata.get("method") == "inc":
+            return OPERATOR_SEMANTICS["counter.inc.v0.6"]
+        return OPERATOR_SEMANTICS["service_call.v0.6"]
+    if node.kind == "MapEffect":
+        return OPERATOR_SEMANTICS["map_effect.v0.6"]
     return None
 
 
+def semantics_for_node_all(node: Node) -> tuple[OperatorSemantics, ...]:
+    semantic_versions = node.metadata.get("semantic_versions")
+    versions: list[str] = []
+    if isinstance(semantic_versions, list):
+        versions.extend(
+            version
+            for version in semantic_versions
+            if isinstance(version, str) and version in OPERATOR_SEMANTICS
+        )
+
+    primary = semantics_for_node(node)
+    if primary is not None and primary.id not in versions:
+        versions.append(primary.id)
+
+    return tuple(OPERATOR_SEMANTICS[version] for version in versions)
+
+
 def obligation_names_for_node(node: Node) -> tuple[str, ...]:
-    semantics = semantics_for_node(node)
-    if semantics is None:
+    semantics_items = semantics_for_node_all(node)
+    if not semantics_items:
         return ()
-    if semantics.id == "merge.v0.3" and node.metadata.get("policy") == "Fair":
-        return semantics.obligations + ("MERGE_FAIRNESS_ASSUMPTION",)
-    return semantics.obligations
+
+    names: list[str] = []
+    for semantics in semantics_items:
+        for obligation in semantics.obligations:
+            if obligation not in names:
+                names.append(obligation)
+        if semantics.id == "merge.v0.3" and node.metadata.get("policy") == "Fair":
+            if "MERGE_FAIRNESS_ASSUMPTION" not in names:
+                names.append("MERGE_FAIRNESS_ASSUMPTION")
+    return tuple(names)

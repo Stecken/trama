@@ -61,6 +61,9 @@ Obligations are attached to semantic versions such as:
 - `fork.v0.3`
 - `drop.v0.3`
 - `merge.v0.3`
+- `map_effect.v0.6`
+- `service_call.v0.6`
+- `counter.inc.v0.6`
 
 The registry entry for each obligation records:
 
@@ -117,6 +120,7 @@ entries:
 - produced tokens
 - buffer occupancy changes
 - merge decision when applicable
+- service-call state transition when applicable
 
 The simulator also performs runtime invariant checks that mirror obligation
 intent where the abstract execution model can observe it. These checks validate
@@ -135,4 +139,3 @@ do not prove:
 
 TRAMA currently provides traceable obligations, executable graph semantics, and
 local property artifacts as a foundation for later formal backends.
-

@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from trama import __version__
 from trama.cli import main
 from trama.contracts import PRIMITIVE_CONTRACTS, contracts_for_graph
 from trama.lower import lower_program
@@ -53,7 +54,7 @@ class FormalContractTests(unittest.TestCase):
 
         data = contracts_for_graph(graph, source_file="examples/minipipe.trama")
 
-        self.assertEqual(data["trama_version"], "1.7.0")
+        self.assertEqual(data["trama_version"], __version__)
         self.assertEqual(data["summary"]["instance_count"], len(graph.nodes))
         primitives = set(data["summary"]["primitives_used"])
         self.assertIn("source", primitives)
@@ -91,8 +92,8 @@ class FormalContractTests(unittest.TestCase):
             accounting = json.loads(
                 (out_dir / "token_accounting.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(contracts["trama_version"], "1.7.0")
-            self.assertEqual(accounting["trama_version"], "1.7.0")
+            self.assertEqual(contracts["trama_version"], __version__)
+            self.assertEqual(accounting["trama_version"], __version__)
             report = (out_dir / "report.txt").read_text(encoding="utf-8")
             self.assertIn("Primitive Formal Contracts:", report)
             self.assertIn("Token Accounting:", report)

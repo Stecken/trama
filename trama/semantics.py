@@ -14,6 +14,9 @@ class ObligationSpec:
     simulator_check_name: str | None
     sva_monitor_name: str | None
     severity: str
+    formal_status: str
+    expected_harness: str
+    formal_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -547,7 +550,13 @@ def _spec(
     natural_language_description: str,
     simulator_check_name: str | None,
     severity: str = "assert",
+    formal_status: str | None = None,
+    expected_harness: str | None = None,
+    formal_reason: str = "",
 ) -> ObligationSpec:
+    resolved_status = formal_status or _default_formal_status(obligation_id, severity)
+    resolved_harness = expected_harness or _default_expected_harness(semantic_version, resolved_status)
+    resolved_reason = formal_reason or _default_formal_reason(resolved_status, severity)
     return ObligationSpec(
         semantic_version=semantic_version,
         obligation_id=obligation_id,
@@ -556,7 +565,76 @@ def _spec(
         simulator_check_name=simulator_check_name,
         sva_monitor_name=obligation_id,
         severity=severity,
+        formal_status=resolved_status,
+        expected_harness=resolved_harness,
+        formal_reason=resolved_reason,
     )
+
+
+_CHECKED_FORMAL_OBLIGATIONS = {
+    "BUFFER_OCCUPANCY_BOUNDED",
+    "BUFFER_NO_ENQUEUE_WHEN_FULL",
+    "BUFFER_NO_DEQUEUE_WHEN_EMPTY",
+    "FORK_WAITS_FOR_ALL_OUTPUTS",
+    "FORK_NO_EARLY_ACK",
+    "JOIN_CONSUMES_ALL_INPUTS",
+    "JOIN_NO_EARLY_OUTPUT",
+    "DROP_NO_OUTPUT",
+    "DROP_ACKS_ONLY_VALID_INPUT",
+    "MERGE_OUTPUT_FROM_VALID_INPUT",
+}
+
+
+_COMPONENT_SEMANTICS = {
+    "map.v0.1",
+    "filter.v0.1",
+    "buffer.v0.1",
+    "join.v0.1",
+    "fork.v0.3",
+    "drop.v0.3",
+    "merge.v0.3",
+}
+
+
+_GRAPH_SEMANTICS = {
+    "decode.v0.8",
+    "read_operands.v0.8",
+    "execute_alu.v0.8",
+}
+
+
+def _default_formal_status(obligation_id: str, severity: str) -> str:
+    if severity == "report_only":
+        return "report_only"
+    if severity in {"assume", "cover"}:
+        return "report_only"
+    if obligation_id in _CHECKED_FORMAL_OBLIGATIONS:
+        return "checked"
+    return "placeholder"
+
+
+def _default_expected_harness(semantic_version: str, formal_status: str) -> str:
+    if formal_status == "report_only":
+        return "none"
+    if semantic_version in _COMPONENT_SEMANTICS:
+        return "component"
+    if semantic_version in _GRAPH_SEMANTICS:
+        return "graph"
+    return "node"
+
+
+def _default_formal_reason(formal_status: str, severity: str) -> str:
+    if formal_status == "checked":
+        return ""
+    if formal_status == "report_only":
+        if severity == "assume":
+            return "modeled as an assumption, not asserted by the formal harness"
+        if severity == "cover":
+            return "covered for reachability only, not asserted as a safety property"
+        return "recorded for traceability but not asserted in v1.4.1"
+    if formal_status == "unsupported":
+        return "unsupported by the current bounded formal harness"
+    return "placeholder harness is not strong enough to prove this obligation yet"
 
 
 OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {

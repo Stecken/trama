@@ -1,9 +1,9 @@
 # Formal Verification
 
-TRAMA v1.5 turned formal checking into an explicit lifecycle. TRAMA v1.6 adds
+TRAMA v1.5 turned formal checking into an explicit lifecycle. TRAMA v1.6 added
 generated primitive contracts and primitive-level bounded safety harnesses.
-Formal results are machine-readable and must distinguish missing tools from
-attempted checks.
+TRAMA v1.4.1 hardens the reporting model so checked, placeholder, report-only,
+unsupported, skipped, incomplete, and failed results are not conflated.
 
 ## Statuses
 
@@ -11,15 +11,18 @@ attempted checks.
 - `skipped_tool_missing`: required formal tooling, usually SymbiYosys, was not
   available.
 - `attempted`: reserved for an in-progress or externally managed run.
-- `passed`: SymbiYosys completed and reported pass.
+- `passed`: every runnable checked assertion passed and no graph obligation is
+  still placeholder, report-only, or unsupported.
 - `failed`: SymbiYosys completed and reported failure.
+- `incomplete`: commands ran without checked assertion failures, but some graph
+  obligations were not actually checked.
 - `inconclusive`: the command completed without a recognizable pass/fail
   result.
 - `timeout`: the formal command exceeded `--formal-timeout`.
 
 `--formal` allows skipped missing-tool results. `--require-formal` turns
-`skipped_tool_missing`, `failed`, `inconclusive`, and `timeout` into a non-zero
-CLI exit.
+`skipped_tool_missing`, `failed`, `incomplete`, `inconclusive`, and `timeout`
+into a non-zero CLI exit.
 
 ## Tools
 
@@ -41,8 +44,8 @@ sudo make install
 
 ## Current Property Scope
 
-v1.6 focuses on bounded safety properties for primitive contracts, local
-components, and generated obligation harnesses:
+v1.4.1 focuses checked bounded safety harnesses on hardened primitive/component
+contracts:
 
 - no output request without valid input availability
 - FIFO occupancy remains bounded
@@ -51,8 +54,7 @@ components, and generated obligation harnesses:
 - join emits only after all inputs are available
 - fork does not acknowledge upstream until downstream consumers can accept
 - merge output corresponds to exactly one accepted input
-- filter output corresponds to an input whose predicate passed
-- map/function-unit output is transaction-count equivalent to input
+- drop never produces output and only acknowledges valid input
 
 Unbounded liveness is future work. Reports must not claim unbounded progress
 unless a future backend actually proves it.
@@ -60,6 +62,7 @@ unless a future backend actually proves it.
 See also:
 
 - `docs/FORMAL_CONTRACTS.md`
+- `docs/FORMAL_HARNESS_HARDENING.md`
 - `docs/TOKEN_ACCOUNTING.md`
 
 ## Running
@@ -82,6 +85,9 @@ The output `formal.json` includes:
 - stdout/stderr artifact paths
 - duration
 - checked, assumed, covered, and report-only properties
+- placeholder and unsupported obligations
+- failed assertions and trace/log paths when available
+- pass/fail/incomplete summary
 - generated contract files
 - generated primitive property files
 - generated SymbiYosys files

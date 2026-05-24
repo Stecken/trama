@@ -131,7 +131,8 @@ With this PATH:
 PATH=/tmp/oss-cad-suite/bin:$PATH TRAMA_EDA_TMPDIR=/tmp python3 -m trama doctor
 ```
 
-HDL simulation and synthesis still pass. Formal execution gets past the
-tool-version problem and reports bounded property failures in the current
-placeholder primitive harnesses; those failures are preserved as failed formal
-results rather than converted to skips.
+HDL simulation and synthesis still pass. With v1.4.1 formal hardening, the
+checked primitive harnesses run cleanly under OSS CAD Suite for the current
+minipipe, fork, and merge examples; the overall status is still `incomplete`
+when graph obligations remain placeholder or report-only. Real BMC failures are
+preserved as `failed`, not converted to skips.

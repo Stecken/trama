@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from trama.cli import main
-from trama.formal import collect_formal_properties, parse_formal_status
+from trama.formal import collect_formal_properties, discover_formal_tools, parse_failed_assertions, parse_formal_status
 from trama.lower import lower_program
 from trama.parser import parse_program
 
@@ -114,6 +114,161 @@ class FormalHarnessTests(unittest.TestCase):
         self.assertEqual(parse_formal_status("Status: failed\nASSERT_X failed", 1), "failed")
         self.assertEqual(parse_formal_status("DONE (PASS, rc=0)", 0), "passed")
         self.assertEqual(parse_formal_status("solver stopped without classification", None), "inconclusive")
+
+    def test_parse_bmc_failure_names_failing_property(self) -> None:
+        transcript = "SBY engine_0: ##   0:00:00  BMC failed!\n"
+
+        self.assertEqual(
+            parse_failed_assertions(transcript, fallback_name="drop_safety"),
+            ["drop_safety"],
+        )
+
+    def test_placeholder_obligations_do_not_masquerade_as_checked(self) -> None:
+        graph = lower_program(
+            parse_program((ROOT / "examples" / "event_pipeline.trama").read_text(encoding="utf-8")),
+            entry="pipeline",
+        )
+        categories = collect_formal_properties(graph)
+
+        placeholder_ids = {item["obligation_id"] for item in categories["placeholder"]}
+        checked_ids = {item["obligation_id"] for item in categories["checked"]}
+        self.assertIn("FILTER_PRODUCES_ZERO_OR_ONE", placeholder_ids)
+        self.assertNotIn("FILTER_PRODUCES_ZERO_OR_ONE", checked_ids)
+
+    def test_report_only_obligations_are_listed_but_not_asserted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "minipipe"
+            with patch("trama.formal.discover_formal_tools", return_value={}):
+                main(
+                    [
+                        str(ROOT / "examples" / "minipipe.trama"),
+                        "--formal",
+                        "-o",
+                        str(out_dir),
+                    ]
+                )
+
+            data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
+            report_only_ids = {
+                item["obligation_id"] for item in data["report_only_obligations"]
+            }
+            sva = (out_dir / "properties.sv").read_text(encoding="utf-8")
+
+        self.assertIn("MINIPIPE_FINAL_STATE_MATCHES_SEQUENTIAL_SEMANTICS", report_only_ids)
+        self.assertNotIn(
+            "assert property (execute_alu_0_MINIPIPE_FINAL_STATE_MATCHES_SEQUENTIAL_SEMANTICS)",
+            sva,
+        )
+
+    def test_formal_json_distinguishes_incomplete_from_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "fork"
+
+            def fake_run(command, cwd, eda_backend, timeout):
+                return {
+                    "command": command,
+                    "returncode": 0,
+                    "stdout": "DONE (PASS, rc=0)\n",
+                    "stderr": "",
+                    "backend": eda_backend or "native",
+                    "duration_seconds": 0.0,
+                    "timed_out": False,
+                }
+
+            with patch(
+                "trama.formal.discover_formal_tools",
+                return_value={"sby": "/usr/bin/sby", "yosys": "/usr/bin/yosys", "boolector": "/usr/bin/boolector"},
+            ), patch("trama.formal._run_command", side_effect=fake_run):
+                code = main(
+                    [
+                        str(ROOT / "examples" / "fork.trama"),
+                        "--formal",
+                        "-o",
+                        str(out_dir),
+                    ]
+                )
+
+            self.assertEqual(code, 0)
+            data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["status"], "incomplete")
+            self.assertTrue(data["placeholder_obligations"])
+            self.assertTrue(data["formal_summary"]["incomplete"])
+
+    def test_formal_json_distinguishes_failed_from_incomplete(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "fork"
+
+            def fake_run(command, cwd, eda_backend, timeout):
+                is_fork = command[-1] == "fork2_safety.sby"
+                return {
+                    "command": command,
+                    "returncode": 2 if is_fork else 0,
+                    "stdout": "BMC failed!\n" if is_fork else "DONE (PASS, rc=0)\n",
+                    "stderr": "",
+                    "backend": eda_backend or "native",
+                    "duration_seconds": 0.0,
+                    "timed_out": False,
+                }
+
+            with patch(
+                "trama.formal.discover_formal_tools",
+                return_value={"sby": "/usr/bin/sby", "yosys": "/usr/bin/yosys", "boolector": "/usr/bin/boolector"},
+            ), patch("trama.formal._run_command", side_effect=fake_run):
+                code = main(
+                    [
+                        str(ROOT / "examples" / "fork.trama"),
+                        "--formal",
+                        "-o",
+                        str(out_dir),
+                    ]
+                )
+
+            self.assertEqual(code, 0)
+            data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["status"], "failed")
+            self.assertIn("fork2_safety", data["failed_properties"])
+            self.assertEqual(data["failed_assertions"][0]["classification"], "checked_safety_harness")
+
+    def test_priority_component_harness_artifacts_are_generated(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "merge"
+            with patch("trama.formal.discover_formal_tools", return_value={}):
+                main(
+                    [
+                        str(ROOT / "examples" / "merge.trama"),
+                        "--formal",
+                        "-o",
+                        str(out_dir),
+                    ]
+                )
+
+            formal_dir = out_dir / "formal"
+            self.assertTrue((formal_dir / "buffer_safety.sv").exists())
+            self.assertTrue((formal_dir / "fork2_safety.sv").exists())
+            self.assertTrue((formal_dir / "join2_safety.sv").exists())
+            self.assertTrue((formal_dir / "drop_safety.sv").exists())
+            self.assertTrue((formal_dir / "merge2_safety.sv").exists())
+
+    def test_real_formal_tool_attempts_tiny_component_check_when_available(self) -> None:
+        if "sby" not in discover_formal_tools():
+            self.skipTest("no formal tool available")
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "fork"
+            code = main(
+                [
+                    str(ROOT / "examples" / "fork.trama"),
+                    "--formal",
+                    "--formal-depth",
+                    "1",
+                    "-o",
+                    str(out_dir),
+                ]
+            )
+
+            self.assertEqual(code, 0)
+            data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
+            self.assertTrue(data["command_lines"])
+            self.assertTrue(any("fork2_safety.sby" in command for command in data["command_lines"]))
 
     def test_formal_json_contains_v15_lifecycle_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

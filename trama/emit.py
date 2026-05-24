@@ -542,6 +542,16 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         if formal_result.get("reason"):
             lines.append(f"  reason: {formal_result.get('reason')}")
         lines.append(f"  formal depth: {formal_result.get('formal_depth')}")
+        summary = formal_result.get("formal_summary") or {}
+        if summary:
+            lines.append(
+                "  summary: "
+                f"checked={summary.get('checked_assertions')} "
+                f"report_only={summary.get('report_only_obligations')} "
+                f"placeholder={summary.get('placeholder_obligations')} "
+                f"unsupported={summary.get('unsupported_obligations')} "
+                f"failed={summary.get('failed_assertions')}"
+            )
         lines.append(
             f"  assertions checked: {len(formal_result.get('checked_properties', []))}"
         )
@@ -551,6 +561,25 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         lines.append(
             f"  covers generated: {len(formal_result.get('covered_properties', []))}"
         )
+        report_only = formal_result.get("report_only_obligations") or formal_result.get("report_only_properties") or []
+        placeholder = formal_result.get("placeholder_obligations") or []
+        unsupported_obligations = formal_result.get("unsupported_obligations") or []
+        lines.append(f"  report-only obligations: {len(report_only)}")
+        for item in report_only[:6]:
+            lines.append(
+                f"    {item.get('node_id', '-')}: {item.get('obligation_id', item.get('property'))}"
+            )
+        if len(report_only) > 6:
+            lines.append("    ...")
+        lines.append(f"  placeholder obligations: {len(placeholder)}")
+        for item in placeholder[:6]:
+            lines.append(
+                f"    {item.get('node_id', '-')}: {item.get('obligation_id')} "
+                f"reason={item.get('reason')}"
+            )
+        if len(placeholder) > 6:
+            lines.append("    ...")
+        lines.append(f"  unsupported obligations: {len(unsupported_obligations)}")
         component_harnesses = formal_result.get("component_harnesses") or []
         lines.append(
             "  component harnesses: "
@@ -568,6 +597,12 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         lines.append(f"  generated contract files: {len(generated_contract_files)}")
         unsupported = formal_result.get("unsupported_properties") or []
         lines.append(f"  unsupported properties: {len(unsupported)}")
+        command_lines = formal_result.get("command_lines") or []
+        lines.append(f"  commands attempted: {len(command_lines)}")
+        for command in command_lines[:4]:
+            lines.append(f"    {' '.join(str(part) for part in command)}")
+        if len(command_lines) > 4:
+            lines.append("    ...")
         primitive_status = formal_result.get("primitive_status") or []
         if primitive_status:
             lines.append("  primitive status:")
@@ -576,13 +611,27 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                     f"    {item.get('primitive')}: {item.get('status')} "
                     f"property={item.get('property_file')}"
                 )
-        failed = formal_result.get("failed_properties") or []
-        if failed:
+        failed_assertions = formal_result.get("failed_assertions") or []
+        failed = failed_assertions or formal_result.get("failed_properties") or []
+        if failed_assertions:
+            lines.append("  failed properties:")
+            for item in failed_assertions:
+                lines.append(
+                    f"    {item.get('property')} "
+                    f"classification={item.get('classification')} "
+                    f"sby={item.get('sby_file')}"
+                )
+        elif failed:
             lines.append("  failed properties:")
             for item in failed:
                 lines.append(f"    {item}")
         else:
             lines.append("  failed properties: none")
+        failing_logs = formal_result.get("failing_trace_log_paths") or []
+        if failing_logs:
+            lines.append("  failing trace/log paths:")
+            for path in failing_logs[:6]:
+                lines.append(f"    {path}")
         lines.append("  limitations:")
         for limitation in formal_result.get("limitations", []):
             lines.append(f"    {limitation}")
@@ -1135,20 +1184,24 @@ def _emit_obligation_property(
 ) -> list[str]:
     node_id = _sv_ident(node.id)
     prop_name = _sv_ident(f"{node.id}_{obligation.sva_monitor_name}")
-    expression = _obligation_expression(node, obligation.obligation_id, input_channels, output_channels)
-    assertion = _sva_severity(obligation.severity)
     component_comments = _component_obligation_comments(node)
-    if obligation.severity == "report_only":
+    if obligation.severity == "report_only" or obligation.formal_status in {"placeholder", "unsupported"}:
         return [
             f"  // TRAMA_OBLIGATION: {obligation.obligation_id}",
             f"  // operator: {obligation.semantic_version}",
             f"  // node: {node.id}",
             *component_comments,
             f"  // kind: {obligation.obligation_kind}",
+            f"  // property_name: {prop_name}",
             f"  // intent: {obligation.natural_language_description}",
-            "  // severity: report_only",
+            f"  // severity: {obligation.severity}",
+            f"  // formal_status: {obligation.formal_status}",
+            f"  // expected_harness: {obligation.expected_harness}",
+            f"  // formal_reason: {obligation.formal_reason}",
             "",
         ]
+    expression = _obligation_expression(node, obligation.obligation_id, input_channels, output_channels)
+    assertion = _sva_severity(obligation.severity)
     return [
         f"  // TRAMA_OBLIGATION: {obligation.obligation_id}",
         f"  // operator: {obligation.semantic_version}",
@@ -1157,6 +1210,9 @@ def _emit_obligation_property(
         *(_service_obligation_comments(node)),
         f"  // kind: {obligation.obligation_kind}",
         f"  // severity: {obligation.severity}",
+        f"  // formal_status: {obligation.formal_status}",
+        f"  // expected_harness: {obligation.expected_harness}",
+        f"  // formal_reason: {obligation.formal_reason or 'checked'}",
         f"  // intent: {obligation.natural_language_description}",
         f"  property {prop_name};",
         "    @(posedge formal_clk) disable iff (!reset_n)",

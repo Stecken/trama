@@ -81,6 +81,10 @@ class PropertyAlignmentTests(unittest.TestCase):
                 self.assertTrue(spec.natural_language_description)
                 self.assertTrue(spec.sva_monitor_name)
                 self.assertIn(spec.severity, {"assert", "assume", "cover", "report_only"})
+                self.assertIn(spec.formal_status, {"checked", "report_only", "placeholder", "unsupported"})
+                self.assertIn(spec.expected_harness, {"component", "node", "graph", "none"})
+                if spec.formal_status != "checked":
+                    self.assertTrue(spec.formal_reason)
 
     def test_report_includes_obligation_coverage(self) -> None:
         graph = compile_source(

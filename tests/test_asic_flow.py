@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from trama import __version__
 from trama.cli import main
 
 
@@ -51,7 +52,7 @@ class ASICFlowPrototypeTests(unittest.TestCase):
             )
             self.assertEqual(data["status"], "skipped")
             self.assertEqual(data["reason"], "no supported ASIC flow tool found")
-            self.assertEqual(data["version"], "1.7.0")
+            self.assertEqual(data["version"], __version__)
 
     def test_require_asic_flow_fails_cleanly_when_no_tool_is_found(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

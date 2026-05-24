@@ -327,6 +327,7 @@ def main(argv: list[str] | None = None) -> int:
             "skipped",
             "skipped_tool_missing",
             "failed",
+            "incomplete",
             "inconclusive",
             "timeout",
         }:

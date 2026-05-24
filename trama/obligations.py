@@ -111,7 +111,8 @@ def render_obligation_table(graph: Graph) -> str:
             lines.append(
                 f"  {spec.obligation_id}: kind={spec.obligation_kind}, "
                 f"severity={spec.severity}, simulator={spec.simulator_check_name or 'none'}, "
-                f"sva={spec.sva_monitor_name or 'none'}"
+                f"sva={spec.sva_monitor_name or 'none'}, "
+                f"formal={spec.formal_status}, harness={spec.expected_harness}"
             )
     return "\n".join(lines)
 

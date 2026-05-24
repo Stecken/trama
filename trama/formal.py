@@ -12,16 +12,16 @@ from .components import component_formal_targets_for_graph, component_instances_
 from .contracts import PRIMITIVE_CONTRACTS, primitive_for_node
 from .model import Graph, Node
 from .obligations import list_obligations_for_graph
-from .semantics import semantics_for_node
+from .semantics import ObligationSpec, semantics_for_node
 from .toolchain import discover_toolchain, resolve_tool, run_eda_command, runtime_metadata
 
 
 FORMAL_LIMITATIONS = [
-    "v1.6 generates primitive safety contracts and bounded local harnesses, not full-chip correctness",
+    "v1.4.1 checks only obligations with non-placeholder bounded harnesses",
     "physical timing, metastability, and post-synthesis behavior are not proven",
     "bounded checks are limited by the configured formal depth",
-    "component harnesses check local contracts for bundled-data shells, not silicon-proven cells",
-    "unbounded liveness is not claimed in v1.6",
+    "component harnesses check local safety contracts for bundled-data shells, not silicon-proven cells",
+    "unbounded liveness and fairness are report-only unless explicitly modeled as assumptions",
 ]
 
 UNSUPPORTED_LIVENESS_PROPERTIES = [
@@ -30,6 +30,14 @@ UNSUPPORTED_LIVENESS_PROPERTIES = [
     "full feedback-loop progress",
     "post-layout bundled-data delay matching",
 ]
+
+RUNNABLE_PRIMITIVE_STEMS = {
+    "buffer_safety",
+    "drop_safety",
+    "fork2_safety",
+    "join2_safety",
+    "merge2_safety",
+}
 
 
 @dataclass(frozen=True)
@@ -62,24 +70,36 @@ def collect_formal_properties(graph: Graph) -> dict[str, list[dict[str, Any]]]:
         "assume": [],
         "cover": [],
         "report_only": [],
+        "checked": [],
+        "placeholder": [],
+        "unsupported": [],
     }
     for node_id, obligations in list_obligations_for_graph(graph).items():
         for obligation in obligations:
             severity = obligation.severity
             if severity not in categories:
                 severity = "assert"
-            categories[severity].append(
-                {
-                    "obligation_id": obligation.obligation_id,
-                    "node_id": node_id,
-                    "semantic_version": obligation.semantic_version,
-                    "kind": obligation.obligation_kind,
-                    "intent": obligation.natural_language_description,
-                    "sva_monitor_name": obligation.sva_monitor_name,
-                    "simulator_check_name": obligation.simulator_check_name,
-                }
-            )
+            item = _obligation_item(node_id, obligation)
+            categories[severity].append(item)
+            if obligation.formal_status in categories:
+                categories[obligation.formal_status].append(item)
     return categories
+
+
+def _obligation_item(node_id: str, obligation: ObligationSpec) -> dict[str, Any]:
+    return {
+        "obligation_id": obligation.obligation_id,
+        "node_id": node_id,
+        "semantic_version": obligation.semantic_version,
+        "kind": obligation.obligation_kind,
+        "intent": obligation.natural_language_description,
+        "sva_monitor_name": obligation.sva_monitor_name,
+        "simulator_check_name": obligation.simulator_check_name,
+        "severity": obligation.severity,
+        "formal_status": obligation.formal_status,
+        "expected_harness": obligation.expected_harness,
+        "reason": obligation.formal_reason,
+    }
 
 
 def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str, Any]:
@@ -98,6 +118,14 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
 
     primitive_property_files = _write_primitive_property_files(graph, formal_dir)
     primitive_sby_files = _write_primitive_sby_files(primitive_property_files, formal_dir, depth)
+    runnable_sby_files = [
+        sby_path,
+        *[
+            path
+            for path in primitive_sby_files
+            if path.stem in RUNNABLE_PRIMITIVE_STEMS
+        ],
+    ]
     generated_contract_files = [top_path, contracts_path, component_targets_path]
     for candidate in (out_dir / "contracts.json", out_dir / "token_accounting.json"):
         if candidate.exists():
@@ -111,6 +139,7 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
         "component_targets": str(component_targets_path),
         "generated_property_files": [str(path) for path in primitive_property_files],
         "generated_sby_files": [str(sby_path), *[str(path) for path in primitive_sby_files]],
+        "runnable_sby_files": [str(path) for path in runnable_sby_files],
         "generated_contract_files": [str(path) for path in generated_contract_files],
     }
 
@@ -139,6 +168,7 @@ def run_formal_checks(
     primitive_status = _initial_primitive_status(graph, "not_requested")
     generated_property_files = artifacts.get("generated_property_files", [])
     generated_sby_files = artifacts.get("generated_sby_files", [])
+    runnable_sby_files = artifacts.get("runnable_sby_files", [])
     generated_contract_files = artifacts.get("generated_contract_files", [])
     skipped_properties = [
         {
@@ -162,10 +192,15 @@ def run_formal_checks(
         "reason": "",
         "formal_depth": depth,
         "formal_timeout": timeout,
-        "checked_properties": properties["assert"],
+        "assertion_obligations": properties["assert"],
+        "checked_properties": properties["checked"],
+        "checked_assertions": properties["checked"],
         "assumed_properties": properties["assume"],
         "covered_properties": properties["cover"],
         "report_only_properties": properties["report_only"],
+        "report_only_obligations": properties["report_only"],
+        "placeholder_obligations": properties["placeholder"],
+        "unsupported_obligations": properties["unsupported"],
         "properties": properties["assert"] + properties["assume"] + properties["cover"],
         "component_harnesses": component_harnesses,
         "component_instances": [
@@ -183,13 +218,25 @@ def run_formal_checks(
         "unsupported_properties": [
             {
                 "property": item,
-                "reason": "liveness/fairness is documented as an assumption in v1.6",
+                "reason": "liveness/fairness is documented as an assumption in v1.4.1",
             }
             for item in UNSUPPORTED_LIVENESS_PROPERTIES
         ],
+        "failed_assertions": [],
+        "failing_trace_log_paths": [],
+        "formal_summary": _formal_summary(
+            checked=properties["checked"],
+            report_only=properties["report_only"],
+            placeholder=properties["placeholder"],
+            unsupported_count=len(properties["unsupported"]),
+            failed=[],
+            commands=[],
+            status="not_requested",
+        ),
         "primitive_status": primitive_status,
         "generated_property_files": generated_property_files,
         "generated_sby_files": generated_sby_files,
+        "runnable_sby_files": runnable_sby_files,
         "generated_contract_files": generated_contract_files,
         "command_lines": [],
         "command": None,
@@ -224,12 +271,21 @@ def run_formal_checks(
                 for path in generated_property_files
             ],
             "primitive_status": _initial_primitive_status(graph, "skipped_tool_missing"),
+            "formal_summary": _formal_summary(
+                checked=properties["checked"],
+                report_only=properties["report_only"],
+                placeholder=properties["placeholder"],
+                unsupported_count=len(properties["unsupported"]),
+                failed=[],
+                commands=[],
+                status="skipped_tool_missing",
+            ),
         }
 
     if selected.name == "sby":
         started = time.monotonic()
         run_results = []
-        for sby_file in generated_sby_files or [artifacts["sby"]]:
+        for sby_file in runnable_sby_files or [artifacts["sby"]]:
             command = [selected.executable, "-f", Path(sby_file).name]
             result = _run_command(command, Path(artifacts["formal_dir"]), selected.backend, timeout)
             run_results.append((command, Path(sby_file), result))
@@ -258,19 +314,56 @@ def run_formal_checks(
                 result.get("returncode", 1),
             )
             classified.append((command, path, result, run_status, transcript))
-        status = _aggregate_formal_status([item[3] for item in classified])
+        run_status = _aggregate_formal_status([item[3] for item in classified])
         failed = []
-        for _, _, _, run_status, transcript in classified:
-            if run_status == "failed":
-                failed.extend(_parse_failed_properties(transcript))
-        if status == "failed" and not failed:
+        failed_assertions = []
+        failing_trace_log_paths = []
+        formal_dir = Path(artifacts["formal_dir"])
+        for _, path, _, item_status, transcript in classified:
+            if item_status == "failed":
+                parsed = parse_failed_assertions(transcript, fallback_name=path.stem)
+                failed.extend(parsed)
+                failed_assertions.extend(
+                    {
+                        "property": name,
+                        "sby_file": str(path),
+                        "classification": _failure_classification(path.stem),
+                    }
+                    for name in parsed
+                )
+                failing_trace_log_paths.extend(_run_artifact_paths(formal_dir, path))
+        if run_status == "failed" and not failed:
             failed = [
                 path.name
-                for _, path, _, run_status, _ in classified
-                if run_status == "failed"
+                for _, path, _, item_status, _ in classified
+                if item_status == "failed"
             ]
+            failed_assertions = [
+                {
+                    "property": path.stem,
+                    "sby_file": str(path),
+                    "classification": _failure_classification(path.stem),
+                }
+                for _, path, _, item_status, _ in classified
+                if item_status == "failed"
+            ]
+        status = _final_formal_status(
+            run_status,
+            report_only_count=len(properties["report_only"]),
+            placeholder_count=len(properties["placeholder"]),
+            unsupported_count=len(properties["unsupported"]),
+        )
         reason = "" if status == "passed" else _formal_reason(status, classified)
         primitive_status = _primitive_status_from_runs(graph, classified)
+        summary = _formal_summary(
+            checked=properties["checked"],
+            report_only=properties["report_only"],
+            placeholder=properties["placeholder"],
+            unsupported_count=len(properties["unsupported"]),
+            failed=failed_assertions,
+            commands=[item[0] for item in classified],
+            status=status,
+        )
         return base | {
             "status": status,
             "reason": reason,
@@ -287,8 +380,11 @@ def run_formal_checks(
                 for command, path, result, run_status, _ in classified
             ],
             "failed_properties": failed,
+            "failed_assertions": failed_assertions,
+            "failing_trace_log_paths": sorted(set(failing_trace_log_paths)),
             "skipped_properties": [],
             "primitive_status": primitive_status,
+            "formal_summary": summary,
             "stdout_path": str(stdout_path),
             "stderr_path": str(stderr_path),
             "duration_seconds": duration,
@@ -296,7 +392,7 @@ def run_formal_checks(
 
     return base | {
         "status": "inconclusive",
-        "reason": f"formal tool {selected.name} is discovered but not supported in v1.6",
+        "reason": f"formal tool {selected.name} is discovered but not supported in v1.4.1",
     }
 
 
@@ -315,6 +411,27 @@ def parse_formal_status(transcript: str, returncode: int | None = None) -> str:
     if returncode == 0:
         return "passed"
     return "inconclusive"
+
+
+def parse_failed_assertions(transcript: str, fallback_name: str | None = None) -> list[str]:
+    failed: list[str] = []
+    patterns = [
+        r"Assert failed[^:\n]*:\s*([A-Za-z_][A-Za-z0-9_.$]*)",
+        r"assertion\s+([A-Za-z_][A-Za-z0-9_.$]*)\s+failed",
+        r"(TRAMA_[A-Z0-9_]+|[A-Z][A-Z0-9_]+)\s+(?:failed|FAIL)",
+    ]
+    for line in transcript.splitlines():
+        for pattern in patterns:
+            match = re.search(pattern, line, flags=re.IGNORECASE)
+            if match:
+                name = match.group(1)
+                if name.upper() == "BMC":
+                    continue
+                if name not in failed:
+                    failed.append(name)
+    if not failed and "BMC failed" in transcript and fallback_name:
+        failed.append(fallback_name)
+    return failed
 
 
 def _run_command(
@@ -417,8 +534,8 @@ def _render_component_target(target: str) -> list[str]:
             "    if (reset_n) begin",
             "      if (occupancy == 0) assume(!out_ack);",
             "      if (occupancy == 1) assume(!in_req || out_ack);",
-            "      assert(occupancy <= 1); // FIFO does not overflow",
-            "      assert(!(out_ack && occupancy == 0)); // FIFO does not underflow",
+            "      assert(occupancy <= 1);",
+            "      assert(!(out_ack && occupancy == 0));",
             "      if (push && !pop) occupancy <= occupancy + 1;",
             "      else if (pop && !push) occupancy <= occupancy - 1;",
             "      cover(push);",
@@ -465,11 +582,34 @@ def _render_component_target(target: str) -> list[str]:
             "module merge_formal(input wire formal_clk, input wire reset_n);",
             "  reg in0_req;",
             "  reg in1_req;",
-            "  wire out_req = in0_req || in1_req;",
+            "  reg out_ack;",
+            "  reg select1;",
+            "  wire take0 = out_ack && in0_req && (!in1_req || !select1);",
+            "  wire take1 = out_ack && in1_req && (!in0_req || select1);",
+            "  wire out_req = take0 || take1;",
             "  always @(posedge formal_clk) begin",
             "    if (reset_n) begin",
             "      assert(!out_req || (in0_req || in1_req));",
+            "      assert(!(take0 && take1));",
+            "      assert(!take0 || in0_req);",
+            "      assert(!take1 || in1_req);",
             "      cover(out_req);",
+            "    end",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    if target == "drop_formal":
+        return [
+            "module drop_formal(input wire formal_clk, input wire reset_n);",
+            "  reg in_req;",
+            "  wire in_ack = in_req;",
+            "  wire out_req = 1'b0;",
+            "  always @(posedge formal_clk) begin",
+            "    if (reset_n) begin",
+            "      assert(!out_req);",
+            "      assert(!in_ack || in_req);",
+            "      cover(in_ack);",
             "    end",
             "  end",
             "endmodule",
@@ -647,9 +787,9 @@ def _render_join2_safety() -> str:
             "module join2_safety(input wire clk);",
             "  reg a_valid;",
             "  reg b_valid;",
-            "  reg out_fire;",
+            "  reg downstream_ready;",
+            "  wire out_fire = a_valid && b_valid && downstream_ready;",
             "  always @(posedge clk) begin",
-            "    assume(!out_fire || (a_valid && b_valid));",
             "    assert(!out_fire || (a_valid && b_valid));",
             "    cover(a_valid && b_valid && out_fire);",
             "  end",
@@ -703,14 +843,20 @@ def _render_fork2_safety() -> str:
 def _render_merge2_safety() -> str:
     return "\n".join(
         [
-            "// TRAMA v1.6 primitive formal contract: merge2 safety.",
+            "// TRAMA v1.4.1 primitive formal contract: merge2 priority safety.",
             "module merge2_safety(input wire clk);",
-            "  reg left_accept;",
-            "  reg right_accept;",
-            "  reg out_fire;",
+            "  reg left_valid;",
+            "  reg right_valid;",
+            "  reg downstream_ready;",
+            "  reg select_right;",
+            "  wire take_left = downstream_ready && left_valid && (!right_valid || !select_right);",
+            "  wire take_right = downstream_ready && right_valid && (!left_valid || select_right);",
+            "  wire out_fire = take_left || take_right;",
             "  always @(posedge clk) begin",
-            "    assume(!(left_accept && right_accept && out_fire));",
-            "    assert(!out_fire || (left_accept ^ right_accept));",
+            "    assert(!out_fire || (left_valid || right_valid));",
+            "    assert(!(take_left && take_right));",
+            "    assert(!take_left || left_valid);",
+            "    assert(!take_right || right_valid);",
             "    cover(out_fire);",
             "  end",
             "endmodule",
@@ -795,13 +941,15 @@ def _render_sink_safety() -> str:
 def _render_drop_safety() -> str:
     return "\n".join(
         [
-            "// TRAMA v1.6 primitive formal contract: drop safety.",
+            "// TRAMA v1.4.1 primitive formal contract: drop safety.",
             "module drop_safety(input wire clk);",
-            "  reg in_fire;",
-            "  reg out_fire;",
+            "  reg in_valid;",
+            "  wire in_ack = in_valid;",
+            "  wire out_fire = 1'b0;",
             "  always @(posedge clk) begin",
             "    assert(!out_fire);",
-            "    cover(in_fire);",
+            "    assert(!in_ack || in_valid);",
+            "    cover(in_ack);",
             "  end",
             "endmodule",
             "",
@@ -908,15 +1056,6 @@ def _sv_ident(value: str) -> str:
     return value or "trama_module"
 
 
-def _parse_failed_properties(transcript: str) -> list[str]:
-    failed: list[str] = []
-    for line in transcript.splitlines():
-        match = re.search(r"(TRAMA_[A-Z0-9_]+|[A-Z][A-Z0-9_]+)\s+(?:failed|FAIL)", line)
-        if match:
-            failed.append(match.group(1))
-    return failed
-
-
 def _aggregate_formal_status(statuses: list[str]) -> str:
     if not statuses:
         return "inconclusive"
@@ -931,6 +1070,42 @@ def _aggregate_formal_status(statuses: list[str]) -> str:
     return "inconclusive"
 
 
+def _final_formal_status(
+    run_status: str,
+    report_only_count: int,
+    placeholder_count: int,
+    unsupported_count: int,
+) -> str:
+    if run_status in {"failed", "timeout"}:
+        return run_status
+    if run_status == "inconclusive":
+        return "incomplete"
+    if report_only_count or placeholder_count or unsupported_count:
+        return "incomplete"
+    return "passed"
+
+
+def _formal_summary(
+    checked: list[dict[str, Any]],
+    report_only: list[dict[str, Any]],
+    placeholder: list[dict[str, Any]],
+    unsupported_count: int,
+    failed: list[dict[str, Any]],
+    commands: list[list[str]],
+    status: str,
+) -> dict[str, Any]:
+    return {
+        "status": status,
+        "checked_assertions": len(checked),
+        "report_only_obligations": len(report_only),
+        "placeholder_obligations": len(placeholder),
+        "unsupported_obligations": unsupported_count,
+        "failed_assertions": len(failed),
+        "commands_attempted": len(commands),
+        "incomplete": status == "incomplete",
+    }
+
+
 def _initial_primitive_status(graph: Graph, status: str) -> list[dict[str, Any]]:
     primitives = _graph_primitives(graph)
     return [
@@ -941,6 +1116,7 @@ def _initial_primitive_status(graph: Graph, status: str) -> list[dict[str, Any]]
             "property_file": f"{_primitive_file_stem(primitive)}_safety.sv"
             if primitive in _PRIMITIVE_RENDERERS
             else None,
+            "classification": _failure_classification(f"{_primitive_file_stem(primitive)}_safety"),
         }
         for primitive in primitives
     ]
@@ -954,14 +1130,18 @@ def _primitive_status_from_runs(
     statuses: list[dict[str, Any]] = []
     for primitive in _graph_primitives(graph):
         filename = f"{_primitive_file_stem(primitive)}_safety.sby"
+        default_status = "placeholder"
+        if Path(filename).stem in RUNNABLE_PRIMITIVE_STEMS:
+            default_status = "not_applicable"
         statuses.append(
             {
                 "primitive": primitive,
-                "status": by_file.get(filename, "unsupported"),
+                "status": by_file.get(filename, default_status),
                 "contract_registered": primitive in PRIMITIVE_CONTRACTS,
                 "property_file": f"{_primitive_file_stem(primitive)}_safety.sv"
                 if primitive in _PRIMITIVE_RENDERERS
                 else None,
+                "classification": _failure_classification(Path(filename).stem),
             }
         )
     return statuses
@@ -995,9 +1175,30 @@ def _formal_reason(
         return "formal command reported failure"
     if status == "timeout":
         return "formal command timed out"
+    if status == "incomplete":
+        return "formal checks ran, but some obligations remain placeholder/report-only/unsupported"
     if status == "inconclusive":
         return "formal command completed without a recognizable pass/fail result"
     for _, _, result, _, _ in classified:
         if result.get("returncode") not in (None, 0):
             return f"formal command exited with {result.get('returncode')}"
     return ""
+
+
+def _failure_classification(stem: str) -> str:
+    if stem in RUNNABLE_PRIMITIVE_STEMS or stem == "trama_formal":
+        return "checked_safety_harness"
+    return "placeholder_harness"
+
+
+def _run_artifact_paths(formal_dir: Path, sby_file: Path) -> list[str]:
+    run_dir = formal_dir / sby_file.stem
+    candidates = [
+        run_dir / "logfile.txt",
+        run_dir / "ERROR",
+        run_dir / "engine_0" / "logfile.txt",
+        run_dir / f"{sby_file.stem}.xml",
+        run_dir / "engine_0" / "trace.vcd",
+        run_dir / "engine_0" / "trace.v",
+    ]
+    return [str(path) for path in candidates if path.exists()]

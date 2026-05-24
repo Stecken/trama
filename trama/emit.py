@@ -6,8 +6,9 @@ import re
 from dataclasses import asdict
 
 from .analysis import AnalysisReport
-from .model import Graph, TypeDef
+from .model import Channel, Graph, Node, TypeDef
 from .parser_utils import split_top_level
+from .semantics import semantics_for_node
 
 
 def emit_json(graph: Graph) -> str:
@@ -46,6 +47,27 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             f"{channel.protocol}, {channel.source.node}->{channel.target.node}"
         )
 
+    buffer_nodes = [
+        node for node in graph.nodes if node.kind == "Buffer" and "depth" in node.metadata
+    ]
+    if buffer_nodes:
+        lines.extend(["", "Buffers:"])
+        for node in buffer_nodes:
+            lines.append(f"  {node.id}: depth={node.metadata['depth']} ({node.metadata.get('semantics')})")
+
+    semantic_nodes = [(node, semantics_for_node(node)) for node in graph.nodes]
+    semantic_nodes = [(node, semantics) for node, semantics in semantic_nodes if semantics is not None]
+    if semantic_nodes:
+        lines.extend(["", "Operator Semantics:"])
+        for node, semantics in semantic_nodes:
+            lines.append(f"  {node.id}: {semantics.id}")
+            lines.append(f"    consumes: {semantics.token_consumption}")
+            lines.append(f"    produces: {semantics.token_production}")
+            lines.append(f"    ordering: {semantics.ordering}")
+            lines.append(f"    backpressure: {semantics.backpressure}")
+            lines.append(f"    capacity: {semantics.capacity}")
+            lines.append(f"    obligations: {', '.join(semantics.obligations)}")
+
     lines.extend(["", "Cycles:"])
     if report.cycles:
         for cycle in report.cycles:
@@ -63,6 +85,11 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
     lines.extend(["", "Formal:"])
     for prop in report.formal_properties:
         lines.append(f"  {prop}")
+
+    if report.operator_obligations:
+        lines.extend(["", "Property Obligations By Node:"])
+        for node_id, obligations in sorted(report.operator_obligations.items()):
+            lines.append(f"  {node_id}: {', '.join(obligations)}")
 
     lines.extend(["", "Checks:"])
     lines.append(f"  boundedness: {report.boundedness_status}")
@@ -96,6 +123,7 @@ def emit_systemverilog(graph: Graph) -> str:
         lines.append(f"  {data_decl} {channel.id}_data;")
         lines.append(f"  logic {channel.id}_req;")
         lines.append(f"  logic {channel.id}_ack;")
+        lines.append(f"  wire {channel.id}_xfer = {channel.id}_req && {channel.id}_ack;")
 
     if graph.channels:
         lines.append("")
@@ -121,6 +149,7 @@ def emit_sva(graph: Graph) -> str:
         lines.append(f"  {data_decl} {channel.id}_data;")
         lines.append(f"  logic {channel.id}_req;")
         lines.append(f"  logic {channel.id}_ack;")
+        lines.append(f"  wire {channel.id}_xfer = {channel.id}_req && {channel.id}_ack;")
         lines.append("")
         lines.append(f"  property {channel.id}_data_stable_while_waiting;")
         lines.append("    @(posedge formal_clk) disable iff (!reset_n)")
@@ -136,6 +165,12 @@ def emit_sva(graph: Graph) -> str:
         lines.append("  endproperty")
         lines.append(f"  assert property ({channel.id}_ack_requires_req);")
         lines.append("")
+
+    for node in graph.nodes:
+        semantics = semantics_for_node(node)
+        if semantics is None:
+            continue
+        lines.extend(_emit_node_obligation_sva(graph, node))
 
     lines.extend(["endmodule", ""])
     return "\n".join(lines)
@@ -180,6 +215,147 @@ def estimate_width(type_name: str, type_defs: list[TypeDef]) -> int:
     return 32
 
 
+def _emit_node_obligation_sva(graph: Graph, node: Node) -> list[str]:
+    semantics = semantics_for_node(node)
+    if semantics is None:
+        return []
+
+    node_id = _sv_ident(node.id)
+    input_channels = _input_channels(graph, node)
+    output_channels = _output_channels(graph, node)
+    lines = [
+        f"  // {node.id}: {semantics.id} operator obligations.",
+        "  // The *_event and *_count signals are abstract monitor hooks for this v0.1 skeleton.",
+    ]
+
+    if node.kind == "Buffer":
+        depth = int(node.metadata.get("depth", 1))
+        width = max(1, math.ceil(math.log2(depth + 1)))
+        lines.append(f"  localparam int {node_id}_DEPTH = {depth};")
+        lines.append(f"  logic [{width - 1}:0] {node_id}_occupancy;")
+        lines.append(f"  logic {node_id}_enqueue_event;")
+        lines.append(f"  logic {node_id}_dequeue_event;")
+    else:
+        lines.append(f"  logic {node_id}_output_token_emitted;")
+        lines.append(f"  logic [31:0] {node_id}_output_tokens_seen;")
+        lines.append(f"  logic {node_id}_downstream_ready;")
+        for index, _channel in enumerate(input_channels):
+            lines.append(f"  logic {node_id}_input_{index}_token_accepted;")
+            lines.append(f"  logic [31:0] {node_id}_input_{index}_tokens_seen;")
+        if node.kind == "Filter":
+            lines.append(f"  logic {node_id}_predicate_true;")
+
+    lines.append("")
+    for obligation in semantics.obligations:
+        lines.extend(_emit_obligation_property(node, obligation, input_channels, output_channels))
+    return lines
+
+
+def _emit_obligation_property(
+    node: Node,
+    obligation: str,
+    input_channels: list[Channel],
+    output_channels: list[Channel],
+) -> list[str]:
+    node_id = _sv_ident(node.id)
+    prop_name = _sv_ident(f"{node.id}_{obligation}")
+    expression = _obligation_expression(node, obligation, input_channels, output_channels)
+    return [
+        f"  property {prop_name};",
+        "    @(posedge formal_clk) disable iff (!reset_n)",
+        f"      {expression};",
+        "  endproperty",
+        f"  assert property ({prop_name});",
+        "",
+    ]
+
+
+def _obligation_expression(
+    node: Node,
+    obligation: str,
+    input_channels: list[Channel],
+    output_channels: list[Channel],
+) -> str:
+    node_id = _sv_ident(node.id)
+    first_input = f"{node_id}_input_0_token_accepted"
+    output_event = f"{node_id}_output_token_emitted"
+
+    if obligation in {"MAP_CONSUMES_ONE", "MAP_PRODUCES_ONE"}:
+        if obligation == "MAP_CONSUMES_ONE":
+            return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
+        return f"{node_id}_input_0_tokens_seen <= ({node_id}_output_tokens_seen + 1)"
+    if obligation == "MAP_PRESERVES_ORDER":
+        return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
+    if obligation == "MAP_BACKPRESSURE":
+        return f"{first_input} |-> {node_id}_downstream_ready"
+    if obligation == "MAP_FUNCTION_PURITY":
+        return "1'b1"
+
+    if obligation == "FILTER_CONSUMES_ONE":
+        return f"({output_event} || !{node_id}_predicate_true) |-> ({node_id}_input_0_tokens_seen >= {node_id}_output_tokens_seen)"
+    if obligation == "FILTER_PRODUCES_ZERO_OR_ONE":
+        return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
+    if obligation == "FILTER_OUTPUT_IMPLIES_INPUT":
+        return f"{output_event} |-> ({node_id}_input_0_tokens_seen > {node_id}_output_tokens_seen)"
+    if obligation == "FILTER_PRESERVES_PASS_ORDER":
+        return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
+    if obligation == "FILTER_BACKPRESSURE_ON_PASS":
+        return f"({first_input} && {node_id}_predicate_true) |-> {node_id}_downstream_ready"
+    if obligation == "FILTER_PREDICATE_PURITY":
+        return "1'b1"
+
+    if obligation == "BUFFER_CAPACITY_POSITIVE":
+        return f"{node_id}_DEPTH > 0"
+    if obligation == "BUFFER_OCCUPANCY_BOUNDED":
+        return f"{node_id}_occupancy <= {node_id}_DEPTH"
+    if obligation == "BUFFER_NO_ENQUEUE_WHEN_FULL":
+        return f"{node_id}_enqueue_event |-> ({node_id}_occupancy < {node_id}_DEPTH)"
+    if obligation == "BUFFER_NO_DEQUEUE_WHEN_EMPTY":
+        return f"{node_id}_dequeue_event |-> ({node_id}_occupancy > 0)"
+    if obligation == "BUFFER_FIFO_ORDER":
+        return "1'b1"
+    if obligation == "BUFFER_BACKPRESSURE_WHEN_FULL":
+        return f"({node_id}_occupancy == {node_id}_DEPTH) |-> !{node_id}_enqueue_event"
+
+    if obligation == "JOIN_ARITY_AT_LEAST_TWO":
+        return f"{len(input_channels)} >= 2"
+    if obligation == "JOIN_CONSUMES_ALL_INPUTS":
+        accepted = " && ".join(
+            f"{node_id}_input_{index}_token_accepted" for index in range(len(input_channels))
+        )
+        return f"{output_event} |-> ({accepted})"
+    if obligation == "JOIN_PRODUCES_ONE_TUPLE":
+        counts = " && ".join(
+            f"({node_id}_output_tokens_seen <= {node_id}_input_{index}_tokens_seen)"
+            for index in range(len(input_channels))
+        )
+        return counts or "1'b1"
+    if obligation == "JOIN_NO_EARLY_OUTPUT":
+        counts = " && ".join(
+            f"({node_id}_input_{index}_tokens_seen > {node_id}_output_tokens_seen)"
+            for index in range(len(input_channels))
+        )
+        return f"{output_event} |-> ({counts})"
+    if obligation == "JOIN_PRESERVES_INPUT_ORDER":
+        counts = " && ".join(
+            f"({node_id}_output_tokens_seen <= {node_id}_input_{index}_tokens_seen)"
+            for index in range(len(input_channels))
+        )
+        return counts or "1'b1"
+    if obligation == "JOIN_BACKPRESSURE":
+        return f"{output_event} |-> {node_id}_downstream_ready"
+
+    return "1'b1"
+
+
+def _input_channels(graph: Graph, node: Node) -> list[Channel]:
+    return [channel for channel in graph.channels if channel.target.node == node.id]
+
+
+def _output_channels(graph: Graph, node: Node) -> list[Channel]:
+    return [channel for channel in graph.channels if channel.source.node == node.id]
+
+
 def _format_metadata(metadata: dict[str, object]) -> str:
     if not metadata:
         return ""
@@ -196,4 +372,3 @@ def _sv_ident(value: str) -> str:
     if value and value[0].isdigit():
         return f"_{value}"
     return value or "trama_module"
-

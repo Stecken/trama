@@ -183,7 +183,7 @@ def _lower_source(
             f"Join{len(args)}",
             inputs=[f"in{index}" for index in range(len(args))],
             outputs=["out"],
-            metadata={"operator": call[0]},
+            metadata={"operator": call[0], "arity": len(args), "semantics": "join.v0.1"},
         )
         payloads = []
         for index, arg in enumerate(args):
@@ -211,7 +211,7 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
             "Map",
             inputs=["in"],
             outputs=["out"],
-            metadata={"function": _compact_expr(function_ref)},
+            metadata={"function": _compact_expr(function_ref), "semantics": "map.v0.1"},
         )
         builder.connect(current, node.id, "in")
         return Endpoint(node.id, "out", output_type)
@@ -222,7 +222,11 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
             "Filter",
             inputs=["in"],
             outputs=["out"],
-            metadata={"predicate": _compact_expr(predicate), "discard": "explicit"},
+            metadata={
+                "predicate": _compact_expr(predicate),
+                "discard": "explicit",
+                "semantics": "filter.v0.1",
+            },
         )
         builder.connect(current, node.id, "in")
         return Endpoint(node.id, "out", current.payload_type)
@@ -233,10 +237,10 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
             "Buffer",
             inputs=["in"],
             outputs=["out"],
-            metadata={"depth": depth},
+            metadata={"depth": depth, "semantics": "buffer.v0.1"},
         )
         builder.connect(current, node.id, "in")
-        return Endpoint(node.id, "out", current.payload_type, next_capacity=depth)
+        return Endpoint(node.id, "out", current.payload_type)
 
     if name == "map_effect":
         effect_ref = args[0] if args else "<missing>"
@@ -270,10 +274,16 @@ def _parse_depth(args: list[str]) -> int:
     for arg in args:
         match = re.search(r"depth\s*=\s*(\d+)", arg)
         if match:
-            return int(match.group(1))
+            return _require_positive_depth(int(match.group(1)))
     if args and args[0].strip().isdigit():
-        return int(args[0].strip())
+        return _require_positive_depth(int(args[0].strip()))
     raise LoweringError("buffer requires depth = N")
+
+
+def _require_positive_depth(depth: int) -> int:
+    if depth <= 0:
+        raise LoweringError("buffer depth must be a positive compile-time integer")
+    return depth
 
 
 def _check_effect_safety(function: FunctionDef) -> None:
@@ -296,4 +306,3 @@ def _normalize_body(body: str) -> str:
 
 def _compact_expr(expr: str) -> str:
     return " ".join(expr.strip().split())
-

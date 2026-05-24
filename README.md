@@ -14,6 +14,11 @@ emits early compiler artifacts:
 - `properties.sv`
 - `tb.sv`
 
+The normative operator contract for v0.1 is in
+[docs/OPERATOR_SEMANTICS.md](docs/OPERATOR_SEMANTICS.md). The supported
+operators are intentionally limited to `map`, `filter`, `buffer`, and
+`zip`/`join`.
+
 Run an example:
 
 ```powershell
@@ -26,4 +31,3 @@ Run tests:
 ```powershell
 python -m unittest discover -s tests
 ```
-

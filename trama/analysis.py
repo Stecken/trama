@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Set
 
 from .model import Graph
+from .semantics import obligation_names_for_node, semantics_for_node
 
 
 @dataclass
@@ -12,6 +13,7 @@ class AnalysisReport:
     capacity_errors: List[str] = field(default_factory=list)
     arbitration_points: List[str] = field(default_factory=list)
     formal_properties: List[str] = field(default_factory=list)
+    operator_obligations: Dict[str, List[str]] = field(default_factory=dict)
     notes: List[str] = field(default_factory=list)
 
     @property
@@ -40,6 +42,16 @@ def analyze_graph(graph: Graph) -> AnalysisReport:
     report.arbitration_points = [
         node.id for node in graph.nodes if node.kind in {"Merge", "Arbiter"}
     ]
+
+    for node in graph.nodes:
+        semantics = semantics_for_node(node)
+        if semantics is None:
+            continue
+        obligations = list(obligation_names_for_node(node))
+        report.operator_obligations[node.id] = obligations
+        report.formal_properties.extend(
+            f"{node.id}: {obligation} ({semantics.id})" for obligation in obligations
+        )
 
     report.formal_properties.extend(
         [
@@ -89,4 +101,3 @@ def _find_cycles(graph: Graph) -> List[List[str]]:
             visit(node)
 
     return cycles
-

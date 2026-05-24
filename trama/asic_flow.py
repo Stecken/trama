@@ -3,13 +3,13 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
 from . import __version__
 from .components import TIMING_ASSUMPTIONS, component_formal_targets_for_graph
 from .model import Graph
+from .toolchain import resolve_tool, run_eda_command, runtime_metadata
 
 
 ASIC_FLOW_LIMITATIONS = [
@@ -20,12 +20,15 @@ ASIC_FLOW_LIMITATIONS = [
 ]
 
 
-def discover_asic_tools() -> dict[str, str]:
+def discover_asic_tools(eda_backend: str | None = None) -> dict[str, str]:
     tools: dict[str, str] = {}
-    for name in ("openlane", "openlane2", "yosys"):
+    for name in ("openlane", "openlane2"):
         executable = shutil.which(name)
         if executable:
             tools[name] = executable
+    yosys = resolve_tool("yosys", backend=eda_backend, include_version=False)
+    if yosys.available and yosys.path:
+        tools["yosys"] = yosys.path
     return tools
 
 
@@ -38,6 +41,7 @@ def run_asic_flow(
     top_name: str | None = None,
     clockless: bool = True,
     require_asic_flow: bool = False,
+    eda_backend: str | None = None,
 ) -> dict[str, Any]:
     asic_dir = out_dir / "asic"
     top_module = top_name or _sv_ident(f"{graph.name}_async")
@@ -50,7 +54,7 @@ def run_asic_flow(
         clockless=clockless,
     )
     artifacts["generated_files"].append(str(asic_dir / "reports" / "asic_flow.json"))
-    tools = discover_asic_tools()
+    tools = discover_asic_tools(eda_backend)
     selected = _select_tool(requested_tool, tools)
     base: dict[str, Any] = {
         "source_file": source_file,
@@ -69,6 +73,7 @@ def run_asic_flow(
         "area_report": None,
         "warnings": artifacts["warnings"],
         "limitations": ASIC_FLOW_LIMITATIONS,
+        "metadata": runtime_metadata(eda_backend, include_tools=False),
     }
 
     if requested_tool == "none":
@@ -78,7 +83,7 @@ def run_asic_flow(
         return base | {"reason": "no supported ASIC flow tool found"}
 
     if selected == "yosys-only":
-        return _run_yosys_only(base, tools["yosys"], asic_dir)
+        return _run_yosys_only(base, tools["yosys"], asic_dir, eda_backend)
 
     if selected == "openlane":
         return base | {
@@ -206,9 +211,14 @@ def _select_tool(requested_tool: str, tools: dict[str, str]) -> str | None:
     return None
 
 
-def _run_yosys_only(base: dict[str, Any], yosys: str, asic_dir: Path) -> dict[str, Any]:
+def _run_yosys_only(
+    base: dict[str, Any],
+    yosys: str,
+    asic_dir: Path,
+    eda_backend: str | None,
+) -> dict[str, Any]:
     command = [yosys, "-s", "yosys_synth.ys"]
-    result = _run_command(command, asic_dir / "flow")
+    result = _run_command(command, asic_dir / "flow", eda_backend)
     report_path = asic_dir / "reports" / "yosys_synth.log"
     report_path.write_text(
         f"command: {' '.join(command)}\n\nSTDOUT:\n{result['stdout']}\n\nSTDERR:\n{result['stderr']}\n",
@@ -230,20 +240,8 @@ def _run_yosys_only(base: dict[str, Any], yosys: str, asic_dir: Path) -> dict[st
     }
 
 
-def _run_command(command: list[str], cwd: Path) -> dict[str, Any]:
-    completed = subprocess.run(
-        command,
-        cwd=str(cwd),
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    return {
-        "command": command,
-        "returncode": completed.returncode,
-        "stdout": completed.stdout,
-        "stderr": completed.stderr,
-    }
+def _run_command(command: list[str], cwd: Path, eda_backend: str | None) -> dict[str, Any]:
+    return run_eda_command(command, cwd, backend=eda_backend).to_dict()
 
 
 def _render_component_targets(graph: Graph) -> str:

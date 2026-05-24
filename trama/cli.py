@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .activity import ActivityError, evaluate_activity, write_activity_json
@@ -20,12 +21,30 @@ from .synthesis import (
     write_post_synth_equivalence_json,
     write_synthesis_json,
 )
+from .toolchain import discover_toolchain, render_toolchain_summary, write_toolchain_report
 
 
 def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv and argv[0] == "doctor":
+        argv = ["--doctor", *argv[1:]]
     parser = argparse.ArgumentParser(prog="trama", description="TRAMA prototype compiler")
-    parser.add_argument("source", help="Path to a .trama source file")
+    parser.add_argument("source", nargs="?", help="Path to a .trama source file")
     parser.add_argument("--entry", help="Entry function to compile")
+    parser.add_argument("--doctor", action="store_true", help="Inspect the local EDA toolchain and exit")
+    parser.add_argument(
+        "--toolchain-report",
+        nargs="?",
+        const="build/toolchain",
+        help="Write a toolchain doctor JSON report and exit when no source is provided",
+    )
+    parser.add_argument(
+        "--eda-backend",
+        choices=["native", "wsl", "auto"],
+        default=None,
+        help="EDA execution backend selection",
+    )
     parser.add_argument("--simulate", help="Path to a JSON input fixture for abstract TNet simulation")
     parser.add_argument("--hdl-sim", action="store_true", help="Run generated HDL simulation when a simulator is available")
     parser.add_argument("--equivalence", action="store_true", help="Write HDL/TNet observable equivalence report")
@@ -33,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--formal", action="store_true", help="Generate and run formal checks when a supported tool is available")
     parser.add_argument("--require-formal", action="store_true", help="Fail if formal checks cannot run")
     parser.add_argument("--formal-depth", type=int, default=20, help="Bounded formal check depth")
+    parser.add_argument("--formal-timeout", type=int, default=120, help="Formal command timeout in seconds")
     parser.add_argument("--asic-flow", action="store_true", help="Generate ASIC-flow project artifacts and run a supported flow when available")
     parser.add_argument("--require-asic-flow", action="store_true", help="Fail if ASIC flow cannot run successfully")
     parser.add_argument(
@@ -59,6 +79,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-steps", type=int, default=1000, help="Maximum abstract simulation steps")
     parser.add_argument("-o", "--out", default="build/trama", help="Output directory")
     args = parser.parse_args(argv)
+
+    if args.doctor or (args.toolchain_report and args.source is None):
+        report = discover_toolchain(backend=args.eda_backend)
+        output = Path(args.toolchain_report or args.out)
+        path = output if output.suffix == ".json" else output / "toolchain.json"
+        write_toolchain_report(path, report)
+        print(render_toolchain_summary(report), end="")
+        print(f"toolchain report: {path}")
+        return 0
+
+    if args.source is None:
+        parser.error("source is required unless --doctor or --toolchain-report is used")
 
     source_path = Path(args.source)
     out_dir = Path(args.out)
@@ -145,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
             source_file=str(source_path),
             entry=args.entry or graph.function,
             require_hdl_sim=args.require_hdl_sim,
+            eda_backend=args.eda_backend,
         )
         report.hdl_equivalence = equivalence
         write_equivalence_json(out_dir / "equivalence.json", equivalence)
@@ -158,6 +191,8 @@ def main(argv: list[str] | None = None) -> int:
             entry=args.entry or graph.function,
             depth=args.formal_depth,
             require_formal=args.require_formal,
+            eda_backend=args.eda_backend,
+            timeout=args.formal_timeout,
         )
         report.formal_result = formal_result
         write_formal_json(out_dir / "formal.json", formal_result)
@@ -180,6 +215,7 @@ def main(argv: list[str] | None = None) -> int:
             top_name=args.asic_top,
             clockless=args.asic_clockless == "true",
             require_asic_flow=args.require_asic_flow,
+            eda_backend=args.eda_backend,
         )
         report.asic_flow = asic_flow
         write_asic_flow_json(out_dir / "asic" / "reports" / "asic_flow.json", asic_flow)
@@ -200,6 +236,7 @@ def main(argv: list[str] | None = None) -> int:
             require_synth=args.require_synth,
             post_synth_sim=args.post_synth_sim,
             require_post_synth_sim=args.require_post_synth_sim,
+            eda_backend=args.eda_backend,
         )
         report.synthesis_result = synthesis_result
         write_synthesis_json(
@@ -237,7 +274,13 @@ def main(argv: list[str] | None = None) -> int:
             "formal: "
             f"status={formal_result.get('status')}, tool={formal_result.get('selected_tool')}"
         )
-        if args.require_formal and formal_result.get("status") in {"skipped", "failed", "inconclusive"}:
+        if args.require_formal and formal_result.get("status") in {
+            "skipped",
+            "skipped_tool_missing",
+            "failed",
+            "inconclusive",
+            "timeout",
+        }:
             print(f"required formal check did not pass: {formal_result.get('reason')}")
             return 1
     if asic_flow is not None:

@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -12,12 +11,12 @@ from .hdl_sim import (
     HDL_OBSERVABLE_PREFIX,
     compare_observables,
     discover_hdl_simulator,
-    eda_runtime_env,
     normalize_hdl_observables,
     normalize_tnet_observables,
 )
 from .model import Graph
 from .simulator import SimulationResult
+from .toolchain import resolve_tool, run_eda_command, runtime_metadata
 
 
 SYNTHESIS_LIMITATIONS = [
@@ -28,12 +27,12 @@ SYNTHESIS_LIMITATIONS = [
 ]
 
 
-def discover_synthesis_tools() -> dict[str, str]:
+def discover_synthesis_tools(eda_backend: str | None = None) -> dict[str, str]:
     tools: dict[str, str] = {}
     for name in ("yosys", "iverilog", "vvp"):
-        executable = shutil.which(name)
-        if executable:
-            tools[name] = executable
+        info = resolve_tool(name, backend=eda_backend, include_version=False)
+        if info.available and info.path:
+            tools[name] = info.path
     return tools
 
 
@@ -46,6 +45,7 @@ def run_synthesis_validation(
     require_synth: bool = False,
     post_synth_sim: bool = False,
     require_post_synth_sim: bool = False,
+    eda_backend: str | None = None,
 ) -> dict[str, Any]:
     asic_dir = out_dir / "asic"
     synth_dir = asic_dir / "synth"
@@ -53,7 +53,8 @@ def run_synthesis_validation(
     synth_dir.mkdir(parents=True, exist_ok=True)
     reports_dir.mkdir(parents=True, exist_ok=True)
 
-    tools = discover_synthesis_tools()
+    tools = discover_synthesis_tools(eda_backend)
+    yosys_info = resolve_tool("yosys", backend=eda_backend)
     selected = "yosys" if "yosys" in tools else None
     base: dict[str, Any] = {
         "source_file": source_file,
@@ -77,6 +78,10 @@ def run_synthesis_validation(
         "area_stat_summary": {},
         "limitations": SYNTHESIS_LIMITATIONS,
         "post_synth_equivalence": None,
+        "metadata": runtime_metadata(eda_backend, include_tools=False),
+        "tool_versions": {
+            "yosys": yosys_info.version if yosys_info.available else None,
+        },
     }
 
     if selected is None:
@@ -89,6 +94,7 @@ def run_synthesis_validation(
                 source_file,
                 entry,
                 reason="synthesized netlist unavailable",
+                eda_backend=eda_backend,
             )
         return result
 
@@ -106,11 +112,12 @@ def run_synthesis_validation(
                 source_file,
                 entry,
                 reason="synthesized netlist unavailable",
+                eda_backend=eda_backend,
             )
         return result
 
     command = [tools["yosys"], "-s", "yosys_synth.ys"]
-    run = _run_command(command, asic_dir / "flow")
+    run = _run_command(command, asic_dir / "flow", eda_backend)
     transcript = f"{run['stdout']}\n{run['stderr']}"
     parsed = parse_yosys_output(transcript)
     log_path = synth_dir / "yosys.log"
@@ -157,6 +164,7 @@ def run_synthesis_validation(
             source_file=source_file,
             entry=entry,
             netlist_path=netlist if netlist.exists() else None,
+            eda_backend=eda_backend,
         )
 
     return result
@@ -208,6 +216,7 @@ def run_post_synth_equivalence(
     source_file: str,
     entry: str | None,
     netlist_path: Path | None,
+    eda_backend: str | None = None,
 ) -> dict[str, Any]:
     if netlist_path is None or not netlist_path.exists():
         return post_synth_equivalence_skipped(
@@ -217,6 +226,7 @@ def run_post_synth_equivalence(
             source_file,
             entry,
             reason="synthesized netlist unavailable",
+            eda_backend=eda_backend,
         )
     if simulation is None:
         return post_synth_equivalence_skipped(
@@ -226,8 +236,9 @@ def run_post_synth_equivalence(
             source_file,
             entry,
             reason="TNet simulation was not run",
+            eda_backend=eda_backend,
         )
-    simulator = discover_hdl_simulator()
+    simulator = discover_hdl_simulator(eda_backend)
     if simulator is None:
         return post_synth_equivalence_skipped(
             graph,
@@ -236,6 +247,7 @@ def run_post_synth_equivalence(
             source_file,
             entry,
             reason="no HDL simulator found",
+            eda_backend=eda_backend,
         )
 
     asic_dir = out_dir / "asic"
@@ -247,7 +259,7 @@ def run_post_synth_equivalence(
         str(netlist_path.resolve()),
         str((out_dir / "tb.sv").resolve()),
     ]
-    compile_result = _run_command(compile_command, out_dir)
+    compile_result = _run_command(compile_command, out_dir, simulator.backend)
     run_result: dict[str, Any] | None = None
     raw_hdl: dict[str, Any] | None = None
     differences: list[dict[str, Any]] = []
@@ -256,7 +268,7 @@ def run_post_synth_equivalence(
     reason = "post-synthesis HDL compile failed"
     if compile_result["returncode"] == 0:
         run_command = simulator.run_command + [str(output.resolve())]
-        run_result = _run_command(run_command, out_dir)
+        run_result = _run_command(run_command, out_dir, simulator.backend)
         raw_hdl = _parse_observables(run_result.get("stdout", ""))
         hdl_observables = normalize_hdl_observables(raw_hdl)
         tnet_observables = normalize_tnet_observables(simulation)
@@ -273,12 +285,15 @@ def run_post_synth_equivalence(
         "reason": reason,
         "netlist_path": str(netlist_path),
         "simulator": simulator.name,
+        "backend": simulator.backend,
+        "tool_version": simulator.version,
         "commands_run": [compile_command] + ([run_result["command"]] if run_result else []),
         "compile": compile_result,
         "run": run_result,
         "match": match,
         "differences": differences,
         "limitations": SYNTHESIS_LIMITATIONS,
+        "metadata": runtime_metadata(eda_backend, include_tools=False),
     }
 
 
@@ -289,6 +304,7 @@ def post_synth_equivalence_skipped(
     source_file: str,
     entry: str | None,
     reason: str,
+    eda_backend: str | None = None,
 ) -> dict[str, Any]:
     return {
         "source_file": source_file,
@@ -302,6 +318,7 @@ def post_synth_equivalence_skipped(
         "match": None,
         "differences": [],
         "limitations": SYNTHESIS_LIMITATIONS,
+        "metadata": runtime_metadata(eda_backend, include_tools=False),
     }
 
 
@@ -312,18 +329,5 @@ def _parse_observables(stdout: str) -> dict[str, Any] | None:
     return None
 
 
-def _run_command(command: list[str], cwd: Path) -> dict[str, Any]:
-    completed = subprocess.run(
-        command,
-        cwd=str(cwd),
-        env=eda_runtime_env(command),
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    return {
-        "command": command,
-        "returncode": completed.returncode,
-        "stdout": completed.stdout,
-        "stderr": completed.stderr,
-    }
+def _run_command(command: list[str], cwd: Path, eda_backend: str | None = None) -> dict[str, Any]:
+    return run_eda_command(command, cwd, backend=eda_backend).to_dict()

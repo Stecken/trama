@@ -1,5 +1,9 @@
 # TRAMA v1.0 Formal Check Harness
 
+See also [FORMAL_VERIFICATION.md](FORMAL_VERIFICATION.md) for the v1.5 formal
+lifecycle, WSL/backend selection, timeout handling, and `skipped_tool_missing`
+status.
+
 TRAMA v1.0 turns emitted property obligations into a reproducible formal-check flow. A formal check is an executable attempt to discharge generated local obligations against generated monitor harnesses using an external formal tool when one is available.
 
 The v1.0 harness is intentionally modest. It does not claim full asynchronous chip correctness. It connects documented operator obligations, generated monitor skeletons, and machine-readable check results so a build can say which obligations were checked, assumed, covered, failed, skipped, or left inconclusive.

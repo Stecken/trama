@@ -9,6 +9,7 @@ from . import __version__
 from .diagnostics import TramaError
 from .model import Graph
 from .simulator import SimulationResult
+from .toolchain import runtime_metadata
 
 
 ACTIVITY_LIMITATIONS = [
@@ -139,6 +140,7 @@ def evaluate_activity(
         "estimated_activity_score": approximate_switching_activity,
         "vcd_activity": vcd_activity,
         "limitations": ACTIVITY_LIMITATIONS,
+        "metadata": runtime_metadata(None, include_tools=False),
     }
 
 

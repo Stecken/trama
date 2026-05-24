@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -11,6 +8,7 @@ from typing import Any
 from . import __version__
 from .model import Graph
 from .simulator import SimulationResult
+from .toolchain import eda_runtime_env, resolve_tool, run_eda_command, runtime_metadata
 
 
 HDL_OBSERVABLE_PREFIX = "TRAMA_HDL_OBSERVABLES_JSON:"
@@ -25,16 +23,20 @@ class HDLSimulator:
     name: str
     compile_command: list[str]
     run_command: list[str]
+    backend: str = "native"
+    version: str | None = None
 
 
-def discover_hdl_simulator() -> HDLSimulator | None:
-    iverilog = shutil.which("iverilog")
-    vvp = shutil.which("vvp")
-    if iverilog and vvp:
+def discover_hdl_simulator(eda_backend: str | None = None) -> HDLSimulator | None:
+    iverilog = resolve_tool("iverilog", backend=eda_backend)
+    vvp = resolve_tool("vvp", backend=eda_backend)
+    if iverilog.available and vvp.available and iverilog.path and vvp.path:
         return HDLSimulator(
             name="iverilog",
-            compile_command=[iverilog],
-            run_command=[vvp],
+            compile_command=[iverilog.path],
+            run_command=[vvp.path],
+            backend=iverilog.backend or "native",
+            version=iverilog.version,
         )
     return None
 
@@ -92,6 +94,7 @@ def run_hdl_equivalence(
     source_file: str,
     entry: str | None,
     require_hdl_sim: bool = False,
+    eda_backend: str | None = None,
 ) -> dict[str, Any]:
     tnet_observables = normalize_tnet_observables(simulation)
     base = {
@@ -110,12 +113,13 @@ def run_hdl_equivalence(
             "cycle-by-cycle timing is not compared",
             "post-synthesis and physical timing behavior are not proven",
         ],
+        "metadata": runtime_metadata(eda_backend, include_tools=False),
     }
 
     if simulation is None:
         return base | {"reason": "TNet simulation was not run"}
 
-    simulator = discover_hdl_simulator()
+    simulator = discover_hdl_simulator(eda_backend)
     if simulator is None:
         if require_hdl_sim:
             return base | {"reason": "no HDL simulator found"}
@@ -141,6 +145,8 @@ def run_hdl_equivalence(
     return base | {
         "hdl_simulation_summary": {
             "simulator": simulator.name,
+            "backend": simulator.backend,
+            "tool_version": simulator.version,
             "compile": compile_result,
             "run": run_result,
             "observables": hdl_observables,
@@ -168,77 +174,16 @@ def _run_iverilog(simulator: HDLSimulator, out_dir: Path) -> dict[str, Any]:
     if component_library.exists():
         command.append(str(component_library.resolve()))
     command.append(str((out_dir / "tb.sv").resolve()))
-    return _run_command(command, out_dir)
+    return _run_command(command, out_dir, simulator.backend)
 
 
 def _run_vvp(simulator: HDLSimulator, out_dir: Path) -> dict[str, Any]:
     command = simulator.run_command + [str((out_dir / "hdl_sim.out").resolve())]
-    return _run_command(command, out_dir)
+    return _run_command(command, out_dir, simulator.backend)
 
 
-def _run_command(command: list[str], cwd: Path) -> dict[str, Any]:
-    completed = subprocess.run(
-        command,
-        cwd=str(cwd),
-        env=eda_runtime_env(command),
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    return {
-        "command": command,
-        "returncode": completed.returncode,
-        "stdout": completed.stdout,
-        "stderr": completed.stderr,
-    }
-
-
-def eda_runtime_env(command: list[str]) -> dict[str, str]:
-    """Return an environment with tool runtime directories on PATH.
-
-    Some Windows package-manager shims launch helper binaries that need DLLs
-    from the package's own bin directory. Keeping this local to EDA subprocesses
-    avoids depending on the user's interactive shell being refreshed.
-    """
-    env = os.environ.copy()
-    path_entries = _runtime_path_entries(command)
-    if path_entries:
-        env["PATH"] = os.pathsep.join(path_entries + [env.get("PATH", "")])
-    return env
-
-
-def _runtime_path_entries(command: list[str]) -> list[str]:
-    entries: list[str] = []
-    for raw in command:
-        executable = Path(raw)
-        name = executable.name.lower()
-        stem = executable.stem.lower()
-        if stem in {"iverilog", "vvp"}:
-            entries.extend(_scoop_app_bins(executable, "iverilog"))
-        elif stem.startswith("yosys"):
-            entries.extend(_scoop_app_bins(executable, "yosys"))
-        elif name in {"iverilog", "vvp", "iverilog.exe", "vvp.exe"}:
-            entries.extend(_scoop_app_bins(executable, "iverilog"))
-        elif name in {"yosys", "yosys.exe"}:
-            entries.extend(_scoop_app_bins(executable, "yosys"))
-    deduped: list[str] = []
-    for entry in entries:
-        if entry and entry not in deduped and Path(entry).exists():
-            deduped.append(entry)
-    return deduped
-
-
-def _scoop_app_bins(executable: Path, app: str) -> list[str]:
-    parts = [part.lower() for part in executable.parts]
-    if "scoop" not in parts:
-        return []
-    scoop_index = parts.index("scoop")
-    scoop_root = Path(*executable.parts[: scoop_index + 1])
-    candidates = [
-        scoop_root / "apps" / app / "current" / "bin",
-        scoop_root / "apps" / app / "current",
-    ]
-    return [str(candidate) for candidate in candidates]
+def _run_command(command: list[str], cwd: Path, eda_backend: str | None = None) -> dict[str, Any]:
+    return run_eda_command(command, cwd, backend=eda_backend).to_dict()
 
 
 def _parse_hdl_observables(stdout: str) -> dict[str, Any] | None:

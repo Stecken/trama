@@ -7,6 +7,7 @@ from typing import Any
 
 from . import __version__
 from .model import Graph, Node
+from .toolchain import runtime_metadata
 
 
 DEFAULT_ENERGY_MODEL = {
@@ -103,6 +104,7 @@ def estimate_energy(
             "RegFile read/write costs override generic service_call_cost",
         ],
         "limitations": ENERGY_LIMITATIONS,
+        "metadata": runtime_metadata(None, include_tools=False),
     }
 
 

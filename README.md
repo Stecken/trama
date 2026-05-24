@@ -68,6 +68,12 @@ plumbing. See
 TRAMA v1.4 adds traced activity metrics and abstract energy estimation. See
 [docs/ACTIVITY_AND_ENERGY_EVALUATION.md](docs/ACTIVITY_AND_ENERGY_EVALUATION.md).
 
+TRAMA v1.5 adds reproducible EDA toolchain diagnostics, optional WSL backend
+support, and a real formal-check lifecycle. See
+[docs/tooling/EDA_TOOLCHAIN.md](docs/tooling/EDA_TOOLCHAIN.md),
+[docs/tooling/WSL_UBUNTU_EDA.md](docs/tooling/WSL_UBUNTU_EDA.md), and
+[docs/FORMAL_VERIFICATION.md](docs/FORMAL_VERIFICATION.md).
+
 Run an example:
 
 ```powershell
@@ -85,6 +91,7 @@ python -m trama examples/minipipe.trama --formal -o build/minipipe_formal
 python -m trama examples/minipipe.trama --asic-flow -o build/minipipe_asic
 python -m trama examples/minipipe.trama --asic-flow --synth -o build/minipipe_synth
 python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json --activity --energy -o build/minipipe_energy
+python -m trama doctor --eda-backend auto -o build/toolchain
 ```
 
 Run tests:

@@ -31,8 +31,8 @@ class FormalHarnessTests(unittest.TestCase):
 
             self.assertEqual(code, 0)
             data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
-            self.assertEqual(data["status"], "skipped")
-            self.assertEqual(data["reason"], "no formal tool found")
+            self.assertEqual(data["status"], "skipped_tool_missing")
+            self.assertEqual(data["reason"], "no SymbiYosys formal tool found")
             self.assertIsNone(data["selected_tool"])
             self.assertTrue((out_dir / "formal" / "trama_formal.sby").exists())
             self.assertTrue((out_dir / "formal" / "properties_formal_top.sv").exists())
@@ -53,8 +53,8 @@ class FormalHarnessTests(unittest.TestCase):
 
             self.assertEqual(code, 1)
             data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
-            self.assertEqual(data["status"], "skipped")
-            self.assertEqual(data["reason"], "no formal tool found")
+            self.assertEqual(data["status"], "skipped_tool_missing")
+            self.assertEqual(data["reason"], "no SymbiYosys formal tool found")
 
     def test_report_includes_formal_check_harness_section(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -72,8 +72,8 @@ class FormalHarnessTests(unittest.TestCase):
             report = (out_dir / "report.txt").read_text(encoding="utf-8")
             self.assertIn("Formal Check Harness:", report)
             self.assertIn("run requested: yes", report)
-            self.assertIn("status: skipped", report)
-            self.assertIn("no formal tool found", report)
+            self.assertIn("status: skipped_tool_missing", report)
+            self.assertIn("no SymbiYosys formal tool found", report)
 
     def test_formal_property_registry_lists_categories(self) -> None:
         graph = lower_program(
@@ -114,6 +114,27 @@ class FormalHarnessTests(unittest.TestCase):
         self.assertEqual(parse_formal_status("Status: failed\nASSERT_X failed", 1), "failed")
         self.assertEqual(parse_formal_status("DONE (PASS, rc=0)", 0), "passed")
         self.assertEqual(parse_formal_status("solver stopped without classification", None), "inconclusive")
+
+    def test_formal_json_contains_v15_lifecycle_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "minipipe"
+            with patch("trama.formal.discover_formal_tools", return_value={}):
+                main(
+                    [
+                        str(ROOT / "examples" / "minipipe.trama"),
+                        "--formal",
+                        "--formal-timeout",
+                        "3",
+                        "-o",
+                        str(out_dir),
+                    ]
+                )
+
+            data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["formal_timeout"], 3)
+            self.assertIn("backend", data)
+            self.assertIn("metadata", data)
+            self.assertIn("properties", data)
 
 
 if __name__ == "__main__":

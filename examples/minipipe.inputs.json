@@ -1,0 +1,18 @@
+{
+  "instrs": [
+    { "op": "MovImm", "rd": 1, "imm": 10 },
+    { "op": "MovImm", "rd": 2, "imm": 20 },
+    { "op": "Add", "rd": 3, "rs1": 1, "rs2": 2 },
+    { "op": "AddImm", "rd": 4, "rs1": 3, "imm": 5 }
+  ],
+  "services": {
+    "regs0": {
+      "registers": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0
+      }
+    }
+  }
+}

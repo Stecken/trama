@@ -27,6 +27,9 @@ DOCUMENTED_SEMANTICS = {
     "commit_in_order.v0.7",
     "regfile.read.v0.7",
     "regfile.write.v0.7",
+    "decode.v0.8",
+    "read_operands.v0.8",
+    "execute_alu.v0.8",
 }
 
 SIMULATOR_SUPPORTED_SEMANTICS = {
@@ -44,6 +47,9 @@ SIMULATOR_SUPPORTED_SEMANTICS = {
     "commit_in_order.v0.7",
     "regfile.read.v0.7",
     "regfile.write.v0.7",
+    "decode.v0.8",
+    "read_operands.v0.8",
+    "execute_alu.v0.8",
 }
 
 

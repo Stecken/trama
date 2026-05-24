@@ -458,6 +458,85 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
             "effect type is Effect<Ack>",
         ),
     ),
+    "decode.v0.8": OperatorSemantics(
+        id="decode.v0.8",
+        operator="decode",
+        inputs_outputs="Stream<Instr> -> Stream<DecodedInstr>",
+        token_consumption="Consumes exactly one instruction token per firing.",
+        token_production="Produces exactly one decoded instruction token per input instruction.",
+        ordering="Preserves instruction order.",
+        backpressure="Propagates downstream backpressure upstream.",
+        capacity="Introduces no hidden unbounded storage.",
+        safety=(
+            "one decoded token per instruction",
+            "unknown opcodes are rejected by the simulator",
+            "instruction order is preserved",
+        ),
+        liveness="If input is available and downstream accepts, decode eventually produces a decoded token.",
+        obligations=(
+            "DECODE_PRODUCES_ONE_DECODED_INSTR",
+            "PIPELINE_PRESERVES_INSTRUCTION_ORDER",
+        ),
+        lowering_tests=(
+            "decode lowers to Decode",
+            "output payload is DecodedInstr",
+            "semantics metadata is decode.v0.8",
+        ),
+    ),
+    "read_operands.v0.8": OperatorSemantics(
+        id="read_operands.v0.8",
+        operator="read_operands",
+        inputs_outputs="Stream<DecodedInstr> plus RegFile -> Stream<Operands>",
+        token_consumption="Consumes exactly one decoded instruction token per firing.",
+        token_production="Produces exactly one operands token per decoded instruction.",
+        ordering="Preserves instruction order and reads committed RegFile state.",
+        backpressure="Propagates downstream backpressure upstream and waits for prior writeback in the MVP simulator.",
+        capacity="Introduces no hidden unbounded storage.",
+        safety=(
+            "consumes decoded instruction",
+            "reads current committed registers",
+            "instruction order is preserved",
+        ),
+        liveness="If prior writebacks complete and downstream accepts, operand read eventually produces operands.",
+        obligations=(
+            "READ_OPERANDS_CONSUMES_DECODED_INSTR",
+            "READ_OPERANDS_RETURNS_CURRENT_COMMITTED_REGS",
+            "PIPELINE_PRESERVES_INSTRUCTION_ORDER",
+        ),
+        lowering_tests=(
+            "read_operands lowers to ReadOperands",
+            "service_id metadata is present",
+            "output payload is Operands",
+        ),
+    ),
+    "execute_alu.v0.8": OperatorSemantics(
+        id="execute_alu.v0.8",
+        operator="execute_alu",
+        inputs_outputs="Stream<Operands> -> Stream<ExecResult>",
+        token_consumption="Consumes exactly one operands token per firing.",
+        token_production="Produces exactly one execution result token per operands token.",
+        ordering="Preserves instruction order.",
+        backpressure="Propagates downstream backpressure upstream.",
+        capacity="Introduces no hidden unbounded storage.",
+        safety=(
+            "one execution result per operands token",
+            "execution result is speculative before commit",
+            "instruction order is preserved",
+        ),
+        liveness="If input is available and downstream accepts, ALU execution eventually produces a result.",
+        obligations=(
+            "EXECUTE_ALU_PRODUCES_ONE_EXEC_RESULT",
+            "EXEC_RESULT_IS_SPECULATIVE_BEFORE_COMMIT",
+            "PIPELINE_WRITEBACK_REQUIRES_COMMITTED",
+            "PIPELINE_PRESERVES_INSTRUCTION_ORDER",
+            "MINIPIPE_FINAL_STATE_MATCHES_SEQUENTIAL_SEMANTICS",
+        ),
+        lowering_tests=(
+            "execute_alu lowers to ExecuteAlu",
+            "output payload is ExecResult",
+            "semantics metadata is execute_alu.v0.8",
+        ),
+    ),
 }
 
 
@@ -559,6 +638,22 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("regfile.write.v0.7", "REGFILE_WRITE_UPDATES_ARCH_STATE_IN_ORDER", "safety", "RegFile.write updates architectural state in accepted request order", "regfile_write_updates_arch_state_in_order"),
         _spec("regfile.write.v0.7", "REGFILE_SERVICE_CALLS_ARE_ORDERED", "safety", "RegFile service calls share one ordering domain per instance", "regfile_service_calls_are_ordered"),
     ),
+    "decode.v0.8": (
+        _spec("decode.v0.8", "DECODE_PRODUCES_ONE_DECODED_INSTR", "safety", "decode produces exactly one DecodedInstr token per Instr token", "decode_produces_one_decoded_instr"),
+        _spec("decode.v0.8", "PIPELINE_PRESERVES_INSTRUCTION_ORDER", "safety", "pipeline stage preserves instruction token order", "pipeline_preserves_instruction_order"),
+    ),
+    "read_operands.v0.8": (
+        _spec("read_operands.v0.8", "READ_OPERANDS_CONSUMES_DECODED_INSTR", "safety", "operand read consumes exactly one DecodedInstr token", "read_operands_consumes_decoded_instr"),
+        _spec("read_operands.v0.8", "READ_OPERANDS_RETURNS_CURRENT_COMMITTED_REGS", "safety", "operand read observes current committed RegFile state", "read_operands_returns_current_committed_regs"),
+        _spec("read_operands.v0.8", "PIPELINE_PRESERVES_INSTRUCTION_ORDER", "safety", "pipeline stage preserves instruction token order", "pipeline_preserves_instruction_order"),
+    ),
+    "execute_alu.v0.8": (
+        _spec("execute_alu.v0.8", "EXECUTE_ALU_PRODUCES_ONE_EXEC_RESULT", "safety", "ALU execution produces one ExecResult token per Operands token", "execute_alu_produces_one_exec_result"),
+        _spec("execute_alu.v0.8", "EXEC_RESULT_IS_SPECULATIVE_BEFORE_COMMIT", "safety", "execution results must pass through speculative tagging before commit", "exec_result_is_speculative_before_commit"),
+        _spec("execute_alu.v0.8", "PIPELINE_WRITEBACK_REQUIRES_COMMITTED", "safety", "pipeline writeback is allowed only after commit", "pipeline_writeback_requires_committed"),
+        _spec("execute_alu.v0.8", "PIPELINE_PRESERVES_INSTRUCTION_ORDER", "safety", "pipeline stage preserves instruction token order", "pipeline_preserves_instruction_order"),
+        _spec("execute_alu.v0.8", "MINIPIPE_FINAL_STATE_MATCHES_SEQUENTIAL_SEMANTICS", "safety", "minipipe final state matches the sequential reference interpreter", "minipipe_final_state_matches_sequential_semantics", severity="report_only"),
+    ),
 }
 
 
@@ -585,6 +680,12 @@ def semantics_for_node(node: Node) -> OperatorSemantics | None:
         return OPERATOR_SEMANTICS["speculative_tag.v0.7"]
     if node.kind == "Commit":
         return OPERATOR_SEMANTICS["commit_in_order.v0.7"]
+    if node.kind == "Decode":
+        return OPERATOR_SEMANTICS["decode.v0.8"]
+    if node.kind == "ReadOperands":
+        return OPERATOR_SEMANTICS["read_operands.v0.8"]
+    if node.kind == "ExecuteAlu":
+        return OPERATOR_SEMANTICS["execute_alu.v0.8"]
     if node.kind == "ServiceCall":
         if node.metadata.get("service_type") == "Counter" and node.metadata.get("method") == "inc":
             return OPERATOR_SEMANTICS["counter.inc.v0.6"]

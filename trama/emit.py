@@ -182,6 +182,51 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
     else:
         lines.append("  writes requiring committed values: none")
 
+    minipipe_nodes = [
+        node for node in graph.nodes if node.kind in {"Decode", "ReadOperands", "ExecuteAlu"}
+    ]
+    if minipipe_nodes:
+        lines.extend(["", "Minimal Execution Pipeline:"])
+        lines.append(
+            "  instruction operators used: "
+            + ", ".join(f"{node.id}:{node.metadata.get('semantics')}" for node in minipipe_nodes)
+        )
+        reads = [node for node in graph.nodes if node.kind == "ReadOperands"]
+        writes = [
+            node
+            for node in graph.nodes
+            if node.kind == "ServiceCall"
+            and node.metadata.get("service_type") == "RegFile"
+            and node.metadata.get("method") == "write"
+        ]
+        lines.append(
+            "  RegFile reads: "
+            + (", ".join(f"{node.id}:{node.metadata.get('service_id')}" for node in reads) if reads else "none")
+        )
+        lines.append(
+            "  RegFile writes: "
+            + (", ".join(f"{node.id}:{node.metadata.get('service_id')}" for node in writes) if writes else "none")
+        )
+        has_spec = any(node.kind == "SpeculativeTag" for node in graph.nodes)
+        has_commit = any(node.kind == "Commit" for node in graph.nodes)
+        lines.append(
+            "  speculative/committed path: "
+            + ("present" if has_spec and has_commit and writes else "incomplete")
+        )
+        if report.simulation is None:
+            lines.append("  sequential reference comparison: not run")
+        else:
+            lines.append(
+                "  sequential reference comparison: "
+                + ("passed" if report.simulation.reference_match else "failed")
+            )
+            if report.simulation.final_register_state:
+                lines.append(f"  final state: {report.simulation.final_register_state}")
+            if report.simulation.reference_final_register_state:
+                lines.append(
+                    f"  reference final state: {report.simulation.reference_final_register_state}"
+                )
+
     if report.obligation_coverage:
         lines.extend(["", "Obligation Coverage:"])
         for coverage in report.obligation_coverage:
@@ -246,6 +291,17 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                     f"    step {entry['step']}: {entry['node']} "
                     f"{entry['input_state']}->{entry['output_state']}"
                 )
+        if simulation.instruction_trace:
+            lines.append("  instruction trace:")
+            for entry in simulation.instruction_trace:
+                lines.append(f"    step {entry['step']}: {entry['instr']}")
+        if simulation.execution_trace:
+            lines.append("  execution trace:")
+            for entry in simulation.execution_trace:
+                lines.append(f"    step {entry['step']}: {entry['exec_result']}")
+        if simulation.reference_final_register_state:
+            lines.append(f"  reference final register state: {simulation.reference_final_register_state}")
+            lines.append(f"  reference match: {simulation.reference_match}")
 
     lines.extend(["", "Cycles:"])
     if report.cycles:
@@ -475,6 +531,16 @@ def _emit_obligation_property(
     prop_name = _sv_ident(f"{node.id}_{obligation.sva_monitor_name}")
     expression = _obligation_expression(node, obligation.obligation_id, input_channels, output_channels)
     assertion = _sva_severity(obligation.severity)
+    if obligation.severity == "report_only":
+        return [
+            f"  // TRAMA_OBLIGATION: {obligation.obligation_id}",
+            f"  // operator: {obligation.semantic_version}",
+            f"  // node: {node.id}",
+            f"  // kind: {obligation.obligation_kind}",
+            f"  // intent: {obligation.natural_language_description}",
+            "  // severity: report_only",
+            "",
+        ]
     return [
         f"  // TRAMA_OBLIGATION: {obligation.obligation_id}",
         f"  // operator: {obligation.semantic_version}",
@@ -645,6 +711,23 @@ def _obligation_expression(
     if obligation == "REGFILE_READ_RETURNS_CURRENT_COMMITTED_STATE":
         return output_event + " |-> 1'b1"
     if obligation == "REGFILE_SERVICE_CALLS_ARE_ORDERED":
+        return "1'b1"
+
+    if obligation == "DECODE_PRODUCES_ONE_DECODED_INSTR":
+        return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
+    if obligation == "READ_OPERANDS_CONSUMES_DECODED_INSTR":
+        return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
+    if obligation == "READ_OPERANDS_RETURNS_CURRENT_COMMITTED_REGS":
+        return "1'b1"
+    if obligation == "EXECUTE_ALU_PRODUCES_ONE_EXEC_RESULT":
+        return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
+    if obligation == "EXEC_RESULT_IS_SPECULATIVE_BEFORE_COMMIT":
+        return "1'b1"
+    if obligation == "PIPELINE_WRITEBACK_REQUIRES_COMMITTED":
+        return "1'b1"
+    if obligation == "PIPELINE_PRESERVES_INSTRUCTION_ORDER":
+        return f"{node_id}_output_tokens_seen <= {node_id}_input_0_tokens_seen"
+    if obligation == "MINIPIPE_FINAL_STATE_MATCHES_SEQUENTIAL_SEMANTICS":
         return "1'b1"
 
     return "1'b1"

@@ -68,6 +68,9 @@ Obligations are attached to semantic versions such as:
 - `commit_in_order.v0.7`
 - `regfile.read.v0.7`
 - `regfile.write.v0.7`
+- `decode.v0.8`
+- `read_operands.v0.8`
+- `execute_alu.v0.8`
 
 The registry entry for each obligation records:
 
@@ -126,6 +129,7 @@ entries:
 - merge decision when applicable
 - service-call state transition when applicable
 - commit transition when applicable
+- instruction decode/read/execute stage event when applicable
 
 The simulator also performs runtime invariant checks that mirror obligation
 intent where the abstract execution model can observe it. These checks validate

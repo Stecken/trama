@@ -8,6 +8,13 @@ from typing import Any, Callable
 
 from .diagnostics import TramaError
 from .model import Channel, Graph, Node
+from .reference import (
+    ReferenceError,
+    decode_instruction,
+    execute_minipipe_reference,
+    execute_operands,
+    read_operands as reference_read_operands,
+)
 
 
 class SimulationError(TramaError):
@@ -59,9 +66,14 @@ class SimulationState:
     input_offsets: dict[str, int]
     outputs: dict[str, list[Token]]
     service_states: dict[str, Any]
+    initial_service_states: dict[str, Any]
     service_call_trace: list[dict[str, Any]]
     regfile_call_trace: list[dict[str, Any]]
     commit_trace: list[dict[str, Any]]
+    instruction_trace: list[dict[str, Any]]
+    decoded_trace: list[dict[str, Any]]
+    operand_read_trace: list[dict[str, Any]]
+    execution_trace: list[dict[str, Any]]
     next_token_id: int
     step_count: int = 0
 
@@ -82,6 +94,12 @@ class SimulationResult:
     service_call_trace: list[dict[str, Any]] = field(default_factory=list)
     regfile_call_trace: list[dict[str, Any]] = field(default_factory=list)
     commit_trace: list[dict[str, Any]] = field(default_factory=list)
+    instruction_trace: list[dict[str, Any]] = field(default_factory=list)
+    decoded_trace: list[dict[str, Any]] = field(default_factory=list)
+    operand_read_trace: list[dict[str, Any]] = field(default_factory=list)
+    execution_trace: list[dict[str, Any]] = field(default_factory=list)
+    reference_final_register_state: dict[str, dict[str, int]] = field(default_factory=dict)
+    reference_match: bool | None = None
     trace: list[dict[str, Any]] = field(default_factory=list)
     invariant_violations: list[str] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
@@ -102,6 +120,12 @@ class SimulationResult:
             "service_call_trace": self.service_call_trace,
             "regfile_call_trace": self.regfile_call_trace,
             "commit_trace": self.commit_trace,
+            "instruction_trace": self.instruction_trace,
+            "decoded_trace": self.decoded_trace,
+            "operand_read_trace": self.operand_read_trace,
+            "execution_trace": self.execution_trace,
+            "reference_final_register_state": self.reference_final_register_state,
+            "reference_match": self.reference_match,
             "trace": self.trace,
             "invariant_violations": self.invariant_violations,
             "messages": self.messages,
@@ -160,6 +184,11 @@ def simulate_tnet(
     quiesced = _is_quiesced(graph, state)
     if quiesced:
         stuck = False
+    final_register_state = _final_register_state(state)
+    reference_final_register_state = _reference_final_register_state(graph, state)
+    reference_match = None
+    if reference_final_register_state:
+        reference_match = final_register_state == reference_final_register_state
 
     return SimulationResult(
         outputs={
@@ -183,10 +212,16 @@ def simulate_tnet(
             for node_id, node_state in sorted(state.nodes.items())
         },
         final_service_state=dict(sorted(state.service_states.items())),
-        final_register_state=_final_register_state(state),
+        final_register_state=final_register_state,
         service_call_trace=state.service_call_trace,
         regfile_call_trace=state.regfile_call_trace,
         commit_trace=state.commit_trace,
+        instruction_trace=state.instruction_trace,
+        decoded_trace=state.decoded_trace,
+        operand_read_trace=state.operand_read_trace,
+        execution_trace=state.execution_trace,
+        reference_final_register_state=reference_final_register_state,
+        reference_match=reference_match,
         trace=trace_entries,
         invariant_violations=invariant_violations,
         messages=messages,
@@ -248,9 +283,14 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
         input_offsets=input_offsets,
         outputs=outputs,
         service_states=service_states,
+        initial_service_states=copy.deepcopy(service_states),
         service_call_trace=[],
         regfile_call_trace=[],
         commit_trace=[],
+        instruction_trace=[],
+        decoded_trace=[],
+        operand_read_trace=[],
+        execution_trace=[],
         next_token_id=next_token_id,
     )
 
@@ -279,6 +319,13 @@ def _fire_one_node(
                     )
             if node.kind == "Commit":
                 state.commit_trace.append(_make_commit_entry(node, before, after, step))
+            if node.kind == "Decode":
+                state.instruction_trace.append(_make_instruction_entry(node, before, after, step))
+                state.decoded_trace.append(_make_decoded_entry(node, before, after, step))
+            if node.kind == "ReadOperands":
+                state.operand_read_trace.append(_make_operand_read_entry(node, before, after, step))
+            if node.kind == "ExecuteAlu":
+                state.execution_trace.append(_make_execution_entry(node, before, after, step))
             state.nodes[node.id].firing_count += 1
             trace_entry = _make_trace_entry(node, before, after, step) if trace_enabled else None
             return True, trace_entry
@@ -298,6 +345,12 @@ def _try_fire_node(
         return _fire_output(graph, state, node)
     if node.kind == "Map":
         return _fire_map(graph, state, node, functions)
+    if node.kind == "Decode":
+        return _fire_decode(graph, state, node)
+    if node.kind == "ReadOperands":
+        return _fire_read_operands(graph, state, node)
+    if node.kind == "ExecuteAlu":
+        return _fire_execute_alu(graph, state, node)
     if node.kind == "SpeculativeTag":
         return _fire_speculative_tag(graph, state, node)
     if node.kind == "Commit":
@@ -346,6 +399,64 @@ def _fire_output(graph: Graph, state: SimulationState, node: Node) -> bool:
         return False
 
     state.outputs.setdefault(node.id, []).append(channel.pop())
+    return True
+
+
+def _fire_decode(graph: Graph, state: SimulationState, node: Node) -> bool:
+    in_channel, out_channel = _single_in_out(graph, state, node)
+    if in_channel is None or out_channel is None:
+        return False
+    if not in_channel.can_pop() or not out_channel.can_push():
+        return False
+
+    token = in_channel.pop()
+    try:
+        decoded = decode_instruction(token.value)
+    except ReferenceError as exc:
+        raise SimulationError(str(exc)) from exc
+    decoded["seq"] = token.id
+    decoded["instr"] = copy.deepcopy(token.value)
+    out_channel.push(_new_token(state, decoded))
+    return True
+
+
+def _fire_read_operands(graph: Graph, state: SimulationState, node: Node) -> bool:
+    in_channel, out_channel = _single_in_out(graph, state, node)
+    if in_channel is None or out_channel is None:
+        return False
+    if not in_channel.can_pop() or not out_channel.can_push():
+        return False
+
+    decoded = in_channel.queue[0].value
+    if not isinstance(decoded, dict) or "seq" not in decoded:
+        raise SimulationError(f"malformed decoded instruction: {decoded!r}")
+
+    service_id = str(node.metadata.get("service_id", ""))
+    prior_writes = _regfile_write_count(state, service_id)
+    if prior_writes < int(decoded["seq"]):
+        return False
+
+    in_channel.pop()
+    operands = reference_read_operands(decoded, _regfile_registers(state, service_id))
+    out_channel.push(_new_token(state, operands))
+    return True
+
+
+def _fire_execute_alu(graph: Graph, state: SimulationState, node: Node) -> bool:
+    in_channel, out_channel = _single_in_out(graph, state, node)
+    if in_channel is None or out_channel is None:
+        return False
+    if not in_channel.can_pop() or not out_channel.can_push():
+        return False
+
+    token = in_channel.pop()
+    try:
+        result = execute_operands(token.value)
+    except ReferenceError as exc:
+        raise SimulationError(str(exc)) from exc
+    result["seq"] = token.value.get("seq")
+    result["op"] = token.value.get("op")
+    out_channel.push(_new_token(state, result))
     return True
 
 
@@ -517,8 +628,15 @@ def _fire_service_call(graph: Graph, state: SimulationState, node: Node) -> bool
         return True
 
     if (service_type, method) == ("RegFile", "write"):
-        reg_id = str(node.metadata.get("register_id"))
-        value = int(_unwrap_tagged_value(token.value, "committed"))
+        committed = _unwrap_tagged_value(token.value, "committed")
+        if node.metadata.get("register_id_source") == "token.rd":
+            if not isinstance(committed, dict):
+                raise SimulationError("RegFile.write expected committed ExecResult")
+            reg_id = str(int(committed["rd"]))
+            value = int(committed["value"])
+        else:
+            reg_id = str(node.metadata.get("register_id"))
+            value = int(committed)
         registers = _regfile_registers(state, service_id)
         registers[reg_id] = value
         out_channel.push(_new_token(state, "Ack"))
@@ -678,6 +796,14 @@ def _regfile_registers(state: SimulationState, service_id: str) -> dict[str, int
     return registers
 
 
+def _regfile_write_count(state: SimulationState, service_id: str) -> int:
+    return sum(
+        1
+        for entry in state.regfile_call_trace
+        if entry.get("service_id") == service_id and entry.get("method") == "write"
+    )
+
+
 def _final_register_state(state: SimulationState) -> dict[str, dict[str, int]]:
     result: dict[str, dict[str, int]] = {}
     for service_id, service_state in state.service_states.items():
@@ -689,6 +815,28 @@ def _final_register_state(state: SimulationState) -> dict[str, dict[str, int]]:
                     for reg_id, value in sorted(registers.items(), key=lambda item: int(item[0]))
                 }
     return result
+
+
+def _reference_final_register_state(
+    graph: Graph,
+    state: SimulationState,
+) -> dict[str, dict[str, int]]:
+    if not any(node.kind == "ExecuteAlu" for node in graph.nodes):
+        return {}
+    if "instrs" not in state.input_tokens or "regs0" not in state.initial_service_states:
+        return {}
+
+    program = [copy.deepcopy(token.value) for token in state.input_tokens["instrs"]]
+    regs0_state = state.initial_service_states.get("regs0", {})
+    if not isinstance(regs0_state, dict):
+        return {}
+    initial_registers = regs0_state.get("registers", {})
+    if not isinstance(initial_registers, dict):
+        initial_registers = {}
+    try:
+        return {"regs0": execute_minipipe_reference(program, initial_registers)}
+    except ReferenceError as exc:
+        raise SimulationError(str(exc)) from exc
 
 
 def _single_in_out(
@@ -808,6 +956,12 @@ def _check_dynamic_simulator_invariants(
 
     if node.kind == "Map" and (len(consumed) != 1 or len(produced) != 1):
         raise SimulationError(f"{message}: map must consume one and produce one")
+    if node.kind == "Decode" and (len(consumed) != 1 or len(produced) != 1):
+        raise SimulationError(f"{message}: decode must consume one and produce one")
+    if node.kind == "ReadOperands" and (len(consumed) != 1 or len(produced) != 1):
+        raise SimulationError(f"{message}: read_operands must consume one and produce one")
+    if node.kind == "ExecuteAlu" and (len(consumed) != 1 or len(produced) != 1):
+        raise SimulationError(f"{message}: execute_alu must consume one and produce one")
     if node.kind == "SpeculativeTag":
         if len(consumed) != 1 or len(produced) != 1:
             raise SimulationError(f"{message}: speculative tag must consume one and produce one")
@@ -896,6 +1050,11 @@ def _make_trace_entry(
             "input_state": consumed[0]["value"].get("state") if consumed else None,
             "output_state": produced[0]["value"].get("state") if produced else None,
         }
+    if node.kind in {"Decode", "ReadOperands", "ExecuteAlu"} and produced:
+        entry["pipeline_stage"] = {
+            "seq": produced[0]["value"].get("seq") if isinstance(produced[0]["value"], dict) else None,
+            "stage": node.kind,
+        }
     return entry
 
 
@@ -930,12 +1089,17 @@ def _make_regfile_call_entry(
     consumed = _consumed_tokens(before, after)
     produced = _produced_tokens(before, after, node)
     service_id = str(node.metadata.get("service_id"))
-    reg_id = str(node.metadata.get("register_id"))
     before_registers = before["services"].get(service_id, {}).get("registers", {})
     after_registers = after["services"].get(service_id, {}).get("registers", {})
     value = None
+    reg_id = str(node.metadata.get("register_id", "0"))
     if node.metadata.get("method") == "write" and consumed:
-        value = _unwrap_tagged_value(consumed[0]["value"], "committed")
+        committed = _unwrap_tagged_value(consumed[0]["value"], "committed")
+        if node.metadata.get("register_id_source") == "token.rd":
+            reg_id = str(int(committed["rd"]))
+            value = int(committed["value"])
+        else:
+            value = int(committed)
     elif node.metadata.get("method") == "read" and produced:
         value = produced[0]["value"]
     return {
@@ -965,6 +1129,69 @@ def _make_commit_entry(
         "input_state": consumed[0]["value"].get("state") if consumed else None,
         "output_state": produced[0]["value"].get("state") if produced else None,
         "value": produced[0]["value"].get("value") if produced else None,
+    }
+
+
+def _make_instruction_entry(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    step: int,
+) -> dict[str, Any]:
+    consumed = _consumed_tokens(before, after)
+    produced = _produced_tokens(before, after, node)
+    return {
+        "step": step,
+        "node": node.id,
+        "instr": consumed[0]["value"] if consumed else None,
+        "decoded": produced[0]["value"] if produced else None,
+    }
+
+
+def _make_decoded_entry(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    step: int,
+) -> dict[str, Any]:
+    produced = _produced_tokens(before, after, node)
+    return {
+        "step": step,
+        "node": node.id,
+        "decoded": produced[0]["value"] if produced else None,
+    }
+
+
+def _make_operand_read_entry(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    step: int,
+) -> dict[str, Any]:
+    consumed = _consumed_tokens(before, after)
+    produced = _produced_tokens(before, after, node)
+    return {
+        "step": step,
+        "node": node.id,
+        "service_id": node.metadata.get("service_id"),
+        "decoded": consumed[0]["value"] if consumed else None,
+        "operands": produced[0]["value"] if produced else None,
+    }
+
+
+def _make_execution_entry(
+    node: Node,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    step: int,
+) -> dict[str, Any]:
+    consumed = _consumed_tokens(before, after)
+    produced = _produced_tokens(before, after, node)
+    return {
+        "step": step,
+        "node": node.id,
+        "operands": consumed[0]["value"] if consumed else None,
+        "exec_result": produced[0]["value"] if produced else None,
     }
 
 

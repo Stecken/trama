@@ -76,6 +76,9 @@ def analyze_effects_and_services(graph: Graph) -> EffectsReport:
 
         _check_architectural_state_hidden_write(report, node)
 
+        if node.kind == "ReadOperands":
+            _check_read_operands_node(report, graph, node)
+
         if not _is_service_call(node):
             continue
 
@@ -190,6 +193,21 @@ def _check_architectural_state_hidden_write(report: EffectsReport, node: Node) -
     )
     if re.search(r"\bregs0\s*\.\s*write\s*\(", text):
         report.errors.append(f"{node.id}: architectural state write outside service_call")
+
+
+def _check_read_operands_node(report: EffectsReport, graph: Graph, node: Node) -> None:
+    service_id = _metadata_string(node, "service_id")
+    if not service_id:
+        report.errors.append(f"{node.id}: read_operands requires service_id metadata")
+        return
+    if service_id not in graph.service_instances:
+        report.errors.append(f"{node.id}: read_operands uses undeclared service {service_id!r}")
+        return
+    if graph.service_instances.get(service_id) != "RegFile":
+        report.errors.append(f"{node.id}: read_operands requires a RegFile service")
+        return
+    if service_id not in report.architectural_state_services:
+        report.architectural_state_services.append(service_id)
 
 
 def _is_state_writing_service_call(node: Node | None) -> bool:

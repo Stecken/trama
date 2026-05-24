@@ -38,7 +38,7 @@ class GraphBuilder:
             for param in function.params
             if param.type.strip() in SERVICE_TYPES
         }
-        if re.search(r"\bregs0\s*\.", function.body):
+        if re.search(r"\bregs0\b", function.body):
             self.service_instances.setdefault("regs0", "RegFile")
 
     def add_node(
@@ -362,6 +362,10 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
     step = step.strip()
     if step == "commit_in_order":
         return _lower_commit_in_order(builder, current)
+    if step == "decode":
+        return _lower_decode(builder, current)
+    if step == "execute_alu":
+        return _lower_execute_alu(builder, current)
 
     call = parse_call(step)
     if not call:
@@ -462,7 +466,85 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
         builder.connect(current, node.id, "in")
         return Endpoint(node.id, "out", response_type)
 
+    if name == "decode":
+        if args:
+            raise LoweringError("decode takes no arguments in v0.8")
+        return _lower_decode(builder, current)
+
+    if name == "read_operands":
+        return _lower_read_operands(builder, current, args)
+
+    if name == "execute_alu":
+        if args:
+            raise LoweringError("execute_alu takes no arguments in v0.8")
+        return _lower_execute_alu(builder, current)
+
     raise LoweringError(f"unsupported pipeline operator: {name}")
+
+
+def _lower_decode(builder: GraphBuilder, current: Endpoint) -> Endpoint:
+    if current.payload_type != "Instr":
+        raise LoweringError(f"decode requires Stream<Instr>, found Stream<{current.payload_type}>")
+    node = builder.add_node(
+        "Decode",
+        inputs=["in"],
+        outputs=["out"],
+        metadata={"semantics": "decode.v0.8"},
+        preferred_id=builder._next_node_id("decode"),
+    )
+    builder.connect(current, node.id, "in")
+    return Endpoint(node.id, "out", "DecodedInstr")
+
+
+def _lower_read_operands(
+    builder: GraphBuilder,
+    current: Endpoint,
+    args: list[str],
+) -> Endpoint:
+    if current.payload_type != "DecodedInstr":
+        raise LoweringError(
+            f"read_operands requires Stream<DecodedInstr>, found Stream<{current.payload_type}>"
+        )
+    if len(args) != 1:
+        raise LoweringError("read_operands expects one RegFile service id")
+    service_id = args[0].strip()
+    if service_id not in builder.service_instances:
+        raise LoweringError(f"read_operands uses undeclared RegFile service {service_id!r}")
+    if builder.service_instances[service_id] != "RegFile":
+        raise LoweringError("read_operands requires a RegFile service")
+
+    node = builder.add_node(
+        "ReadOperands",
+        inputs=["in"],
+        outputs=["out"],
+        metadata={
+            "semantics": "read_operands.v0.8",
+            "service_id": service_id,
+            "service_type": "RegFile",
+            "method": "read_operands",
+            "ordering_domain": f"service:{service_id}",
+            "architectural_state": True,
+        },
+        preferred_id=builder._next_node_id("read_operands"),
+    )
+    builder.connect(current, node.id, "in")
+    return Endpoint(node.id, "out", "Operands")
+
+
+def _lower_execute_alu(builder: GraphBuilder, current: Endpoint) -> Endpoint:
+    if current.payload_type != "Operands":
+        raise LoweringError(
+            f"execute_alu requires Stream<Operands>, found Stream<{current.payload_type}>"
+        )
+    node = builder.add_node(
+        "ExecuteAlu",
+        inputs=["in"],
+        outputs=["out"],
+        metadata={"semantics": "execute_alu.v0.8"},
+        preferred_id=builder._next_node_id("execute_alu"),
+    )
+    builder.connect(current, node.id, "in")
+    return Endpoint(node.id, "out", "ExecResult")
 
 
 def _infer_map_output(builder: GraphBuilder, function_ref: str, input_type: str) -> str:
@@ -529,9 +611,8 @@ def _parse_effect_service_call(
         )
 
     if service_type == "RegFile" and method == "write":
-        if len(args) != 2 or args[1].strip() != param_name:
-            raise LoweringError("regs0.write expects reg_id and the input value")
-        reg_id = _parse_reg_id(args[0])
+        if len(args) != 2:
+            raise LoweringError("regs0.write expects reg_id and value")
         state = value_state(input_type)
         if state == "speculative":
             raise LoweringError(
@@ -542,9 +623,25 @@ def _parse_effect_service_call(
                 "RegFile.write requires Committed<UInt<32>>; pass through commit_in_order"
             )
         inner_type = value_inner_type(input_type)
-        if inner_type != "UInt<32>":
+        metadata_extra: dict[str, object]
+        if inner_type == "UInt<32>" and args[1].strip() == param_name:
+            metadata_extra = {
+                "register_id": _parse_reg_id(args[0]),
+                "value_source": "token",
+            }
+        elif (
+            inner_type == "ExecResult"
+            and args[0].strip() == f"{param_name}.rd"
+            and args[1].strip() == f"{param_name}.value"
+        ):
+            metadata_extra = {
+                "register_id_source": "token.rd",
+                "value_source": "token.value",
+            }
+        else:
             raise LoweringError(
-                f"RegFile.write requires Committed<UInt<32>>, found {input_type}"
+                "RegFile.write requires Committed<UInt<32>> as regs0.write(reg, v) "
+                "or Committed<ExecResult> as regs0.write(v.rd, v.value)"
             )
         return (
             common
@@ -553,8 +650,8 @@ def _parse_effect_service_call(
                 "effect_type": "Effect<Ack>",
                 "architectural_state": True,
                 "requires_value_state": "committed",
-                "register_id": reg_id,
-            },
+            }
+            | metadata_extra,
             "Ack",
         )
 

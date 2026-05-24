@@ -1,0 +1,14 @@
+type Instr = {}
+type DecodedInstr = {}
+type Operands = {}
+type ExecResult = {}
+
+fn minipipe(instrs: Stream<Instr>) -> Stream<Ack> {
+  instrs
+    |> decode
+    |> read_operands(regs0)
+    |> execute_alu
+    |> map(fn r => speculative(r))
+    |> commit_in_order
+    |> map_effect(fn committed => regs0.write(committed.rd, committed.value))
+}

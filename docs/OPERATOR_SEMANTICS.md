@@ -26,6 +26,9 @@ TRAMA v0.7 adds speculative/committed value tags and the RegFile architectural
 state service. Their normative semantics are defined in
 [SPECULATIVE_COMMIT_DISCIPLINE.md](SPECULATIVE_COMMIT_DISCIPLINE.md).
 
+TRAMA v0.8 adds a minimal instruction execution pipeline. Its normative
+semantics are defined in [MINIMAL_EXECUTION_PIPELINE.md](MINIMAL_EXECUTION_PIPELINE.md).
+
 ## Common Model
 
 A stream is an ordered asynchronous sequence of linear tokens. A token is

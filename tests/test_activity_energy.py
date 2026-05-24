@@ -149,6 +149,50 @@ class ActivityEnergyTests(unittest.TestCase):
             self.assertEqual(code, 0)
             activity = json.loads((out_dir / "activity.json").read_text(encoding="utf-8"))
             self.assertEqual(activity["vcd_activity"]["status"], "unavailable")
+            vcd_activity = json.loads((out_dir / "vcd_activity.json").read_text(encoding="utf-8"))
+            self.assertEqual(vcd_activity["status"], "unavailable")
+
+    def test_vcd_activity_json_is_generated_when_vcd_is_provided(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            out_dir = tmp_path / "minipipe_energy"
+            vcd = tmp_path / "signals.vcd"
+            vcd.write_text(
+                "\n".join(
+                    [
+                        "$date today $end",
+                        "$scope module top $end",
+                        "$var wire 1 ! req $end",
+                        "$upscope $end",
+                        "$enddefinitions $end",
+                        "#0",
+                        "0!",
+                        "#1",
+                        "1!",
+                        "#2",
+                        "0!",
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            code = main(
+                [
+                    str(ROOT / "examples" / "minipipe.trama"),
+                    "--simulate",
+                    str(ROOT / "examples" / "minipipe.inputs.json"),
+                    "--activity",
+                    "--vcd",
+                    str(vcd),
+                    "-o",
+                    str(out_dir),
+                ]
+            )
+
+            self.assertEqual(code, 0)
+            vcd_activity = json.loads((out_dir / "vcd_activity.json").read_text(encoding="utf-8"))
+            self.assertEqual(vcd_activity["status"], "parsed")
+            self.assertEqual(vcd_activity["total_toggles"], 2)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from trama.cli import main
+from trama.lower import lower_program
+from trama.source_parser import parse_source_program
+from trama.source_types import TypeCheckError, typecheck_source_program
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "examples" / "source"
+
+
+class SourceLanguageTests(unittest.TestCase):
+    def test_parser_reads_type_and_function_declarations(self) -> None:
+        program = parse_source_program(
+            (SOURCE / "execute.trama").read_text(encoding="utf-8"),
+            filename=str(SOURCE / "execute.trama"),
+        )
+
+        self.assertIn("Op", [item.name for item in program.types])
+        self.assertIn("alu", program.functions)
+        self.assertIn("execute", program.functions)
+        self.assertEqual(program.functions["execute"].body.kind, "pipeline")
+
+    def test_typechecker_accepts_execute_and_event_pipeline(self) -> None:
+        execute = parse_source_program((SOURCE / "execute.trama").read_text(encoding="utf-8"))
+        event = parse_source_program((SOURCE / "event_pipeline.trama").read_text(encoding="utf-8"))
+
+        self.assertEqual(typecheck_source_program(execute, entry="execute").status, "passed")
+        self.assertEqual(typecheck_source_program(event, entry="pipeline").status, "passed")
+
+    def test_typechecker_rejects_bad_filter_predicate(self) -> None:
+        program = parse_source_program((SOURCE / "bad_type_error.trama").read_text(encoding="utf-8"))
+
+        with self.assertRaisesRegex(TypeCheckError, "filter predicate"):
+            typecheck_source_program(program, entry="bad")
+
+    def test_typechecker_rejects_bad_stream_merge(self) -> None:
+        program = parse_source_program((SOURCE / "bad_stream_error.trama").read_text(encoding="utf-8"))
+
+        with self.assertRaisesRegex(TypeCheckError, "merge stream type mismatch"):
+            typecheck_source_program(program, entry="bad")
+
+    def test_typechecker_rejects_bad_buffer_depth(self) -> None:
+        program = parse_source_program((SOURCE / "bad_buffer_error.trama").read_text(encoding="utf-8"))
+
+        with self.assertRaisesRegex(TypeCheckError, "buffer depth"):
+            typecheck_source_program(program, entry="bad")
+
+    def test_lowering_source_execute_has_join_map_buffer(self) -> None:
+        program = parse_source_program((SOURCE / "execute.trama").read_text(encoding="utf-8"))
+        typecheck_source_program(program, entry="execute")
+        graph = lower_program(program.legacy_program, entry="execute")
+        kinds = [node.kind for node in graph.nodes]
+
+        self.assertIn("Join3", kinds)
+        self.assertIn("Map", kinds)
+        self.assertIn("Buffer", kinds)
+
+    def test_cli_compile_source_emits_reports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "execute_source"
+            code = main(
+                [
+                    "compile",
+                    str(SOURCE / "execute.trama"),
+                    "--entry",
+                    "execute",
+                    "--formal",
+                    "--out",
+                    str(out_dir),
+                ]
+            )
+
+            self.assertEqual(code, 0)
+            self.assertTrue((out_dir / "source_report.json").exists())
+            self.assertTrue((out_dir / "contracts.json").exists())
+            self.assertTrue((out_dir / "token_accounting.json").exists())
+            self.assertTrue((out_dir / "formal" / "join3_safety.sv").exists())
+            source_report = json.loads((out_dir / "source_report.json").read_text(encoding="utf-8"))
+            self.assertEqual(source_report["source_language"], "trama")
+            self.assertEqual(source_report["typecheck_status"], "passed")
+            self.assertEqual(source_report["lowering_status"], "passed")
+            report_text = (out_dir / "report.txt").read_text(encoding="utf-8")
+            self.assertIn("Source Compiler:", report_text)
+
+
+if __name__ == "__main__":
+    unittest.main()

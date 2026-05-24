@@ -1,0 +1,13 @@
+type Event = {
+  id: UInt<16>,
+  value: UInt<32>
+}
+
+fn transform(e: Event) -> Event pure {
+  e
+}
+
+fn bad(input: Stream<Event>) -> Stream<Event> {
+  input
+    |> filter(fn e => transform(e))
+}

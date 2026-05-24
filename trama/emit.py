@@ -92,6 +92,33 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
     else:
         lines.append("  instances: none")
 
+    lines.extend(["", "Source Compiler:"])
+    source_result = report.source_result
+    if source_result is None:
+        lines.append("  source language mode: legacy")
+    else:
+        lines.append(f"  source language: {source_result.get('source_language')}")
+        lines.append(f"  source files: {', '.join(source_result.get('source_files', []))}")
+        lines.append(f"  parser version: {source_result.get('parser_version')}")
+        lines.append(f"  typecheck status: {source_result.get('typecheck_status')}")
+        lines.append(f"  lowering status: {source_result.get('lowering_status')}")
+        lines.append(f"  eda backend: {source_result.get('eda_backend')}")
+        if source_result.get("wsl_distro"):
+            lines.append(f"  wsl distro: {source_result.get('wsl_distro')}")
+        functions = source_result.get("functions") or []
+        lines.append(f"  functions parsed: {len(functions)}")
+        streams = source_result.get("streams") or {}
+        lines.append("  streams:")
+        for name, type_name in sorted(streams.items()):
+            lines.append(f"    {name}: {type_name}")
+        unsupported = source_result.get("unsupported_features") or []
+        if unsupported:
+            lines.append("  unsupported or limited features:")
+            for item in unsupported:
+                lines.append(f"    {item}")
+        else:
+            lines.append("  unsupported or limited features: none")
+
     lines.extend(["", "Primitive Formal Contracts:"])
     contracts = report.contracts
     if contracts is None:

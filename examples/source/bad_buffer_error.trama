@@ -1,0 +1,4 @@
+fn bad(input: Stream<UInt<32>>) -> Stream<UInt<32>> {
+  input
+    |> buffer(depth = 0)
+}

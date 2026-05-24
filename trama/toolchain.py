@@ -190,6 +190,24 @@ def discover_toolchain(
             wsl_info=wsl,
             timeout=timeout,
         ).to_dict()
+    wsl_tool_probes = _probe_wsl_tools(EDA_TOOLS, wsl, timeout) if requested_backend == "wsl" else {}
+    host_confirmed = _host_wsl_confirmed_by_user(requested_backend)
+    environment_can_access_wsl = bool(
+        wsl.get("available")
+        and (
+            wsl.get("distributions")
+            or any(info.get("backend") == "wsl" and info.get("available") for info in tools.values())
+        )
+    )
+    wsl = dict(wsl)
+    wsl["host_wsl_confirmed_by_user"] = host_confirmed
+    wsl["environment_can_access_wsl"] = environment_can_access_wsl
+    if host_confirmed and not environment_can_access_wsl:
+        wsl["reason"] = (
+            "execution environment isolation or no visible registered distributions"
+        )
+    if wsl_tool_probes:
+        wsl["tool_probes"] = wsl_tool_probes
     selected = _effective_backend(requested_backend, wsl)
     return {
         "version": __version__,
@@ -353,9 +371,9 @@ def _resolve_wsl_tool(
     include_version: bool,
     timeout: int,
 ) -> ToolInfo:
-    if not wsl_info.get("available") or not wsl_info.get("distributions"):
-        return _missing_tool(name)
     distro = os.environ.get("TRAMA_WSL_DISTRO") or wsl_info.get("default_distribution")
+    if not wsl_info.get("available") or (not wsl_info.get("distributions") and not distro):
+        return _missing_tool(name)
     command = f"command -v {name}"
     found = _run_wsl_shell(command, distro=distro, timeout=timeout)
     if found.returncode != 0 or not found.stdout.strip():
@@ -486,7 +504,28 @@ def eda_runtime_env(command: Sequence[str]) -> dict[str, str]:
     path_entries = _runtime_path_entries(command)
     if path_entries:
         env["PATH"] = os.pathsep.join(path_entries + [env.get("PATH", "")])
+    temp_dir = _runtime_temp_dir(env)
+    if temp_dir:
+        env["TMPDIR"] = temp_dir
+        env["TMP"] = temp_dir
+        env["TEMP"] = temp_dir
     return env
+
+
+def _runtime_temp_dir(env: dict[str, str]) -> str | None:
+    override = env.get("TRAMA_EDA_TMPDIR")
+    if override:
+        return override
+    if os.name == "posix" and Path("/tmp").is_dir():
+        if env.get("WSL_DISTRO_NAME"):
+            return "/tmp"
+        if any(_is_wsl_windows_mount_path(env.get(name)) for name in ("TMPDIR", "TMP", "TEMP")):
+            return "/tmp"
+    return None
+
+
+def _is_wsl_windows_mount_path(value: str | None) -> bool:
+    return bool(value and re.match(r"^/mnt/[A-Za-z]/", value))
 
 
 def _runtime_path_entries(command: Sequence[str]) -> list[str]:
@@ -523,6 +562,42 @@ def _missing_tool(name: str) -> ToolInfo:
         available=False,
         install_hint=INSTALL_HINTS.get(name, "Install the tool and ensure it is on PATH."),
     )
+
+
+def _host_wsl_confirmed_by_user(requested_backend: str) -> bool:
+    value = os.environ.get("TRAMA_HOST_WSL_CONFIRMED", "")
+    if value.lower() in {"1", "true", "yes"}:
+        return True
+    return requested_backend == "wsl" and os.environ.get("TRAMA_WSL_DISTRO") == "Ubuntu"
+
+
+def _probe_wsl_tools(
+    tools: Sequence[str],
+    wsl_info: dict[str, Any],
+    timeout: int,
+) -> dict[str, Any]:
+    distro = os.environ.get("TRAMA_WSL_DISTRO") or wsl_info.get("default_distribution")
+    if not wsl_info.get("available") or not distro:
+        return {}
+    probes: dict[str, Any] = {}
+    for tool in tools:
+        command = f"command -v {tool}"
+        try:
+            completed = _run_wsl_shell(command, distro=distro, timeout=timeout)
+            probes[tool] = {
+                "command": ["wsl", "-d", distro, "sh", "-lc", command],
+                "returncode": completed.returncode,
+                "stdout": completed.stdout.strip(),
+                "stderr": completed.stderr.strip(),
+            }
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            probes[tool] = {
+                "command": ["wsl", "-d", distro, "sh", "-lc", command],
+                "returncode": -1,
+                "stdout": "",
+                "stderr": str(exc),
+            }
+    return probes
 
 
 def _source_for_path(path: str) -> str:

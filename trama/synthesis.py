@@ -228,16 +228,6 @@ def run_post_synth_equivalence(
             reason="synthesized netlist unavailable",
             eda_backend=eda_backend,
         )
-    if simulation is None:
-        return post_synth_equivalence_skipped(
-            graph,
-            simulation,
-            out_dir,
-            source_file,
-            entry,
-            reason="TNet simulation was not run",
-            eda_backend=eda_backend,
-        )
     simulator = discover_hdl_simulator(eda_backend)
     if simulator is None:
         return post_synth_equivalence_skipped(
@@ -262,6 +252,7 @@ def run_post_synth_equivalence(
     compile_result = _run_command(compile_command, out_dir, simulator.backend)
     run_result: dict[str, Any] | None = None
     raw_hdl: dict[str, Any] | None = None
+    hdl_observables: dict[str, Any] = {}
     differences: list[dict[str, Any]] = []
     match = False
     status = "failed"
@@ -271,11 +262,21 @@ def run_post_synth_equivalence(
         run_result = _run_command(run_command, out_dir, simulator.backend)
         raw_hdl = _parse_observables(run_result.get("stdout", ""))
         hdl_observables = normalize_hdl_observables(raw_hdl)
-        tnet_observables = normalize_tnet_observables(simulation)
-        differences = compare_observables(tnet_observables, hdl_observables)
-        match = not differences and raw_hdl is not None and run_result["returncode"] == 0
-        status = "post_synth_sim_passed" if match else "failed"
-        reason = "" if match else "post-synthesis observable mismatch or simulation failure"
+        run_ok = raw_hdl is not None and run_result["returncode"] == 0
+        if simulation is None:
+            match = None
+            status = "post_synth_sim_ran" if run_ok else "failed"
+            reason = (
+                "TNet simulation was not run; post-synthesis simulation was not compared"
+                if run_ok
+                else "post-synthesis simulation failure"
+            )
+        else:
+            tnet_observables = normalize_tnet_observables(simulation)
+            differences = compare_observables(tnet_observables, hdl_observables)
+            match = not differences and run_ok
+            status = "post_synth_sim_passed" if match else "failed"
+            reason = "" if match else "post-synthesis observable mismatch or simulation failure"
 
     return {
         "source_file": source_file,
@@ -291,6 +292,7 @@ def run_post_synth_equivalence(
         "compile": compile_result,
         "run": run_result,
         "match": match,
+        "observables": hdl_observables,
         "differences": differences,
         "limitations": SYNTHESIS_LIMITATIONS,
         "metadata": runtime_metadata(eda_backend, include_tools=False),

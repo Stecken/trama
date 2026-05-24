@@ -1,0 +1,35 @@
+type Event = {
+  id: UInt<16>,
+  value: UInt<32>,
+  kind: UInt<4>
+}
+
+type Class =
+  | Normal
+  | Alert
+  | Drop
+
+fn classify(e: Event) -> Class pure {
+  if e.kind == 0 {
+    Drop
+  } else if e.value > 1000 {
+    Alert
+  } else {
+    Normal
+  }
+}
+
+fn transform(e: Event) -> Event pure {
+  {
+    id: e.id,
+    value: e.value * 2,
+    kind: e.kind
+  }
+}
+
+fn pipeline(input: Stream<Event>) -> Stream<Event> {
+  input
+    |> filter(fn e => classify(e) != Drop)
+    |> map(transform)
+    |> buffer(depth = 2)
+}

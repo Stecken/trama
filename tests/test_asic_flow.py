@@ -51,7 +51,7 @@ class ASICFlowPrototypeTests(unittest.TestCase):
             )
             self.assertEqual(data["status"], "skipped")
             self.assertEqual(data["reason"], "no supported ASIC flow tool found")
-            self.assertEqual(data["version"], "1.6.0")
+            self.assertEqual(data["version"], "1.7.0")
 
     def test_require_asic_flow_fails_cleanly_when_no_tool_is_found(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

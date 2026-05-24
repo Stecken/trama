@@ -67,6 +67,8 @@ See also:
 ```powershell
 python -m trama examples/minipipe.trama --formal --formal-depth 20 --formal-timeout 120 -o build/minipipe_formal
 python -m trama examples/minipipe.trama --formal --require-formal --eda-backend wsl -o build/minipipe_formal_wsl
+$env:TRAMA_WSL_DISTRO="Ubuntu"
+python -m trama compile examples/source/execute.trama --entry execute --formal --eda-backend wsl --formal-timeout 120 -o build/execute_source_wsl
 ```
 
 The output `formal.json` includes:

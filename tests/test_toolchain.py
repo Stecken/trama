@@ -8,7 +8,9 @@ from unittest.mock import patch
 
 from trama.cli import main
 from trama.toolchain import (
+    discover_toolchain,
     detect_wsl,
+    eda_runtime_env,
     parse_wsl_list,
     resolve_tool,
     selected_backend,
@@ -82,6 +84,77 @@ class ToolchainTests(unittest.TestCase):
             self.assertIn("tools", data)
             self.assertIn("yosys", data["tools"])
             self.assertIn("wsl", data)
+
+    def test_eda_runtime_env_normalizes_wsl_windows_temp(self) -> None:
+        windows_temp = "/mnt/c/Users/yurim/AppData/Local/Temp"
+        with patch.dict(
+            "os.environ",
+            {
+                "WSL_DISTRO_NAME": "Ubuntu",
+                "TMP": windows_temp,
+                "TEMP": windows_temp,
+                "TMPDIR": windows_temp,
+            },
+        ):
+            env = eda_runtime_env(["/usr/bin/iverilog"])
+
+        self.assertEqual(env["TMP"], "/tmp")
+        self.assertEqual(env["TEMP"], "/tmp")
+        self.assertEqual(env["TMPDIR"], "/tmp")
+
+    def test_wsl_toolchain_uses_explicit_ubuntu_distro(self) -> None:
+        def fake_run(args, **kwargs):
+            command = " ".join(str(item) for item in args)
+            if "-l -v" in command:
+                return type(
+                    "Completed",
+                    (),
+                    {
+                        "returncode": 0,
+                        "stdout": "  NAME      STATE           VERSION\n* Ubuntu    Running         2\n",
+                        "stderr": "",
+                    },
+                )()
+            if "command -v sby" in command:
+                return type("Completed", (), {"returncode": 0, "stdout": "/usr/local/bin/sby\n", "stderr": ""})()
+            if "/usr/local/bin/sby --version" in command:
+                return type("Completed", (), {"returncode": 0, "stdout": "SBY v0.65\n", "stderr": ""})()
+            if "command -v yosys" in command:
+                return type("Completed", (), {"returncode": 0, "stdout": "/usr/bin/yosys\n", "stderr": ""})()
+            if "/usr/bin/yosys -V" in command:
+                return type("Completed", (), {"returncode": 0, "stdout": "Yosys 0.40\n", "stderr": ""})()
+            return type("Completed", (), {"returncode": 1, "stdout": "", "stderr": "missing"})()
+
+        with patch("shutil.which", return_value="wsl"), patch(
+            "subprocess.run",
+            side_effect=fake_run,
+        ), patch.dict("os.environ", {"TRAMA_WSL_DISTRO": "Ubuntu"}):
+            report = discover_toolchain(backend="wsl")
+
+        self.assertTrue(report["wsl"]["environment_can_access_wsl"])
+        self.assertEqual(report["tools"]["sby"]["path"], "/usr/local/bin/sby")
+        self.assertEqual(report["tools"]["sby"]["backend"], "wsl")
+        self.assertIn("tool_probes", report["wsl"])
+
+    def test_wsl_isolation_report_preserves_host_confirmation(self) -> None:
+        completed = type(
+            "Completed",
+            (),
+            {
+                "returncode": 1,
+                "stdout": "",
+                "stderr": "Windows Subsystem for Linux has no installed distributions.",
+            },
+        )()
+        with patch("shutil.which", return_value="wsl"), patch(
+            "subprocess.run",
+            return_value=completed,
+        ), patch.dict("os.environ", {"TRAMA_WSL_DISTRO": "Ubuntu"}):
+            report = discover_toolchain(backend="wsl")
+
+        self.assertTrue(report["wsl"]["host_wsl_confirmed_by_user"])
+        self.assertFalse(report["wsl"]["environment_can_access_wsl"])
+        self.assertIn("execution environment isolation", report["wsl"]["reason"])
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ from .contracts import PRIMITIVE_CONTRACTS, primitive_for_node
 from .model import Graph, Node
 from .obligations import list_obligations_for_graph
 from .semantics import semantics_for_node
-from .toolchain import resolve_tool, run_eda_command, runtime_metadata
+from .toolchain import discover_toolchain, resolve_tool, run_eda_command, runtime_metadata
 
 
 FORMAL_LIMITATIONS = [
@@ -131,6 +131,11 @@ def run_formal_checks(
     tools = discover_formal_tools(eda_backend)
     selected = select_formal_tool(tools, eda_backend)
     solver = _select_solver(tools)
+    toolchain_context = (
+        discover_toolchain(backend=eda_backend, include_versions=False)
+        if eda_backend == "wsl"
+        else None
+    )
     primitive_status = _initial_primitive_status(graph, "not_requested")
     generated_property_files = artifacts.get("generated_property_files", [])
     generated_sby_files = artifacts.get("generated_sby_files", [])
@@ -195,17 +200,26 @@ def run_formal_checks(
         "artifact_paths": artifacts,
         "limitations": FORMAL_LIMITATIONS,
         "metadata": runtime_metadata(eda_backend, include_tools=False),
+        "toolchain_context": toolchain_context,
     }
 
     if selected is None:
+        missing_reason = "no SymbiYosys formal tool found"
+        if toolchain_context:
+            wsl = toolchain_context.get("wsl", {})
+            if wsl.get("host_wsl_confirmed_by_user") and not wsl.get("environment_can_access_wsl"):
+                missing_reason = (
+                    "WSL backend is confirmed on the user host but is inaccessible "
+                    "from this execution environment; no SymbiYosys formal tool found"
+                )
         return base | {
             "status": "skipped_tool_missing",
-            "reason": "no SymbiYosys formal tool found",
+            "reason": missing_reason,
             "install_hint": "Use WSL Ubuntu or OSS CAD Suite and install SymbiYosys plus an SMT solver.",
             "skipped_properties": [
                 {
                     "property_file": Path(path).name,
-                    "reason": "no SymbiYosys formal tool found",
+                    "reason": missing_reason,
                 }
                 for path in generated_property_files
             ],
@@ -255,7 +269,7 @@ def run_formal_checks(
                 for _, path, _, run_status, _ in classified
                 if run_status == "failed"
             ]
-        reason = "" if status == "passed" else _formal_reason(status, result)
+        reason = "" if status == "passed" else _formal_reason(status, classified)
         primitive_status = _primitive_status_from_runs(graph, classified)
         return base | {
             "status": status,
@@ -967,13 +981,23 @@ def _select_solver(tools: dict[str, str]) -> str:
     return "unknown"
 
 
-def _formal_reason(status: str, result: dict[str, Any]) -> str:
+def _formal_reason(
+    status: str,
+    classified: list[tuple[list[str], Path, dict[str, Any], str, str]],
+) -> str:
+    transcript = "\n".join(item[4] for item in classified)
     if status == "failed":
+        if "hierarchy -smtcheck" in transcript or "Unknown option or option in arguments" in transcript:
+            return (
+                "formal command failed because SymbiYosys generated a Yosys "
+                "script unsupported by the installed Yosys"
+            )
         return "formal command reported failure"
     if status == "timeout":
         return "formal command timed out"
     if status == "inconclusive":
         return "formal command completed without a recognizable pass/fail result"
-    if result.get("returncode") not in (None, 0):
-        return f"formal command exited with {result.get('returncode')}"
+    for _, _, result, _, _ in classified:
+        if result.get("returncode") not in (None, 0):
+            return f"formal command exited with {result.get('returncode')}"
     return ""

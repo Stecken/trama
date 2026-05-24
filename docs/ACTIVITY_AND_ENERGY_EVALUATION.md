@@ -48,6 +48,18 @@ If a VCD file is supplied to the activity layer, v1.4 can count basic signal
 toggles. The default flow does not require VCD, and activity evaluation remains
 valid from TNet traces alone.
 
+```sh
+python -m trama examples/minipipe.trama \
+  --simulate examples/minipipe.inputs.json \
+  --activity \
+  --vcd build/minipipe_hdl/waves.vcd \
+  -o build/minipipe_activity_vcd
+```
+
+The CLI writes `vcd_activity.json` next to `activity.json`. When the VCD is not
+provided or cannot be read, `vcd_activity.json` records `status: unavailable`
+with the reason instead of failing the TNet-based activity evaluation.
+
 ## Energy Model
 
 The MVP energy model uses configurable abstract weights:

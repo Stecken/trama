@@ -1,0 +1,3 @@
+fn bad(a: Stream<UInt<32>>, b: Stream<UInt<16>>) -> Stream<UInt<32>> {
+  merge(a, b, policy = PriorityLeft)
+}

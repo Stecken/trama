@@ -1,0 +1,521 @@
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .ast import CallExpr, FunctionDecl, PipelineExpr, SourceProgram, TypeRef
+from .diagnostics import TramaError
+from .lower import is_stream_type, stream_payload
+from .parser_utils import parse_call, split_top_level
+
+
+TYPECHECKER_VERSION = "source-typechecker.v1.7"
+
+
+class TypeCheckError(TramaError):
+    def __init__(
+        self,
+        message: str,
+        *,
+        filename: str = "<memory>",
+        line: int = 1,
+        column: int = 1,
+        code: str = "E_TYPE",
+        hint: str | None = None,
+    ):
+        self.filename = filename
+        self.line = line
+        self.column = column
+        self.code = code
+        self.hint = hint
+        suffix = f" Hint: {hint}" if hint else ""
+        super().__init__(f"{filename}:{line}:{column}: {code}: {message}{suffix}")
+
+
+@dataclass
+class TypeCheckResult:
+    status: str = "passed"
+    errors: list[dict[str, Any]] = field(default_factory=list)
+    unsupported_features: list[str] = field(default_factory=list)
+    streams: dict[str, str] = field(default_factory=dict)
+    entry: str | None = None
+    version: str = TYPECHECKER_VERSION
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "errors": self.errors,
+            "unsupported_features": self.unsupported_features,
+            "streams": self.streams,
+            "entry": self.entry,
+            "version": self.version,
+        }
+
+
+BUILTIN_TYPES = {
+    "Ack",
+    "Bool",
+    "Counter",
+    "DecodedInstr",
+    "ExecResult",
+    "Instr",
+    "Operands",
+    "RegFile",
+    "RegId",
+    "Unit",
+}
+
+
+def typecheck_source_program(
+    program: SourceProgram,
+    *,
+    entry: str | None = None,
+) -> TypeCheckResult:
+    checker = SourceTypeChecker(program)
+    return checker.check(entry=entry)
+
+
+def write_source_report_json(path: Path, report: dict[str, Any]) -> None:
+    path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def source_report(
+    program: SourceProgram,
+    typecheck: TypeCheckResult,
+    *,
+    source_files: list[str],
+    lowering_status: str,
+    eda_backend: str | None,
+    wsl_distro: str | None,
+) -> dict[str, Any]:
+    declarations = program.declarations_summary()
+    return {
+        "source_language": "trama",
+        "source_files": source_files,
+        "parser_version": program.parser_version,
+        "typechecker_version": typecheck.version,
+        "typecheck_status": typecheck.status,
+        "lowering_status": lowering_status,
+        "eda_backend": eda_backend or "auto",
+        "wsl_distro": wsl_distro,
+        "parsed_declarations": declarations,
+        "functions": declarations["functions"],
+        "streams": typecheck.streams,
+        "unsupported_features": typecheck.unsupported_features,
+        "typecheck": typecheck.to_dict(),
+    }
+
+
+class SourceTypeChecker:
+    def __init__(self, program: SourceProgram):
+        self.program = program
+        self.type_names = set(BUILTIN_TYPES)
+        self.type_names.update(type_decl.name for type_decl in program.types)
+
+    def check(self, *, entry: str | None = None) -> TypeCheckResult:
+        self._check_type_declarations()
+        self._check_function_signatures()
+        selected_entry = self._select_entry(entry)
+        streams = self._check_stream_function(selected_entry)
+        unsupported = self._unsupported_features()
+        return TypeCheckResult(
+            status="passed",
+            unsupported_features=unsupported,
+            streams=streams,
+            entry=selected_entry.name,
+        )
+
+    def _check_type_declarations(self) -> None:
+        for type_decl in self.program.types:
+            if type_decl.kind == "record":
+                for field_type in type_decl.fields.values():
+                    self._require_known_type(field_type)
+            elif type_decl.kind == "alias" and type_decl.alias is not None:
+                self._require_known_type(type_decl.alias)
+
+    def _check_function_signatures(self) -> None:
+        for function in self.program.functions.values():
+            for param in function.params:
+                self._require_known_type(param.type_ref)
+            self._require_known_type(function.return_type)
+            if function.is_pure and _contains_effectful_call(function.raw_body):
+                self._error(
+                    f"pure function {function.name} cannot call an effectful service",
+                    code="E_PURE_EFFECT",
+                    hint="Use map_effect in a stream pipeline for service calls.",
+                )
+
+    def _select_entry(self, entry: str | None) -> FunctionDecl:
+        if entry:
+            if entry not in self.program.functions:
+                self._error(f"unknown entry function {entry}", code="E_UNKNOWN_ENTRY")
+            return self.program.functions[entry]
+        candidates = [
+            function
+            for function in self.program.functions.values()
+            if not function.is_pure and _is_stream_ref(function.return_type)
+        ]
+        if not candidates:
+            self._error("no stream-returning entry function found", code="E_NO_ENTRY")
+        return candidates[-1]
+
+    def _check_stream_function(self, function: FunctionDecl) -> dict[str, str]:
+        env: dict[str, str] = {}
+        service_env: dict[str, str] = {}
+        for param in function.params:
+            rendered = param.type_ref.render()
+            if _is_stream_ref(param.type_ref):
+                env[param.name] = _stream_payload_ref(param.type_ref).render()
+            elif rendered in {"Counter", "RegFile"}:
+                service_env[param.name] = rendered
+        if "regs0" in function.raw_body:
+            service_env.setdefault("regs0", "RegFile")
+        if not _is_stream_ref(function.return_type):
+            self._error(
+                f"entry {function.name} must return Stream<T>",
+                code="E_ENTRY_RETURN",
+            )
+        output_payload = self._infer_stream_expr(function.raw_body, env, service_env)
+        expected = _stream_payload_ref(function.return_type).render()
+        if not _compatible_stream_payload(output_payload, expected):
+            self._error(
+                f"stream return type mismatch: expected Stream<{expected}>, found Stream<{output_payload}>",
+                code="E_STREAM_TYPE",
+            )
+        return {name: f"Stream<{payload}>" for name, payload in env.items()} | {
+            "return": f"Stream<{expected}>"
+        }
+
+    def _infer_stream_expr(
+        self,
+        text: str,
+        env: dict[str, str],
+        service_env: dict[str, str],
+    ) -> str:
+        expression = _normalize_body(text)
+        statements = _split_statements(expression)
+        local_env = dict(env)
+        for statement in statements[:-1]:
+            self._check_statement(statement, local_env, service_env)
+        return self._infer_pipeline(statements[-1], local_env, service_env)
+
+    def _check_statement(
+        self,
+        statement: str,
+        env: dict[str, str],
+        service_env: dict[str, str],
+    ) -> None:
+        fork_match = re.fullmatch(
+            r"let\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*=\s*fork\s*\((.*)\)",
+            statement.strip(),
+            re.S,
+        )
+        if fork_match:
+            left, right, source_expr = fork_match.groups()
+            payload = self._infer_pipeline(source_expr, env, service_env)
+            env[left] = payload
+            env[right] = payload
+            return
+        let_match = re.fullmatch(r"let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)", statement.strip(), re.S)
+        if let_match:
+            name, expr = let_match.groups()
+            env[name] = self._infer_pipeline(expr, env, service_env)
+            return
+        call = parse_call(statement.strip())
+        if call and call[0] == "drop":
+            if len(call[1]) != 1:
+                self._error("drop expects exactly one stream", code="E_ARITY")
+            self._infer_pipeline(call[1][0], env, service_env)
+            return
+        self._error(f"unsupported statement: {statement}", code="E_UNSUPPORTED")
+
+    def _infer_pipeline(
+        self,
+        expression: str,
+        env: dict[str, str],
+        service_env: dict[str, str],
+    ) -> str:
+        parts = [part.strip() for part in _split_pipeline_text(expression)]
+        if not parts:
+            self._error("empty stream expression", code="E_EMPTY_EXPR")
+        payload = self._infer_source(parts[0], env, service_env)
+        for step in parts[1:]:
+            payload = self._infer_step(step, payload, env, service_env)
+        return payload
+
+    def _infer_source(
+        self,
+        source: str,
+        env: dict[str, str],
+        service_env: dict[str, str],
+    ) -> str:
+        source = source.strip()
+        if source in env:
+            return env[source]
+        call = parse_call(source)
+        if call is None:
+            self._error(f"unknown stream {source}", code="E_UNKNOWN_IDENTIFIER")
+        name, args = call
+        if name in {"zip", "join"}:
+            if len(args) < 2:
+                self._error(f"{name} expects at least two streams", code="E_ARITY")
+            payloads = []
+            for arg in args:
+                if arg.strip() not in env:
+                    self._error(f"unknown stream {arg.strip()}", code="E_UNKNOWN_IDENTIFIER")
+                payloads.append(env[arg.strip()])
+            return "(" + ", ".join(payloads) + ")"
+        if name == "merge":
+            streams = [arg for arg in args if not arg.strip().startswith("policy")]
+            policies = [arg for arg in args if arg.strip().startswith("policy")]
+            if len(streams) != 2:
+                self._error("merge expects two stream inputs", code="E_ARITY")
+            if not policies:
+                self._error("merge requires an explicit policy", code="E_POLICY")
+            left = self._infer_pipeline(streams[0], env, service_env)
+            right = self._infer_pipeline(streams[1], env, service_env)
+            if left != right:
+                self._error(
+                    f"merge stream type mismatch: {left} vs {right}",
+                    code="E_STREAM_TYPE",
+                )
+            return left
+        self._error(f"unsupported stream source: {source}", code="E_UNSUPPORTED")
+
+    def _infer_step(
+        self,
+        step: str,
+        payload: str,
+        env: dict[str, str],
+        service_env: dict[str, str],
+    ) -> str:
+        if step in {"decode", "execute_alu", "commit_in_order"}:
+            return self._infer_builtin_step(step, payload)
+        call = parse_call(step)
+        if call is None:
+            self._error(f"unsupported pipeline step {step}", code="E_UNSUPPORTED")
+        name, args = call
+        if name == "map":
+            if len(args) != 1:
+                self._error("map expects one function", code="E_ARITY")
+            return self._infer_map(args[0], payload)
+        if name == "filter":
+            if len(args) != 1:
+                self._error("filter expects one predicate", code="E_ARITY")
+            pred_type = self._infer_predicate(args[0], payload)
+            if pred_type != "Bool":
+                self._error(
+                    f"filter predicate must return Bool, found {pred_type}",
+                    code="E_FILTER_PREDICATE",
+                )
+            return payload
+        if name == "buffer":
+            depth = _parse_buffer_depth(args)
+            if depth <= 0:
+                self._error("buffer depth must be positive", code="E_BUFFER_DEPTH")
+            return payload
+        if name == "map_effect":
+            return self._infer_map_effect(args, payload, service_env)
+        if name == "read_operands":
+            if payload != "DecodedInstr":
+                self._error("read_operands requires Stream<DecodedInstr>", code="E_STREAM_TYPE")
+            if len(args) != 1 or args[0].strip() not in service_env:
+                self._error("read_operands requires a declared RegFile service", code="E_SERVICE")
+            if service_env[args[0].strip()] != "RegFile":
+                self._error("read_operands requires a RegFile service", code="E_SERVICE")
+            return "Operands"
+        self._error(f"unsupported pipeline operator {name}", code="E_UNSUPPORTED")
+
+    def _infer_builtin_step(self, step: str, payload: str) -> str:
+        if step == "decode":
+            if payload != "Instr":
+                self._error("decode requires Stream<Instr>", code="E_STREAM_TYPE")
+            return "DecodedInstr"
+        if step == "execute_alu":
+            if payload != "Operands":
+                self._error("execute_alu requires Stream<Operands>", code="E_STREAM_TYPE")
+            return "ExecResult"
+        if step == "commit_in_order":
+            inner = _unwrap(payload, "Speculative")
+            if inner is None:
+                self._error("commit_in_order requires Speculative<T>", code="E_STREAM_TYPE")
+            return f"Committed<{inner}>"
+        return payload
+
+    def _infer_map(self, function_ref: str, payload: str) -> str:
+        function_ref = function_ref.strip()
+        if _is_speculative_lambda(function_ref):
+            return f"Speculative<{payload}>"
+        if function_ref in self.program.functions:
+            function = self.program.functions[function_ref]
+            if len(function.params) != 1:
+                self._error(f"{function_ref} expects {len(function.params)} args, map supplies 1", code="E_ARITY")
+            expected = function.params[0].type_ref.render()
+            if not _compatible_value(payload, expected):
+                self._error(
+                    f"map input type mismatch for {function_ref}: expected {expected}, found {payload}",
+                    code="E_STREAM_TYPE",
+                )
+            return function.return_type.render()
+        lambda_call = re.search(r"=>\s*([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)\s*$", function_ref, re.S)
+        if lambda_call:
+            callee, args_text = lambda_call.groups()
+            if callee not in self.program.functions:
+                self._error(f"unknown function {callee}", code="E_UNKNOWN_IDENTIFIER")
+            function = self.program.functions[callee]
+            args = split_top_level(args_text, ",")
+            if len(args) != len(function.params):
+                self._error(
+                    f"{callee} expects {len(function.params)} args, found {len(args)}",
+                    code="E_ARITY",
+                )
+            return function.return_type.render()
+        self._error(f"unknown map function {function_ref}", code="E_UNKNOWN_IDENTIFIER")
+
+    def _infer_predicate(self, predicate_ref: str, payload: str) -> str:
+        text = predicate_ref.strip()
+        lambda_call = re.search(r"=>\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(", text)
+        if lambda_call:
+            callee = lambda_call.group(1)
+            if callee not in self.program.functions:
+                self._error(f"unknown function {callee}", code="E_UNKNOWN_IDENTIFIER")
+            body = text.split("=>", 1)[1]
+            if re.search(r"(==|!=|>=|<=|(?<![=])>(?![=])|<|&&|\|\|)", body):
+                return "Bool"
+            return self.program.functions[callee].return_type.render()
+        if re.search(r"(==|!=|>=|<=|(?<![=])>(?![=])|<|&&|\|\|)", text):
+            return "Bool"
+        if text in self.program.functions:
+            return self.program.functions[text].return_type.render()
+        self._error(f"unsupported filter predicate {predicate_ref}", code="E_UNSUPPORTED")
+
+    def _infer_map_effect(
+        self,
+        args: list[str],
+        payload: str,
+        service_env: dict[str, str],
+    ) -> str:
+        if len(args) != 1:
+            self._error("map_effect expects one service-call lambda", code="E_ARITY")
+        text = args[0].strip()
+        match = re.fullmatch(
+            r"fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*=>\s*([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)",
+            text,
+            re.S,
+        )
+        if not match:
+            self._error("map_effect requires fn x => service.method(...)", code="E_EFFECT")
+        _, service_id, method, _ = match.groups()
+        if service_id not in service_env:
+            self._error(f"unknown service {service_id}", code="E_SERVICE")
+        service_type = service_env[service_id]
+        if service_type == "Counter" and method == "inc":
+            return "UInt<32>"
+        if service_type == "RegFile" and method == "write":
+            if _unwrap(payload, "Committed") is None:
+                self._error("RegFile.write requires Committed<T>", code="E_COMMIT")
+            return "Ack"
+        if service_type == "RegFile" and method == "read":
+            return "UInt<32>"
+        self._error(f"unsupported service method {service_type}.{method}", code="E_SERVICE")
+
+    def _require_known_type(self, type_ref: TypeRef) -> None:
+        if type_ref.name == "UInt":
+            if len(type_ref.args) != 1 or not re.fullmatch(r"\d+", type_ref.args[0].name):
+                self._error("UInt requires a numeric width, such as UInt<32>", code="E_TYPE")
+            return
+        if type_ref.name in {"Stream", "Speculative", "Committed", "Effect"}:
+            if len(type_ref.args) != 1:
+                self._error(f"{type_ref.name} requires one type argument", code="E_TYPE")
+            self._require_known_type(type_ref.args[0])
+            return
+        if type_ref.name.startswith("("):
+            return
+        if type_ref.name not in self.type_names and not re.fullmatch(r"\d+", type_ref.name):
+            self._error(f"unknown type {type_ref.name}", code="E_UNKNOWN_TYPE")
+
+    def _unsupported_features(self) -> list[str]:
+        unsupported: list[str] = []
+        for function in self.program.functions.values():
+            if function.body.kind == "match":
+                unsupported.append(
+                    f"{function.name}: match expressions are parsed and preserved, but data-level match checking is limited in v1.7"
+                )
+        return unsupported
+
+    def _error(self, message: str, *, code: str, hint: str | None = None) -> None:
+        raise TypeCheckError(message, filename=self.program.filename, code=code, hint=hint)
+
+
+def _is_stream_ref(type_ref: TypeRef) -> bool:
+    return type_ref.name == "Stream" and len(type_ref.args) == 1
+
+
+def _stream_payload_ref(type_ref: TypeRef) -> TypeRef:
+    return type_ref.args[0]
+
+
+def _normalize_body(body: str) -> str:
+    text = body.strip()
+    return text[:-1].strip() if text.endswith(";") else text
+
+
+def _split_statements(body: str) -> list[str]:
+    statements: list[str] = []
+    current: list[str] = []
+    for raw_line in body.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("|>") and current:
+            current.append(line)
+            continue
+        if current:
+            statements.append(" ".join(current).rstrip(";").strip())
+        current = [line]
+    if current:
+        statements.append(" ".join(current).rstrip(";").strip())
+    return statements
+
+
+def _split_pipeline_text(expression: str) -> list[str]:
+    from .parser_utils import split_pipeline
+
+    return split_pipeline(expression)
+
+
+def _parse_buffer_depth(args: list[str]) -> int:
+    for arg in args:
+        match = re.fullmatch(r"\s*depth\s*=\s*(-?\d+)\s*", arg)
+        if match:
+            return int(match.group(1))
+    if args and re.fullmatch(r"-?\d+", args[0].strip()):
+        return int(args[0].strip())
+    return 1
+
+
+def _contains_effectful_call(text: str) -> bool:
+    return bool(re.search(r"\b[A-Za-z_][A-Za-z0-9_]*\.(?:inc|write|read|load|store)\s*\(", text))
+
+
+def _is_speculative_lambda(text: str) -> bool:
+    return bool(re.fullmatch(r"fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*=>\s*speculative\s*\(\s*\1\s*\)", text.strip(), re.S))
+
+
+def _unwrap(type_name: str, wrapper: str) -> str | None:
+    prefix = f"{wrapper}<"
+    text = type_name.strip()
+    if text.startswith(prefix) and text.endswith(">"):
+        return text[len(prefix) : -1].strip()
+    return None
+
+
+def _compatible_value(found: str, expected: str) -> bool:
+    return found == expected or expected.startswith("(") or found.startswith("(")
+
+
+def _compatible_stream_payload(found: str, expected: str) -> bool:
+    return found == expected or expected.startswith("(") or found.startswith("(")

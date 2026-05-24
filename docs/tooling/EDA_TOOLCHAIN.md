@@ -50,7 +50,7 @@ Run:
 
 ```sh
 yosys -V
-iverilog -V
+TMP=/tmp TEMP=/tmp TMPDIR=/tmp iverilog -V
 vvp -V
 verilator --version
 sby --version
@@ -60,6 +60,11 @@ z3 --version
 
 `verilator` and `sby` are optional for the current MVP. If unavailable, TRAMA
 must report skipped status for flows that require them.
+
+On WSL, inherited Windows `TMP`/`TEMP` values can point at `/mnt/c/...` and
+make Icarus Verilog fail while opening its temporary file. TRAMA normalizes
+EDA subprocesses to `/tmp` in that case. If you invoke Icarus directly, set
+`TMP=/tmp TEMP=/tmp TMPDIR=/tmp` or export `TRAMA_EDA_TMPDIR=/tmp`.
 
 ## Tool Use In TRAMA
 
@@ -95,25 +100,38 @@ Environment overrides:
 - `TRAMA_YOSYS=/path/to/yosys`
 - `TRAMA_IVERILOG=/path/to/iverilog`
 - `TRAMA_SBY=/path/to/sby`
+- `TRAMA_EDA_TMPDIR=/tmp`
 
 Skipped status is acceptable only when the necessary tool is genuinely absent
 or when a required reference artifact, such as a traced TNet simulation, was
 not produced. Tool failures are reported as failed, not skipped.
 
-## Current Windows PowerShell Validation Note
+## Current Windows/WSL Validation Note
 
-This repository was validated in a Windows native PowerShell environment where:
+This repository was validated on 2026-05-24 in WSL2 Ubuntu 22.04.5:
 
-- WSL is supported by TRAMA v1.5. In this PowerShell session, WSL reported no
-  registered distributions even though Ubuntu may be available in other user
-  contexts; the doctor command records the active-session result.
-- `winget` was present, but unusable from this session because it reported a
-  logon-session failure.
-- Scoop was present but required an execution-policy bypass for its shim.
-- Scoop successfully installed `yosys` and `iverilog`/`vvp`.
-- Scoop search found no `verilator` or `symbiyosys` manifests in the installed
-  buckets, and `oss-cad-suite` was not directly installable from the current
-  bucket set, so Verilator and SymbiYosys remained unavailable.
+- `yosys`: `/usr/bin/yosys`, Yosys 0.9 from Ubuntu Jammy.
+- `iverilog`/`vvp`: Icarus Verilog 11.0 from Ubuntu Jammy.
+- `verilator`: Verilator 4.038.
+- `sby`: `/usr/local/bin/sby`, SBY v0.65.
+- solvers: `boolector` and `z3` available; `yices` unavailable.
 
-As a result, HDL simulation and Yosys synthesis can run for real in this
-environment, while SymbiYosys-backed formal execution remains honestly skipped.
+HDL simulation and Yosys synthesis run for real in this environment after the
+WSL temporary-directory normalization above. Formal execution is attempted with
+the system tools, but the current `sby`/Yosys combination is incompatible: SBY
+v0.65 emits a Yosys script using `hierarchy -smtcheck`, which Ubuntu Jammy's
+Yosys 0.9 rejects. That is a real toolchain failure, not a skipped pass.
+
+OSS CAD Suite was also downloaded and extracted temporarily to `/tmp` from the
+official 2026-05-08 Linux x64 release. That matched toolchain provides Yosys
+0.64, Icarus Verilog 14, Verilator 5.049, SBY v0.64, Boolector, Z3, and Yices.
+With this PATH:
+
+```sh
+PATH=/tmp/oss-cad-suite/bin:$PATH TRAMA_EDA_TMPDIR=/tmp python3 -m trama doctor
+```
+
+HDL simulation and synthesis still pass. Formal execution gets past the
+tool-version problem and reports bounded property failures in the current
+placeholder primitive harnesses; those failures are preserved as failed formal
+results rather than converted to skips.

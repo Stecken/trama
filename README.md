@@ -79,6 +79,12 @@ TRAMA v1.6 adds primitive formal contracts, generated bounded safety harnesses,
 [docs/FORMAL_CONTRACTS.md](docs/FORMAL_CONTRACTS.md) and
 [docs/TOKEN_ACCOUNTING.md](docs/TOKEN_ACCOUNTING.md).
 
+TRAMA v1.7 adds an explicit source-language MVP, source AST/typechecker
+modules, `source_report.json`, and WSL-oriented EDA validation hooks. See
+[docs/SOURCE_LANGUAGE.md](docs/SOURCE_LANGUAGE.md),
+[docs/SOURCE_COMPILER.md](docs/SOURCE_COMPILER.md), and
+[docs/examples/SOURCE_EXAMPLES.md](docs/examples/SOURCE_EXAMPLES.md).
+
 Run an example:
 
 ```powershell
@@ -97,6 +103,8 @@ python -m trama examples/minipipe.trama --asic-flow -o build/minipipe_asic
 python -m trama examples/minipipe.trama --asic-flow --synth -o build/minipipe_synth
 python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json --activity --energy -o build/minipipe_energy
 python -m trama doctor --eda-backend auto -o build/toolchain
+python -m trama compile examples/source/execute.trama --entry execute --out build/execute_source
+python -m trama compile examples/source/event_pipeline.trama --entry pipeline --out build/event_pipeline_source
 ```
 
 Run tests:

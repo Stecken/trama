@@ -24,8 +24,11 @@ sudo apt install -y build-essential git python3 python3-pip yosys iverilog veril
 ```
 
 Package availability varies by Ubuntu release. `yices` may require upstream
-packages. SymbiYosys is not reliably available as an Ubuntu package, so install
-it from source when needed.
+packages. Ubuntu 22.04 currently provides Yosys 0.9; this is enough for TRAMA's
+syntax/synthesis smoke flow, but it is too old for some newer SymbiYosys
+scripts. SymbiYosys is not reliably available as an Ubuntu package, so install
+it from source when needed, or prefer OSS CAD Suite for a matched Yosys/SBY
+pair.
 
 ## SymbiYosys Source Install
 
@@ -39,6 +42,14 @@ sby --version
 ```
 
 You also need at least one solver, such as `boolector` or `z3`.
+
+If direct Icarus commands fail with a Windows temp path, run:
+
+```sh
+TMP=/tmp TEMP=/tmp TMPDIR=/tmp iverilog -V
+```
+
+TRAMA applies this normalization automatically to EDA subprocesses in WSL.
 
 ## Backend Selection
 
@@ -71,3 +82,23 @@ python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json
 
 If WSL or a tool is unavailable, TRAMA reports a skipped status with an install
 hint. It does not convert missing tools into fake pass results.
+
+If `sby` is present but Yosys is too old for its generated scripts, TRAMA reports
+a failed formal run. On Ubuntu 22.04 this can appear as a Yosys error for
+`hierarchy -smtcheck`; install OSS CAD Suite or a newer Yosys to make that path
+actionable.
+
+## Host WSL Versus Agent Visibility
+
+If the user's Windows host has a working Ubuntu distro but the active execution
+environment reports no registered distributions, TRAMA records this as an
+environment visibility issue rather than claiming the host lacks WSL. When
+`TRAMA_WSL_DISTRO=Ubuntu` and `--eda-backend wsl` are used, the doctor report
+may include:
+
+- `host_wsl_confirmed_by_user: true`
+- `environment_can_access_wsl: false`
+- `reason: execution environment isolation or no visible registered distributions`
+
+This distinction matters for reproducibility: a missing tool in the current
+process is different from a missing tool on the user's host.

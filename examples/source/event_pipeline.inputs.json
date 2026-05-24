@@ -1,0 +1,7 @@
+{
+  "input": [
+    { "id": 1, "value": 10, "kind": 1 },
+    { "id": 2, "value": 5000, "kind": 2 },
+    { "id": 3, "value": 7, "kind": 0 }
+  ]
+}

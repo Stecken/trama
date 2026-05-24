@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from .hdl_sim import normalize_tnet_observables, run_hdl_equivalence, write_equi
 from .lower import lower_program
 from .parser import parse_program
 from .simulator import simulate_tnet
+from .source_parser import parse_source_program
+from .source_types import source_report, typecheck_source_program, write_source_report_json
 from .synthesis import (
     run_synthesis_validation,
     write_post_synth_equivalence_json,
@@ -31,10 +34,15 @@ def main(argv: list[str] | None = None) -> int:
         argv = sys.argv[1:]
     if argv and argv[0] == "doctor":
         argv = ["--doctor", *argv[1:]]
+    compile_source_mode = False
+    if argv and argv[0] == "compile":
+        compile_source_mode = True
+        argv = argv[1:]
     parser = argparse.ArgumentParser(prog="trama", description="TRAMA prototype compiler")
     parser.add_argument("source", nargs="?", help="Path to a .trama source file")
     parser.add_argument("--entry", help="Entry function to compile")
     parser.add_argument("--doctor", action="store_true", help="Inspect the local EDA toolchain and exit")
+    parser.add_argument("--compile-source", action="store_true", help="Use the v1.7 source parser/typechecker pipeline")
     parser.add_argument(
         "--toolchain-report",
         nargs="?",
@@ -77,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--activity", action="store_true", help="Compute activity metrics from traced TNet simulation")
     parser.add_argument("--energy", action="store_true", help="Estimate abstract energy units from activity metrics")
     parser.add_argument("--energy-model", help="Path to a JSON file overriding default abstract energy weights")
+    parser.add_argument("--vcd", help="Optional VCD file to parse for basic signal toggle activity")
     parser.add_argument("--trace", action="store_true", help="Include abstract simulation trace entries")
     parser.add_argument("--max-steps", type=int, default=1000, help="Maximum abstract simulation steps")
     parser.add_argument("-o", "--out", default="build/trama", help="Output directory")
@@ -98,9 +107,26 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = Path(args.out)
 
     source = source_path.read_text(encoding="utf-8")
-    program = parse_program(source, filename=str(source_path))
+    source_result = None
+    if compile_source_mode or args.compile_source:
+        source_program = parse_source_program(source, filename=str(source_path))
+        typecheck = typecheck_source_program(source_program, entry=args.entry)
+        program = source_program.legacy_program
+        source_result = source_report(
+            source_program,
+            typecheck,
+            source_files=[str(source_path)],
+            lowering_status="pending",
+            eda_backend=args.eda_backend,
+            wsl_distro=os.environ.get("TRAMA_WSL_DISTRO"),
+        )
+    else:
+        program = parse_program(source, filename=str(source_path))
     graph = lower_program(program, entry=args.entry)
+    if source_result is not None:
+        source_result["lowering_status"] = "passed"
     report = analyze_graph(graph)
+    report.source_result = source_result
     contracts_result = contracts_for_graph(
         graph,
         source_file=str(source_path),
@@ -148,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
     (out_dir / "properties.sv").write_text(emit_sva(graph), encoding="utf-8")
     write_contracts_json(out_dir / "contracts.json", contracts_result)
     write_token_accounting_json(out_dir / "token_accounting.json", token_accounting_result)
+    if source_result is not None:
+        write_source_report_json(out_dir / "source_report.json", source_result)
     (out_dir / "tb.sv").write_text(
         emit_testbench(graph, normalize_tnet_observables(simulation)),
         encoding="utf-8",
@@ -162,12 +190,17 @@ def main(argv: list[str] | None = None) -> int:
                 simulation=simulation,
                 source_file=str(source_path),
                 entry=args.entry or graph.function,
+                vcd_path=Path(args.vcd) if args.vcd else None,
             )
         except ActivityError as exc:
             print(str(exc))
             return 1
         report.activity_result = activity_result
         write_activity_json(out_dir / "activity.json", activity_result)
+        (out_dir / "vcd_activity.json").write_text(
+            json.dumps(activity_result.get("vcd_activity", {}), indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
 
     if args.energy:
         energy_model = load_energy_model(Path(args.energy_model)) if args.energy_model else None

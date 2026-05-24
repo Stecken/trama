@@ -7,7 +7,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from trama.cli import main
-from trama.synthesis import parse_yosys_output
+from trama.hdl_sim import HDL_OBSERVABLE_PREFIX, HDLSimulator
+from trama.lower import lower_program
+from trama.parser import parse_program
+from trama.synthesis import parse_yosys_output, run_post_synth_equivalence
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,6 +144,55 @@ class SynthesisValidationTests(unittest.TestCase):
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["status"], "skipped")
             self.assertEqual(data["reason"], "synthesized netlist unavailable")
+
+    def test_post_synth_sim_is_attempted_without_tnet_reference(self) -> None:
+        graph = lower_program(
+            parse_program((ROOT / "examples" / "minipipe.trama").read_text(encoding="utf-8")),
+            entry="minipipe",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            netlist = out_dir / "top_synth.v"
+            netlist.write_text("module minipipe_async(); endmodule\n", encoding="utf-8")
+            (out_dir / "tb.sv").write_text("module tb_minipipe_async; endmodule\n", encoding="utf-8")
+            simulator = HDLSimulator(
+                name="iverilog",
+                compile_command=["iverilog"],
+                run_command=["vvp"],
+                version="fake",
+            )
+
+            def fake_run(command, cwd, backend):
+                stdout = ""
+                if command[0] == "vvp":
+                    stdout = f"{HDL_OBSERVABLE_PREFIX} {{}}\n"
+                return {
+                    "command": command,
+                    "returncode": 0,
+                    "stdout": stdout,
+                    "stderr": "",
+                    "backend": backend or "native",
+                    "duration_seconds": 0.0,
+                    "timed_out": False,
+                }
+
+            with patch("trama.synthesis.discover_hdl_simulator", return_value=simulator), patch(
+                "trama.synthesis._run_command",
+                side_effect=fake_run,
+            ):
+                result = run_post_synth_equivalence(
+                    graph=graph,
+                    simulation=None,
+                    out_dir=out_dir,
+                    source_file="examples/minipipe.trama",
+                    entry="minipipe",
+                    netlist_path=netlist,
+                )
+
+        self.assertEqual(result["status"], "post_synth_sim_ran")
+        self.assertIsNone(result["match"])
+        self.assertIn("not compared", result["reason"])
+        self.assertEqual(len(result["commands_run"]), 2)
 
     def test_synthesis_json_schema_contains_expected_fields(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -53,7 +53,7 @@ class FormalContractTests(unittest.TestCase):
 
         data = contracts_for_graph(graph, source_file="examples/minipipe.trama")
 
-        self.assertEqual(data["trama_version"], "1.6.0")
+        self.assertEqual(data["trama_version"], "1.7.0")
         self.assertEqual(data["summary"]["instance_count"], len(graph.nodes))
         primitives = set(data["summary"]["primitives_used"])
         self.assertIn("source", primitives)
@@ -91,8 +91,8 @@ class FormalContractTests(unittest.TestCase):
             accounting = json.loads(
                 (out_dir / "token_accounting.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(contracts["trama_version"], "1.6.0")
-            self.assertEqual(accounting["trama_version"], "1.6.0")
+            self.assertEqual(contracts["trama_version"], "1.7.0")
+            self.assertEqual(accounting["trama_version"], "1.7.0")
             report = (out_dir / "report.txt").read_text(encoding="utf-8")
             self.assertIn("Primitive Formal Contracts:", report)
             self.assertIn("Token Accounting:", report)

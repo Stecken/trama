@@ -420,6 +420,51 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         for limitation in formal_result.get("limitations", []):
             lines.append(f"    {limitation}")
 
+    lines.extend(["", "ASIC Flow Prototype:"])
+    asic_flow = report.asic_flow
+    if asic_flow is None:
+        lines.append("  ASIC artifacts generated: no")
+        lines.append("  selected flow/tool: not requested")
+        lines.append("  run status: not run")
+    else:
+        lines.append("  ASIC artifacts generated: yes")
+        lines.append(f"  selected flow/tool: {asic_flow.get('selected_tool') or 'skipped'}")
+        lines.append(f"  requested flow/tool: {asic_flow.get('requested_tool')}")
+        lines.append(f"  run status: {asic_flow.get('status')}")
+        if asic_flow.get("reason"):
+            lines.append(f"  reason: {asic_flow.get('reason')}")
+        lines.append(f"  top module: {asic_flow.get('top_module')}")
+        lines.append(f"  clockless: {asic_flow.get('clockless')}")
+        lines.append("  generated file list:")
+        for path in asic_flow.get("generated_files", []):
+            lines.append(f"    {path}")
+        lines.append("  constraints generated:")
+        for path in asic_flow.get("generated_files", []):
+            if "constraints" in str(path):
+                lines.append(f"    {path}")
+        lines.append("  timing assumptions:")
+        for assumption in TIMING_ASSUMPTIONS:
+            lines.append(f"    {assumption}")
+        reports = asic_flow.get("synthesis_report_paths") or []
+        if reports:
+            lines.append("  synthesis reports:")
+            for path in reports:
+                lines.append(f"    {path}")
+        else:
+            lines.append("  synthesis reports: none")
+        if asic_flow.get("area_report"):
+            lines.append(f"  area report: {asic_flow.get('area_report')}")
+        else:
+            lines.append("  area report: none")
+        warnings = asic_flow.get("warnings") or []
+        if warnings:
+            lines.append("  warnings:")
+            for warning in warnings:
+                lines.append(f"    {warning}")
+        lines.append("  limitations:")
+        for limitation in asic_flow.get("limitations", []):
+            lines.append(f"    {limitation}")
+
     lines.extend(["", "HDL Simulation Equivalence:"])
     equivalence = report.hdl_equivalence
     if equivalence is None:

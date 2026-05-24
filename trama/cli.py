@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from .analysis import analyze_graph
+from .asic_flow import run_asic_flow, write_asic_flow_json
 from .components import emit_component_library, emit_component_testbench_templates
 from .emit import emit_dot, emit_json, emit_report, emit_sva, emit_systemverilog, emit_testbench
 from .formal import run_formal_checks, write_formal_json
@@ -25,6 +26,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--formal", action="store_true", help="Generate and run formal checks when a supported tool is available")
     parser.add_argument("--require-formal", action="store_true", help="Fail if formal checks cannot run")
     parser.add_argument("--formal-depth", type=int, default=20, help="Bounded formal check depth")
+    parser.add_argument("--asic-flow", action="store_true", help="Generate ASIC-flow project artifacts and run a supported flow when available")
+    parser.add_argument("--require-asic-flow", action="store_true", help="Fail if ASIC flow cannot run successfully")
+    parser.add_argument(
+        "--asic-flow-tool",
+        default="auto",
+        choices=["auto", "openlane", "yosys-only", "none"],
+        help="ASIC flow tool selection",
+    )
+    parser.add_argument("--asic-top", help="Override ASIC top module name")
+    parser.add_argument(
+        "--asic-clockless",
+        default="true",
+        choices=["true", "false"],
+        help="Whether the ASIC package should be marked clockless",
+    )
     parser.add_argument("--trace", action="store_true", help="Include abstract simulation trace entries")
     parser.add_argument("--max-steps", type=int, default=1000, help="Maximum abstract simulation steps")
     parser.add_argument("-o", "--out", default="build/trama", help="Output directory")
@@ -40,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     simulation = None
     equivalence = None
     formal_result = None
+    asic_flow = None
 
     if args.simulate:
         fixture_path = Path(args.simulate)
@@ -90,6 +107,21 @@ def main(argv: list[str] | None = None) -> int:
         report.formal_result = formal_result
         write_formal_json(out_dir / "formal.json", formal_result)
 
+    should_run_asic_flow = args.asic_flow or args.require_asic_flow
+    if should_run_asic_flow:
+        asic_flow = run_asic_flow(
+            graph=graph,
+            out_dir=out_dir,
+            source_file=str(source_path),
+            entry=args.entry or graph.function,
+            requested_tool=args.asic_flow_tool,
+            top_name=args.asic_top,
+            clockless=args.asic_clockless == "true",
+            require_asic_flow=args.require_asic_flow,
+        )
+        report.asic_flow = asic_flow
+        write_asic_flow_json(out_dir / "asic" / "reports" / "asic_flow.json", asic_flow)
+
     (out_dir / "report.txt").write_text(emit_report(graph, report), encoding="utf-8")
 
     print(f"compiled {graph.name} -> {out_dir}")
@@ -116,5 +148,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.require_formal and formal_result.get("status") in {"skipped", "failed", "inconclusive"}:
             print(f"required formal check did not pass: {formal_result.get('reason')}")
+            return 1
+    if asic_flow is not None:
+        print(
+            "asic flow: "
+            f"status={asic_flow.get('status')}, tool={asic_flow.get('selected_tool')}"
+        )
+        if args.require_asic_flow and asic_flow.get("status") != "passed":
+            print(f"required ASIC flow did not pass: {asic_flow.get('reason')}")
             return 1
     return 0

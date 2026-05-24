@@ -57,6 +57,10 @@ TRAMA v1.1 adds a small verified-as-structure async component library and emits
 component instances in `top.sv`. See
 [docs/ASYNC_COMPONENT_LIBRARY.md](docs/ASYNC_COMPONENT_LIBRARY.md).
 
+TRAMA v1.2 adds an ASIC-flow prototype that packages generated HDL, component
+library files, constraints, and flow metadata. See
+[docs/ASIC_FLOW_PROTOTYPE.md](docs/ASIC_FLOW_PROTOTYPE.md).
+
 Run an example:
 
 ```powershell
@@ -71,6 +75,7 @@ python -m trama examples/commit_writeback.trama --simulate examples/commit_write
 python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json -o build/minipipe
 python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json --hdl-sim --equivalence -o build/minipipe
 python -m trama examples/minipipe.trama --formal -o build/minipipe_formal
+python -m trama examples/minipipe.trama --asic-flow -o build/minipipe_asic
 ```
 
 Run tests:

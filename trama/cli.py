@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .analysis import analyze_graph
 from .emit import emit_dot, emit_json, emit_report, emit_sva, emit_systemverilog, emit_testbench
+from .formal import run_formal_checks, write_formal_json
 from .hdl_sim import normalize_tnet_observables, run_hdl_equivalence, write_equivalence_json
 from .lower import lower_program
 from .parser import parse_program
@@ -20,6 +21,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hdl-sim", action="store_true", help="Run generated HDL simulation when a simulator is available")
     parser.add_argument("--equivalence", action="store_true", help="Write HDL/TNet observable equivalence report")
     parser.add_argument("--require-hdl-sim", action="store_true", help="Fail if HDL simulation cannot run")
+    parser.add_argument("--formal", action="store_true", help="Generate and run formal checks when a supported tool is available")
+    parser.add_argument("--require-formal", action="store_true", help="Fail if formal checks cannot run")
+    parser.add_argument("--formal-depth", type=int, default=20, help="Bounded formal check depth")
     parser.add_argument("--trace", action="store_true", help="Include abstract simulation trace entries")
     parser.add_argument("--max-steps", type=int, default=1000, help="Maximum abstract simulation steps")
     parser.add_argument("-o", "--out", default="build/trama", help="Output directory")
@@ -34,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     report = analyze_graph(graph)
     simulation = None
     equivalence = None
+    formal_result = None
 
     if args.simulate:
         fixture_path = Path(args.simulate)
@@ -66,6 +71,19 @@ def main(argv: list[str] | None = None) -> int:
         report.hdl_equivalence = equivalence
         write_equivalence_json(out_dir / "equivalence.json", equivalence)
 
+    should_run_formal = args.formal or args.require_formal
+    if should_run_formal:
+        formal_result = run_formal_checks(
+            graph=graph,
+            out_dir=out_dir,
+            source_file=str(source_path),
+            entry=args.entry or graph.function,
+            depth=args.formal_depth,
+            require_formal=args.require_formal,
+        )
+        report.formal_result = formal_result
+        write_formal_json(out_dir / "formal.json", formal_result)
+
     (out_dir / "report.txt").write_text(emit_report(graph, report), encoding="utf-8")
 
     print(f"compiled {graph.name} -> {out_dir}")
@@ -84,5 +102,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.require_hdl_sim and equivalence.get("status") == "skipped":
             print(f"required HDL simulation was skipped: {equivalence.get('reason')}")
+            return 1
+    if formal_result is not None:
+        print(
+            "formal: "
+            f"status={formal_result.get('status')}, tool={formal_result.get('selected_tool')}"
+        )
+        if args.require_formal and formal_result.get("status") in {"skipped", "failed", "inconclusive"}:
+            print(f"required formal check did not pass: {formal_result.get('reason')}")
             return 1
     return 0

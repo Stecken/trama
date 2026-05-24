@@ -50,6 +50,9 @@ tokens. See [docs/MINIMAL_EXECUTION_PIPELINE.md](docs/MINIMAL_EXECUTION_PIPELINE
 TRAMA v0.9 adds HDL/TNet observable simulation equivalence infrastructure. See
 [docs/HDL_SIMULATION_EQUIVALENCE.md](docs/HDL_SIMULATION_EQUIVALENCE.md).
 
+TRAMA v1.0 adds a reproducible formal-check harness for local generated
+obligations. See [docs/FORMAL_CHECK_HARNESS.md](docs/FORMAL_CHECK_HARNESS.md).
+
 Run an example:
 
 ```powershell
@@ -63,6 +66,7 @@ python -m trama examples/counter.trama --simulate examples/counter.inputs.json -
 python -m trama examples/commit_writeback.trama --simulate examples/commit_writeback.inputs.json -o build/commit_writeback
 python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json -o build/minipipe
 python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json --hdl-sim --equivalence -o build/minipipe
+python -m trama examples/minipipe.trama --formal -o build/minipipe_formal
 ```
 
 Run tests:

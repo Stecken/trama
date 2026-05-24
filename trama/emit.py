@@ -340,6 +340,45 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         for error in report.capacity_errors:
             lines.append(f"  {error}")
 
+    lines.extend(["", "Formal Check Harness:"])
+    formal_result = report.formal_result
+    if formal_result is None:
+        lines.append("  run requested: no")
+        lines.append("  selected tool: not requested")
+        lines.append("  status: not run")
+        lines.append("  assertions checked: 0")
+        lines.append("  assumptions used: 0")
+        lines.append("  covers generated: 0")
+    else:
+        lines.append("  run requested: yes")
+        lines.append(
+            "  selected tool: "
+            + (formal_result.get("selected_tool") or "skipped")
+        )
+        lines.append(f"  status: {formal_result.get('status')}")
+        if formal_result.get("reason"):
+            lines.append(f"  reason: {formal_result.get('reason')}")
+        lines.append(f"  formal depth: {formal_result.get('formal_depth')}")
+        lines.append(
+            f"  assertions checked: {len(formal_result.get('checked_properties', []))}"
+        )
+        lines.append(
+            f"  assumptions used: {len(formal_result.get('assumed_properties', []))}"
+        )
+        lines.append(
+            f"  covers generated: {len(formal_result.get('covered_properties', []))}"
+        )
+        failed = formal_result.get("failed_properties") or []
+        if failed:
+            lines.append("  failed properties:")
+            for item in failed:
+                lines.append(f"    {item}")
+        else:
+            lines.append("  failed properties: none")
+        lines.append("  limitations:")
+        for limitation in formal_result.get("limitations", []):
+            lines.append(f"    {limitation}")
+
     lines.extend(["", "HDL Simulation Equivalence:"])
     equivalence = report.hdl_equivalence
     if equivalence is None:
@@ -408,6 +447,7 @@ def emit_sva(graph: Graph) -> str:
     module_name = _sv_ident(f"{graph.name}_protocol_sva")
     lines = [
         "// Generated protocol monitor skeleton for formal/simulation use.",
+        "// TRAMA formal organization: assert/assume/cover statements are selected by obligation severity.",
         f"module {module_name}(input logic formal_clk, input logic reset_n);",
         "",
     ]
@@ -554,8 +594,19 @@ def _emit_node_obligation_sva(graph: Graph, node: Node) -> list[str]:
             lines.append(f"  logic {node_id}_predicate_true;")
 
     lines.append("")
-    for obligation in list_obligations_for_node(node):
-        lines.extend(_emit_obligation_property(node, obligation, input_channels, output_channels))
+    obligations = list_obligations_for_node(node)
+    for label, severity in (
+        ("assertions", "assert"),
+        ("assumptions", "assume"),
+        ("covers", "cover"),
+        ("report_only", "report_only"),
+    ):
+        selected = [obligation for obligation in obligations if obligation.severity == severity]
+        if not selected:
+            continue
+        lines.append(f"  // TRAMA_FORMAL_SECTION: {label}")
+        for obligation in selected:
+            lines.extend(_emit_obligation_property(node, obligation, input_channels, output_channels))
     return lines
 
 
@@ -585,6 +636,7 @@ def _emit_obligation_property(
         f"  // node: {node.id}",
         *(_service_obligation_comments(node)),
         f"  // kind: {obligation.obligation_kind}",
+        f"  // severity: {obligation.severity}",
         f"  // intent: {obligation.natural_language_description}",
         f"  property {prop_name};",
         "    @(posedge formal_clk) disable iff (!reset_n)",

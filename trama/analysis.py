@@ -22,6 +22,7 @@ class AnalysisReport:
     obligation_coverage: List[ObligationCoverage] = field(default_factory=list)
     simulation: Any = None
     hdl_equivalence: Any = None
+    formal_result: Any = None
     notes: List[str] = field(default_factory=list)
 
     @property

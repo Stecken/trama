@@ -152,3 +152,8 @@ local property artifacts as a foundation for later formal backends.
 TRAMA v0.9 adds HDL/TNet observable simulation equivalence. That comparison
 uses the obligation-aligned simulation outputs as observables, but it does not
 turn local monitor skeletons into a full RTL proof.
+
+TRAMA v1.0 adds `formal.json` and a reproducible formal-check harness. The
+harness records which obligations are assertions, assumptions, covers, or
+report-only items and attempts local bounded checks when SymbiYosys is
+available.

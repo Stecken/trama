@@ -571,6 +571,7 @@ def _lower_execute_alu(builder: GraphBuilder, current: Endpoint) -> Endpoint:
     metadata: dict[str, object] = {"semantics": "execute_alu.v0.8"}
     if _is_testcpu_builder(builder):
         semantic_versions = ["execute_alu.v0.8", "testcpu.execute_alu.v1.9"]
+        semantic_versions.append("testcpu.control_flow.v2.3")
         if "mem0" in builder.service_instances:
             semantic_versions.append("testcpu.load_store.v2.2")
         metadata.update(

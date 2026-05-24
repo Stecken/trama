@@ -3,9 +3,9 @@
 TestCPU is the canonical TRAMA demonstration design. It is not RISC-V and not a
 full CPU. It is a minimal processor-like asynchronous token-flow graph that
 shows the TRAMA method end to end: typed instruction tokens, architectural
-RegFile state, explicit MemoryService state, speculative values, in-order
-commit, reference matching, HDL simulation, Yosys synthesis, bounded local
-formal checks, and activity/energy evaluation.
+RegFile state, explicit MemoryService state, a bounded reference PC model,
+speculative values, in-order commit, reference matching, HDL simulation, Yosys
+synthesis, bounded local formal checks, and activity/energy evaluation.
 
 ## Instruction Token Model
 
@@ -30,7 +30,7 @@ All ALU results are normalized to 32-bit unsigned values.
 
 ## Memory Model
 
-TestCPU v2.2 uses the explicit `mem0: MemoryService` model for Load/Store
+TestCPU uses the explicit `mem0: MemoryService` model for Load/Store
 programs. Memory is a word-addressed architectural state service with 32-bit
 words and `UInt<32>` byte addresses. Effective addresses must be 4-byte
 aligned and within `0..2^32-1`. Missing memory words read as zero.
@@ -40,7 +40,8 @@ write the RegFile.
 
 ## Sequential Semantics
 
-The sequential reference interpreter executes the instruction list in order:
+The sequential reference interpreter executes from `pc = 0` until the PC reaches
+the one-past-end halt position:
 
 1. Decode and validate the instruction shape.
 2. Read source operands from the current committed register state.
@@ -50,9 +51,12 @@ The sequential reference interpreter executes the instruction list in order:
    `x0` are ignored.
 6. For Store, write the committed store value to `mem0` at the effective
    address.
+7. For Jump/Beq/Bne, update the reference PC and produce no architectural
+   register or memory write.
 
-The TRAMA graph is expected to produce the same final RegFile state as this
-reference interpreter for the same input fixture.
+The TRAMA graph is expected to produce the same final RegFile, MemoryService,
+and PC-observable simulation result as this reference interpreter for the same
+input fixture, within the limitations of the MVP lowering.
 
 ## Supported Instructions
 
@@ -66,6 +70,9 @@ reference interpreter for the same input fixture.
 - `Xor rd rs1 rs2`
 - `Load rd base offset`
 - `Store rs base offset`
+- `Jump target`
+- `Beq rs1 rs2 target`
+- `Bne rs1 rs2 target`
 
 `Load` computes `regs[base] + offset`, validates the effective address, reads
 `mem0[address]`, and writes the loaded value to `rd` after commit.
@@ -73,9 +80,19 @@ reference interpreter for the same input fixture.
 `Store` computes `regs[base] + offset`, validates the effective address, reads
 `regs[rs]`, and writes that value to `mem0[address]` after commit.
 
+`Jump` sets the reference PC to `target`.
+
+`Beq` and `Bne` read both source registers from committed architectural state,
+compare them, and either set the PC to `target` or advance to the next
+instruction.
+
+Branch and jump targets are instruction indices. The valid target range is
+`0..len(instrs)`, where `len(instrs)` means the one-past-end halt position.
+
 Malformed instructions, unknown opcodes, register IDs outside `0..31`, and
 invalid or unaligned effective addresses are rejected by the TestCPU reference
-interpreter and by the abstract simulator.
+interpreter and by the abstract simulator. Invalid branch targets are rejected
+as well.
 
 ## MVP TRAMA Lowering
 
@@ -112,22 +129,28 @@ fn testcpu(instrs: Stream<Instr>, mem0: MemoryService) -> Stream<Ack> {
 }
 ```
 
-The final writeback node remains the explicit commit boundary. In v2.2, the
-simulator/reference path interprets committed `Store` results as ordered
+The final writeback node remains the explicit commit boundary. For Load/Store,
+the simulator/reference path interprets committed `Store` results as ordered
 MemoryService writes. This is documented as an MVP lowering, not as a full
 general memory pipeline.
+
+For Branch/Jump fixtures, v2.3 adds a simulator/reference PC model. The model
+selects the executed instruction stream, records `pc_trace` and
+`branch_decision_trace`, and then feeds the selected stream through the same MVP
+token-flow pipeline. This is not yet a hardware instruction fetch or branch
+control unit. See [TESTCPU_CONTROL_FLOW.md](TESTCPU_CONTROL_FLOW.md).
 
 ## Limitations
 
 TestCPU deliberately excludes:
 
-- branches and jumps
 - interrupts and exceptions
 - caches
 - out-of-order execution
 - rollback, flush, and speculation recovery
 - cycle-accurate timing or real silicon power estimation
 - byte lanes, masks, atomics, MMIO, and cache coherence
+- full hardware instruction fetch and branch prediction
 
 Formal checks in v1.9 cover local bounded harnesses and trace TestCPU pipeline
 obligations. The final-state reference match is a simulation/reference
@@ -135,6 +158,5 @@ obligation, not a full SVA proof.
 
 ## Future Work
 
-- `Branch` and `Jump`
 - rollback and flush tokens
 - a small RISC-V subset

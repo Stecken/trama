@@ -108,6 +108,11 @@ Final RegFile and memory state are checked against the sequential reference
 interpreter, with memory activity and abstract energy contributions reported.
 See [docs/TESTCPU_ISA.md](docs/TESTCPU_ISA.md).
 
+TRAMA v2.3 adds minimal TestCPU `Jump`, `Beq`, and `Bne` support through a
+bounded simulator/reference PC model. The flow records PC and branch-decision
+traces and keeps the HDL/formal claims conservative. See
+[docs/TESTCPU_CONTROL_FLOW.md](docs/TESTCPU_CONTROL_FLOW.md).
+
 Run an example:
 
 ```powershell
@@ -127,6 +132,7 @@ python -m trama examples/minipipe.trama --asic-flow --synth -o build/minipipe_sy
 python -m trama examples/minipipe.trama --simulate examples/minipipe.inputs.json --activity --energy -o build/minipipe_energy
 python -m trama examples/memory_service.trama --simulate examples/memory_service.inputs.json -o build/memory_service
 python -m trama examples/testcpu_load_store.trama --simulate examples/testcpu_load_store.inputs.json --activity --energy -o build/testcpu_load_store_energy
+python -m trama examples/testcpu_branch.trama --simulate examples/testcpu_branch.inputs.json --activity --energy -o build/testcpu_branch_energy
 python -m trama doctor --eda-backend auto -o build/toolchain
 python -m trama compile examples/source/execute.trama --entry execute --out build/execute_source
 python -m trama compile examples/source/event_pipeline.trama --entry pipeline --out build/event_pipeline_source
@@ -178,7 +184,8 @@ joule-level measurements and should not be read as silicon power claims.
 ## Roadmap And Version History
 
 The current development roadmap is tracked in
-[docs/ROADMAP.md](docs/ROADMAP.md). v2.2 continues the
-architecture-expansion path by adding TestCPU Load/Store over `MemoryService`;
-Branch/Jump, Flush/Rollback, and tiny RISC-V-like mapping remain future work
-until their own versions are implemented and verified.
+[docs/ROADMAP.md](docs/ROADMAP.md). v2.3 continues the
+architecture-expansion path by adding minimal TestCPU Branch/Jump behavior over
+a bounded simulator/reference PC model. Flush/Rollback and tiny RISC-V-like
+mapping remain future work until their own versions are implemented and
+verified.

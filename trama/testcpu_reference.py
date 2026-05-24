@@ -22,7 +22,12 @@ SUPPORTED_TESTCPU_OPS = {
     "Xor",
     "Load",
     "Store",
+    "Jump",
+    "Beq",
+    "Bne",
 }
+
+CONTROL_FLOW_OPS = {"Jump", "Beq", "Bne"}
 
 
 def parse_testcpu_fixture(fixture: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, int]]:
@@ -62,7 +67,12 @@ def execute_testcpu_fixture(fixture: dict[str, Any]) -> dict[str, int]:
 
 def execute_testcpu_fixture_state(fixture: dict[str, Any]) -> dict[str, Any]:
     program, initial_registers, initial_memory = parse_testcpu_fixture_state(fixture)
-    return execute_testcpu_reference_state(program, initial_registers, initial_memory)
+    return execute_testcpu_reference_state(
+        program,
+        initial_registers,
+        initial_memory,
+        max_steps=fixture.get("max_steps"),
+    )
 
 
 def execute_testcpu_reference(
@@ -76,16 +86,55 @@ def execute_testcpu_reference_state(
     program: list[dict[str, Any]],
     initial_registers: dict[str, int] | None = None,
     initial_memory: dict[str, int] | None = None,
+    max_steps: Any | None = None,
 ) -> dict[str, Any]:
     registers = _normalize_registers(initial_registers or {})
     memory = _normalize_memory(initial_memory or {})
     trace: list[dict[str, Any]] = []
+    pc_trace: list[dict[str, Any]] = []
+    branch_trace: list[dict[str, Any]] = []
+    executed_instructions: list[dict[str, Any]] = []
+    pc = 0
+    steps = 0
+    step_limit = _max_steps(max_steps, len(program))
+    control_flow = _program_uses_control_flow(program)
 
-    for instr in program:
+    while pc < len(program):
+        if steps >= step_limit:
+            raise TestCPUReferenceError(
+                f"max_steps reached before TestCPU program termination: {step_limit}"
+            )
+        instr = copy.deepcopy(program[pc])
         decoded = decode_testcpu_instruction(instr)
         operands = read_testcpu_operands(decoded, registers)
         result = execute_testcpu_operands(operands, memory)
-        write_testcpu_result(registers, result)
+        op = str(result.get("op"))
+        next_pc = pc + 1
+        branch_entry: dict[str, Any] | None = None
+        if op in CONTROL_FLOW_OPS:
+            target = _target(decoded.get("target"), len(program))
+            taken = op == "Jump"
+            if op == "Beq":
+                taken = int(operands["rs1_value"]) == int(operands["rs2_value"])
+            elif op == "Bne":
+                taken = int(operands["rs1_value"]) != int(operands["rs2_value"])
+            if taken:
+                next_pc = target
+            branch_entry = {
+                "step": steps + 1,
+                "pc": pc,
+                "op": op,
+                "target": target,
+                "taken": taken,
+                "next_pc": next_pc,
+                "rs1": operands.get("rs1"),
+                "rs2": operands.get("rs2"),
+                "rs1_value": operands.get("rs1_value"),
+                "rs2_value": operands.get("rs2_value"),
+            }
+            branch_trace.append(branch_entry)
+        else:
+            write_testcpu_result(registers, result)
         if result.get("op") == "Store":
             address = _address(result.get("address"), "effective address")
             value = int(result.get("store_value", result.get("value", 0))) & 0xFFFFFFFF
@@ -111,12 +160,32 @@ def execute_testcpu_reference_state(
                     "state_after": int(memory.get(str(address), 0)),
                 }
             )
+        pc_trace.append(
+            {
+                "step": steps + 1,
+                "pc": pc,
+                "op": op,
+                "target": branch_entry.get("target") if branch_entry else None,
+                "taken": branch_entry.get("taken") if branch_entry else None,
+                "next_pc": next_pc,
+            }
+        )
+        executed_instructions.append(instr)
+        pc = next_pc
+        steps += 1
 
     registers["0"] = 0
     return {
         "registers": dict(sorted(registers.items(), key=lambda item: int(item[0]))),
         "memory": dict(sorted(memory.items(), key=lambda item: int(item[0]))),
         "memory_trace": trace,
+        "pc_trace": pc_trace,
+        "branch_trace": branch_trace,
+        "final_pc": pc,
+        "steps": steps,
+        "max_steps": step_limit,
+        "control_flow": control_flow,
+        "executed_instructions": executed_instructions,
     }
 
 
@@ -155,6 +224,16 @@ def decode_testcpu_instruction(instr: dict[str, Any]) -> dict[str, Any]:
             "rs": _reg_id(instr.get("rs"), "rs"),
             "base": _reg_id(instr.get("base"), "base"),
             "offset": _imm(instr.get("offset"), "offset"),
+            "rd": 0,
+        }
+    if op == "Jump":
+        return {"op": op, "target": _target_field(instr.get("target")), "rd": 0}
+    if op in {"Beq", "Bne"}:
+        return {
+            "op": op,
+            "rs1": _reg_id(instr.get("rs1"), "rs1"),
+            "rs2": _reg_id(instr.get("rs2"), "rs2"),
+            "target": _target_field(instr.get("target")),
             "rd": 0,
         }
     return {
@@ -215,6 +294,13 @@ def execute_testcpu_operands(
             "value": store_value,
             "store_value": store_value,
         }
+    elif op in CONTROL_FLOW_OPS:
+        return {
+            "op": op,
+            "rd": 0,
+            "value": 0,
+            "target": _target_field(operands.get("target")),
+        }
     else:
         raise TestCPUReferenceError(f"unknown instruction op: {op}")
     return {"op": op, "rd": rd, "value": value & 0xFFFFFFFF}
@@ -228,7 +314,7 @@ def read_testcpu_register(registers: dict[str, int], reg_id: int) -> int:
 
 
 def write_testcpu_result(registers: dict[str, int], result: dict[str, Any]) -> None:
-    if result.get("op") == "Store":
+    if result.get("op") in {"Store", "Jump", "Beq", "Bne"}:
         registers["0"] = 0
         return
     rd = _reg_id(result.get("rd"), "rd")
@@ -283,6 +369,43 @@ def _normalize_memory(memory: dict[str, int]) -> dict[str, int]:
 
 def _effective_address(operands: dict[str, Any]) -> int:
     return _address(int(operands["base_value"]) + int(operands["offset"]), "effective address")
+
+
+def _program_uses_control_flow(program: list[dict[str, Any]]) -> bool:
+    return any(isinstance(instr, dict) and instr.get("op") in CONTROL_FLOW_OPS for instr in program)
+
+
+def _max_steps(value: Any, program_length: int) -> int:
+    if value is None:
+        return max(1000, program_length * 8 + 8)
+    try:
+        steps = int(value)
+    except (TypeError, ValueError) as exc:
+        raise TestCPUReferenceError("max_steps must be a positive integer") from exc
+    if steps <= 0:
+        raise TestCPUReferenceError("max_steps must be a positive integer")
+    return steps
+
+
+def _target_field(value: Any) -> int:
+    if value is None:
+        raise TestCPUReferenceError("missing branch target: target")
+    try:
+        target = int(value)
+    except (TypeError, ValueError) as exc:
+        raise TestCPUReferenceError("branch target must be an integer instruction index") from exc
+    if target < 0:
+        raise TestCPUReferenceError(f"branch target out of range: {target}")
+    return target
+
+
+def _target(value: Any, program_length: int) -> int:
+    target = _target_field(value)
+    if target > program_length:
+        raise TestCPUReferenceError(
+            f"branch target out of range 0..{program_length}: {target}"
+        )
+    return target
 
 
 def _address(value: Any, name: str) -> int:

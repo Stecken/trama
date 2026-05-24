@@ -21,21 +21,23 @@ formal correctness unless those claims are backed by generated evidence.
 
 ## Current Version
 
-v2.2.0 adds TestCPU `Load` and `Store` instructions using the explicit
-`MemoryService` introduced in v2.1:
+v2.3.0 adds minimal TestCPU control flow:
 
-- `mem0.read(addr: UInt<32>) -> Effect<UInt<32>>`
-- `mem0.write(addr: UInt<32>, value: Committed<UInt<32>>) -> Effect<Ack>`
+- `Jump target`
+- `Beq rs1 rs2 target`
+- `Bne rs1 rs2 target`
 
-It adds sequential reference memory comparison, Load/Store simulation traces,
-effective-address validation, memory activity/energy contributions, examples,
-and report/properties obligations. Branch/Jump are not part of v2.2.
+The implementation is intentionally an MVP simulator/reference PC model. It
+records PC and branch-decision traces, rejects invalid targets, bounds loops
+with `max_steps`, and emits report-only control-flow obligations. It does not
+claim a full hardware instruction fetch unit, branch prediction, or complete
+control-flow SVA proof.
 
 ## Path A: Architecture Expansion
 
 - v2.1.0: MemoryService. Status: implemented.
 - v2.2.0: TestCPU Load/Store instructions using MemoryService. Status: implemented.
-- v2.3.0: minimal Branch/Jump with an honest PC/reference model.
+- v2.3.0: minimal Branch/Jump with an honest PC/reference model. Status: implemented.
 - v2.4.0: explicit Flush/Rollback for canceled speculative tokens.
 - v2.5.0: optional tiny RISC-V-like subset after v2.1-v2.4 are stable.
 

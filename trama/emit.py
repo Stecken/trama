@@ -406,7 +406,7 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         for limitation in (
             "MemoryService is an explicit ordered state service",
             "TestCPU Load/Store support is still an MVP simulator/reference integration",
-            "memory obligations are simulation/static checks and report-only for formal in v2.2",
+            "memory obligations are simulation/static checks and report-only for formal",
         ):
             lines.append(f"    {limitation}")
 
@@ -518,6 +518,18 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             lines.append(f"  commit count: {len(simulation.commit_trace)}")
             lines.append(f"  memory reads: {len(simulation.memory_read_trace)}")
             lines.append(f"  memory writes: {len(simulation.memory_write_trace)}")
+            branch_decisions = simulation.branch_decision_trace
+            jumps = [entry for entry in branch_decisions if entry.get("op") == "Jump"]
+            conditional = [entry for entry in branch_decisions if entry.get("op") in {"Beq", "Bne"}]
+            taken = [entry for entry in branch_decisions if entry.get("taken")]
+            not_taken = [entry for entry in conditional if entry.get("taken") is False]
+            lines.append(f"  branches: {len(conditional)}")
+            lines.append(f"  branches taken: {len([entry for entry in conditional if entry.get('taken')])}")
+            lines.append(f"  branches not taken: {len(not_taken)}")
+            lines.append(f"  jumps: {len(jumps)}")
+            if simulation.final_pc is not None:
+                lines.append(f"  final PC: {simulation.final_pc}")
+                lines.append(f"  reference PC match: {simulation.pc_reference_match}")
             lines.append(f"  final register state: {simulation.final_register_state}")
             lines.append(f"  reference register state: {simulation.reference_final_register_state}")
             if simulation.final_memory_state:
@@ -575,10 +587,16 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             if graph.service_instances.get("mem0") == "MemoryService"
             else "no memory operations in this TestCPU fixture"
         )
+        control_flow_limitation = (
+            "Branch/Jump use a simulator/reference-level PC model; HDL lowering remains a selected token stream"
+            if simulation is not None and simulation.pc_trace
+            else "no Branch/Jump control-flow fixture was simulated"
+        )
         for limitation in (
             "not RISC-V and not a complete CPU",
-            "no branches, interrupts, exceptions, cache, or out-of-order execution",
+            "no interrupts, exceptions, cache, or out-of-order execution",
             memory_limitation,
+            control_flow_limitation,
             "final-state correctness is checked by simulation/reference comparison, not full SVA",
         ):
             lines.append(f"    {limitation}")
@@ -651,6 +669,21 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                     f"    step {entry['step']}: {entry['service_id']}.{entry['method']} "
                     f"addr={entry.get('address')} value={entry.get('value')} "
                     f"state {entry.get('state_before')}->{entry.get('state_after')}"
+                )
+        if simulation.pc_trace:
+            lines.append("  pc trace:")
+            for entry in simulation.pc_trace:
+                lines.append(
+                    f"    step {entry['step']}: pc={entry['pc']} op={entry.get('op')} "
+                    f"taken={entry.get('taken')} next_pc={entry.get('next_pc')}"
+                )
+        if simulation.branch_decision_trace:
+            lines.append("  branch decision trace:")
+            for entry in simulation.branch_decision_trace:
+                lines.append(
+                    f"    step {entry['step']}: pc={entry['pc']} op={entry.get('op')} "
+                    f"target={entry.get('target')} taken={entry.get('taken')} "
+                    f"next_pc={entry.get('next_pc')}"
                 )
         if simulation.writeback_trace:
             lines.append("  writeback trace:")
@@ -1622,6 +1655,14 @@ def _obligation_expression(
     if obligation == "TESTCPU_WRITEBACK_REQUIRES_COMMITTED":
         return "1'b1"
     if obligation == "TESTCPU_FINAL_STATE_MATCHES_REFERENCE":
+        return "1'b1"
+    if obligation == "BRANCH_DECISION_MATCHES_OPERANDS":
+        return "1'b1"
+    if obligation == "PC_UPDATES_MATCH_REFERENCE":
+        return "1'b1"
+    if obligation == "INVALID_BRANCH_TARGET_REJECTED":
+        return "1'b1"
+    if obligation == "MAX_STEPS_PREVENTS_INFINITE_LOOP":
         return "1'b1"
     if obligation == "LOAD_READS_MEMORY_BEFORE_WRITEBACK":
         return "1'b1"

@@ -638,6 +638,30 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
         obligations=("TESTCPU_EXECUTE_ALU_MATCHES_ISA",),
         lowering_tests=("testcpu execute_alu node carries TestCPU semantic metadata",),
     ),
+    "testcpu.control_flow.v2.3": OperatorSemantics(
+        id="testcpu.control_flow.v2.3",
+        operator="testcpu.control_flow",
+        inputs_outputs="Stream<Operands> plus reference PC model -> Stream<ExecResult>",
+        token_consumption="Consumes one already-selected instruction operand bundle per firing.",
+        token_production="Produces one execution result per executed instruction, including branch/jump acks.",
+        ordering="The simulator feeds the pipeline in reference PC order and records PC decisions.",
+        backpressure="Uses the surrounding pipeline backpressure.",
+        capacity="The PC model has no hidden unbounded storage; bounded runs use max_steps.",
+        safety=(
+            "branch decisions match source operand values",
+            "PC updates match the sequential TestCPU reference",
+            "invalid targets are rejected",
+            "max_steps bounds nonterminating control-flow fixtures",
+        ),
+        liveness="Unbounded branch progress is not asserted; loops require a finite max_steps bound.",
+        obligations=(
+            "BRANCH_DECISION_MATCHES_OPERANDS",
+            "PC_UPDATES_MATCH_REFERENCE",
+            "INVALID_BRANCH_TARGET_REJECTED",
+            "MAX_STEPS_PREVENTS_INFINITE_LOOP",
+        ),
+        lowering_tests=("TestCPU control-flow semantics are attached to ExecuteAlu metadata",),
+    ),
     "testcpu.commit.v1.9": OperatorSemantics(
         id="testcpu.commit.v1.9",
         operator="testcpu.commit",
@@ -781,6 +805,7 @@ _GRAPH_SEMANTICS = {
     "testcpu.decode.v1.9",
     "testcpu.read_operands.v1.9",
     "testcpu.execute_alu.v1.9",
+    "testcpu.control_flow.v2.3",
     "testcpu.commit.v1.9",
     "testcpu.writeback.v1.9",
     "testcpu.load_store.v2.2",
@@ -936,6 +961,12 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
     ),
     "testcpu.execute_alu.v1.9": (
         _spec("testcpu.execute_alu.v1.9", "TESTCPU_EXECUTE_ALU_MATCHES_ISA", "safety", "TestCPU ALU results match the documented ISA semantics", "testcpu_execute_alu_matches_isa", severity="report_only", formal_reason="checked by the TestCPU reference interpreter, not by the bounded local formal harness"),
+    ),
+    "testcpu.control_flow.v2.3": (
+        _spec("testcpu.control_flow.v2.3", "BRANCH_DECISION_MATCHES_OPERANDS", "safety", "TestCPU Beq/Bne decisions match the committed source operand values", "branch_decision_matches_operands", severity="report_only", formal_reason="checked by simulator/reference PC traces; a pipeline-level SVA PC harness is deferred"),
+        _spec("testcpu.control_flow.v2.3", "PC_UPDATES_MATCH_REFERENCE", "safety", "TestCPU PC updates match the sequential reference interpreter", "pc_updates_match_reference", severity="report_only", formal_reason="simulation/reference-level obligation; full control-flow SVA proof is deferred"),
+        _spec("testcpu.control_flow.v2.3", "INVALID_BRANCH_TARGET_REJECTED", "safety", "Jump and branch targets must be valid instruction indices or the one-past-end halt index", "invalid_branch_target_rejected", severity="report_only", formal_reason="enforced by reference/simulator validation, not by formal"),
+        _spec("testcpu.control_flow.v2.3", "MAX_STEPS_PREVENTS_INFINITE_LOOP", "boundedness", "max_steps bounds nonterminating TestCPU control-flow simulations", "max_steps_prevents_infinite_loop", severity="report_only", formal_reason="bounded simulation policy; not an HDL safety assertion"),
     ),
     "testcpu.commit.v1.9": (
         _spec("testcpu.commit.v1.9", "TESTCPU_RESULT_SPECULATIVE_BEFORE_COMMIT", "safety", "TestCPU execution results are speculative before commit", "testcpu_result_speculative_before_commit", severity="report_only", formal_reason="enforced by value-state lowering and simulator invariants, not by a dedicated formal harness"),

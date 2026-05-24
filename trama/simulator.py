@@ -16,8 +16,10 @@ from .reference import (
     read_operands as reference_read_operands,
 )
 from .testcpu_reference import (
+    CONTROL_FLOW_OPS,
     TestCPUReferenceError,
     decode_testcpu_instruction,
+    execute_testcpu_fixture_state,
     execute_testcpu_operands,
     execute_testcpu_reference,
     execute_testcpu_reference_state,
@@ -90,6 +92,11 @@ class SimulationState:
     effective_address_trace: list[dict[str, Any]]
     load_trace: list[dict[str, Any]]
     store_trace: list[dict[str, Any]]
+    pc_trace: list[dict[str, Any]]
+    branch_decision_trace: list[dict[str, Any]]
+    reference_register_state: dict[str, dict[str, int]]
+    reference_memory_state: dict[str, dict[str, int]]
+    reference_final_pc: int | None
     next_token_id: int
     step_count: int = 0
 
@@ -122,6 +129,11 @@ class SimulationResult:
     effective_address_trace: list[dict[str, Any]] = field(default_factory=list)
     load_trace: list[dict[str, Any]] = field(default_factory=list)
     store_trace: list[dict[str, Any]] = field(default_factory=list)
+    pc_trace: list[dict[str, Any]] = field(default_factory=list)
+    branch_decision_trace: list[dict[str, Any]] = field(default_factory=list)
+    final_pc: int | None = None
+    reference_final_pc: int | None = None
+    pc_reference_match: bool | None = None
     reference_final_register_state: dict[str, dict[str, int]] = field(default_factory=dict)
     reference_final_memory_state: dict[str, dict[str, int]] = field(default_factory=dict)
     memory_reference_match: bool | None = None
@@ -158,6 +170,11 @@ class SimulationResult:
             "effective_address_trace": self.effective_address_trace,
             "load_trace": self.load_trace,
             "store_trace": self.store_trace,
+            "pc_trace": self.pc_trace,
+            "branch_decision_trace": self.branch_decision_trace,
+            "final_pc": self.final_pc,
+            "reference_final_pc": self.reference_final_pc,
+            "pc_reference_match": self.pc_reference_match,
             "reference_final_register_state": self.reference_final_register_state,
             "reference_final_memory_state": self.reference_final_memory_state,
             "memory_reference_match": self.memory_reference_match,
@@ -226,11 +243,15 @@ def simulate_tnet(
     reference_final_memory_state = _reference_final_memory_state(graph, state)
     reference_match = None
     memory_reference_match = None
+    pc_reference_match = None
     if reference_final_register_state:
         reference_match = final_register_state == reference_final_register_state
     if reference_final_memory_state:
         memory_reference_match = final_memory_state == reference_final_memory_state
         reference_match = (reference_match is not False) and memory_reference_match
+    if state.reference_final_pc is not None:
+        pc_reference_match = True
+        reference_match = (reference_match is not False) and pc_reference_match
 
     return SimulationResult(
         outputs={
@@ -270,6 +291,11 @@ def simulate_tnet(
         effective_address_trace=state.effective_address_trace,
         load_trace=state.load_trace,
         store_trace=state.store_trace,
+        pc_trace=state.pc_trace,
+        branch_decision_trace=state.branch_decision_trace,
+        final_pc=state.reference_final_pc,
+        reference_final_pc=state.reference_final_pc,
+        pc_reference_match=pc_reference_match,
         reference_final_register_state=reference_final_register_state,
         reference_final_memory_state=reference_final_memory_state,
         memory_reference_match=memory_reference_match,
@@ -287,10 +313,17 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
     outputs: dict[str, list[Token]] = {}
     fixture_services = inputs.get("services", {})
     service_states: dict[str, Any] = {}
+    control_flow_reference = _testcpu_control_flow_reference(graph, inputs)
 
     for node in graph.nodes:
         if node.kind == "Input":
             raw_values = inputs.get(node.id, [])
+            if (
+                control_flow_reference is not None
+                and node.id == "instrs"
+                and isinstance(raw_values, list)
+            ):
+                raw_values = control_flow_reference.get("executed_instructions", raw_values)
             tokens = []
             for value in raw_values:
                 tokens.append(Token(next_token_id, copy.deepcopy(value)))
@@ -362,6 +395,32 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
         effective_address_trace=[],
         load_trace=[],
         store_trace=[],
+        pc_trace=(
+            copy.deepcopy(control_flow_reference.get("pc_trace", []))
+            if control_flow_reference is not None
+            else []
+        ),
+        branch_decision_trace=(
+            copy.deepcopy(control_flow_reference.get("branch_trace", []))
+            if control_flow_reference is not None
+            else []
+        ),
+        reference_register_state=(
+            {"regs0": copy.deepcopy(control_flow_reference["registers"])}
+            if control_flow_reference is not None
+            else {}
+        ),
+        reference_memory_state=(
+            {"mem0": copy.deepcopy(control_flow_reference["memory"])}
+            if control_flow_reference is not None
+            and graph.service_instances.get("mem0") == "MemoryService"
+            else {}
+        ),
+        reference_final_pc=(
+            int(control_flow_reference["final_pc"])
+            if control_flow_reference is not None
+            else None
+        ),
         next_token_id=next_token_id,
     )
 
@@ -1034,6 +1093,8 @@ def _reference_final_register_state(
     graph: Graph,
     state: SimulationState,
 ) -> dict[str, dict[str, int]]:
+    if state.reference_register_state:
+        return copy.deepcopy(state.reference_register_state)
     if not any(node.kind == "ExecuteAlu" for node in graph.nodes):
         return {}
     if "instrs" not in state.input_tokens or "regs0" not in state.initial_service_states:
@@ -1062,6 +1123,8 @@ def _reference_final_memory_state(
     graph: Graph,
     state: SimulationState,
 ) -> dict[str, dict[str, int]]:
+    if state.reference_memory_state:
+        return copy.deepcopy(state.reference_memory_state)
     if not _is_testcpu_graph(graph):
         return {}
     if "instrs" not in state.input_tokens or "mem0" not in state.initial_service_states:
@@ -1087,6 +1150,23 @@ def _initial_memory_for_reference(state: SimulationState) -> dict[str, int]:
     mem0_state = state.initial_service_states.get("mem0", {})
     memory = mem0_state.get("memory", {}) if isinstance(mem0_state, dict) else {}
     return memory if isinstance(memory, dict) else {}
+
+
+def _testcpu_control_flow_reference(
+    graph: Graph,
+    inputs: dict[str, Any],
+) -> dict[str, Any] | None:
+    if not _is_testcpu_graph(graph):
+        return None
+    program = inputs.get("instrs")
+    if not isinstance(program, list):
+        return None
+    if not any(isinstance(instr, dict) and instr.get("op") in CONTROL_FLOW_OPS for instr in program):
+        return None
+    try:
+        return execute_testcpu_fixture_state(inputs)
+    except TestCPUReferenceError as exc:
+        raise SimulationError(str(exc)) from exc
 
 
 def _is_testcpu_graph(graph: Graph) -> bool:

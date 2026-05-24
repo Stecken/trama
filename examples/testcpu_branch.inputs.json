@@ -1,0 +1,32 @@
+{
+  "instrs": [
+    {"op": "MovImm", "rd": 1, "imm": 5},
+    {"op": "MovImm", "rd": 2, "imm": 5},
+    {"op": "Beq", "rs1": 1, "rs2": 2, "target": 5},
+    {"op": "MovImm", "rd": 3, "imm": 111},
+    {"op": "Jump", "target": 6},
+    {"op": "AddImm", "rd": 3, "rs1": 1, "imm": 1},
+    {"op": "Bne", "rs1": 1, "rs2": 2, "target": 8},
+    {"op": "AddImm", "rd": 4, "rs1": 3, "imm": 4},
+    {"op": "Jump", "target": 10},
+    {"op": "MovImm", "rd": 5, "imm": 999},
+    {"op": "Add", "rd": 5, "rs1": 3, "rs2": 4}
+  ],
+  "max_steps": 32,
+  "services": {
+    "regs0": {
+      "registers": {"0": 0}
+    }
+  },
+  "expected": {
+    "final_registers": {
+      "0": 0,
+      "1": 5,
+      "2": 5,
+      "3": 6,
+      "4": 10,
+      "5": 16
+    },
+    "final_pc": 11
+  }
+}

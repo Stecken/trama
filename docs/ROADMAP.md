@@ -21,17 +21,19 @@ formal correctness unless those claims are backed by generated evidence.
 
 ## Current Version
 
-v2.8.0 adds bounded pipeline-level invariant checks:
+v2.9.0 adds a TRAMA-native graph invariant checker:
 
-- decode emits one decoded token per instruction
-- read_operands and execute_alu preserve instruction identity/order
-- bounded ALU result equations are checked for local TestCPU arithmetic ops
-- commit/writeback destination/value identity is checked in a small pipeline
-  trace model
-- pipeline coverage metrics are emitted in `formal.json` and `report.txt`
+- producer/consumer channel endpoints are checked against declared ports
+- implicit fanout, implicit merge, and implicit discard are rejected
+- feedback cycles without explicit buffering are reported
+- arbitration points must be explicit and policy-bearing
+- effectful services must carry ordering-domain metadata
+- architectural state services keep a visible single-writer structure
+- speculative values must cross a committed boundary before state writes
 
-The checks are bounded symbolic harnesses. They do not claim full TestCPU CPU
-correctness, unbounded program equivalence, or post-layout correctness.
+The checker is static and independent of HDL formal tools. It does not claim
+full TestCPU CPU correctness, unbounded liveness, timing closure, or
+post-layout correctness.
 
 ## Path A: Architecture Expansion
 
@@ -46,7 +48,7 @@ correctness, unbounded program equivalence, or post-layout correctness.
 - v2.6.0: bounded RegFile and MemoryService formal harnesses. Status: implemented.
 - v2.7.0: selected commit-discipline formalization. Status: implemented.
 - v2.8.0: bounded pipeline-level invariant checks. Status: implemented.
-- v2.9.0: TRAMA-native graph invariant checker.
+- v2.9.0: TRAMA-native graph invariant checker. Status: implemented.
 
 ## Path C: Energy And ASIC Evaluation Expansion
 

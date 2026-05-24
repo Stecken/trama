@@ -17,7 +17,7 @@ from .toolchain import discover_toolchain, resolve_tool, run_eda_command, runtim
 
 
 FORMAL_LIMITATIONS = [
-    "v2.8 checks only obligations with non-placeholder bounded harnesses",
+    "v2.9 checks only obligations with non-placeholder bounded harnesses",
     "physical timing, metastability, and post-synthesis behavior are not proven",
     "bounded checks are limited by the configured formal depth",
     "component harnesses check local safety contracts for bundled-data shells, not silicon-proven cells",
@@ -509,7 +509,7 @@ def run_formal_checks(
         "unsupported_properties": [
             {
                 "property": item,
-                "reason": "liveness/fairness is documented as an assumption in v2.8",
+                "reason": "liveness/fairness is documented as an assumption through v2.9",
             }
             for item in UNSUPPORTED_LIVENESS_PROPERTIES
         ],
@@ -792,7 +792,7 @@ def _run_command(
 
 def _render_formal_top(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v2.8 formal top.",
+        "// Generated TRAMA v2.9 formal top.",
         "// This wrapper checks local obligation harness plumbing only.",
         "module trama_formal_top(input wire formal_clk);",
         "  reg reset_n = 1'b1;",
@@ -828,7 +828,7 @@ def _render_formal_top(graph: Graph) -> str:
 
 def _render_local_contracts(graph: Graph) -> str:
     rendered: list[str] = [
-        "// Generated TRAMA v2.8 local formal contract stubs.",
+        "// Generated TRAMA v2.9 local formal contract stubs.",
         "// Obligation IDs are preserved so formal.json can trace checked contracts.",
         "",
     ]
@@ -858,7 +858,7 @@ def _render_local_contracts(graph: Graph) -> str:
 
 def _render_component_targets(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v2.8 component-level formal targets.",
+        "// Generated TRAMA v2.9 component-level formal targets.",
         "// These targets check bounded safety contracts for async component shells.",
         "",
     ]
@@ -1635,7 +1635,7 @@ def _render_commit_discipline_safety() -> str:
 def _render_pipeline_invariants_safety() -> str:
     return "\n".join(
         [
-            "// TRAMA v2.8 bounded pipeline invariant formal harness.",
+            "// TRAMA v2.9 bounded pipeline invariant formal harness.",
             "// Checks small one-instruction, two-instruction, and dependency-pair traces.",
             "module pipeline_invariants_safety(input wire clk);",
             "  reg instr_valid;",

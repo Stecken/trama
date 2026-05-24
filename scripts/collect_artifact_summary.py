@@ -19,12 +19,15 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     equivalence_path = build_dir / "testcpu_hdl" / "equivalence.json"
     synthesis_path = build_dir / "testcpu_synth" / "asic" / "reports" / "synthesis.json"
     formal_path = build_dir / "testcpu_formal" / "formal.json"
+    graph_invariants_path = build_dir / "testcpu" / "graph_invariants.json"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
     equivalence = read_json(equivalence_path) or {}
     synthesis = read_json(synthesis_path) or {}
     formal = read_json(formal_path) or {}
+    graph_invariants = read_json(graph_invariants_path) or {}
+    graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
     tool_results = formal.get("tool_results") or []
     local_sby_results = [
@@ -83,10 +86,20 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "all_runnable_local_sby_passed": bool(local_sby_results)
             and all(item.get("status") == "passed" for item in local_sby_results),
         },
+        "graph_invariants": {
+            "path": str(graph_invariants_path),
+            "exists": graph_invariants_path.exists(),
+            "status": graph_invariants.get("status"),
+            "total_checks": graph_invariant_summary.get("total"),
+            "passed_checks": graph_invariant_summary.get("passed"),
+            "failed_checks": graph_invariant_summary.get("failed"),
+        },
         "artifact_paths": {
             "simulation_json": str(simulation_path),
             "testcpu_report": str(build_dir / "testcpu" / "report.txt"),
             "properties_sv": str(build_dir / "testcpu" / "properties.sv"),
+            "graph_invariants_json": str(graph_invariants_path),
+            "graph_invariants_md": str(build_dir / "testcpu" / "graph_invariants.md"),
             "activity_json": str(build_dir / "testcpu_energy" / "activity.json"),
             "energy_json": str(energy_path),
             "equivalence_json": str(equivalence_path),
@@ -102,6 +115,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
     hdl = summary["hdl_equivalence"]
     synthesis = summary["synthesis"]
     formal = summary["formal"]
+    graph_invariants = summary["graph_invariants"]
     lines = [
         "# TRAMA TestCPU Artifact Summary",
         "",
@@ -123,6 +137,8 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- commit checked ratio: `{formal.get('commit_checked_ratio')}`",
         f"- pipeline checked ratio: `{formal.get('pipeline_checked_ratio')}`",
         f"- all runnable local sby checks passed: `{formal.get('all_runnable_local_sby_passed')}`",
+        f"- graph invariant status: `{graph_invariants.get('status')}`",
+        f"- graph invariant checks: `{graph_invariants.get('passed_checks')}/{graph_invariants.get('total_checks')}` passed",
         "",
         "## Artifact Paths",
         "",

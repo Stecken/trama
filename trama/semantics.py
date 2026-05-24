@@ -894,7 +894,7 @@ def _default_formal_reason(formal_status: str, severity: str) -> str:
             return "modeled as an assumption, not asserted by the formal harness"
         if severity == "cover":
             return "covered for reachability only, not asserted as a safety property"
-        return "recorded for traceability but not asserted in v2.8"
+        return "recorded for traceability but not asserted by bounded formal harnesses through v2.9"
     if formal_status == "unsupported":
         return "unsupported by the current bounded formal harness"
     return "placeholder harness is not strong enough to prove this obligation yet"

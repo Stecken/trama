@@ -29,6 +29,7 @@ class AnalysisReport:
     energy_result: Any = None
     contracts: Any = None
     token_accounting: Any = None
+    graph_invariants: Any = None
     source_result: Any = None
     notes: List[str] = field(default_factory=list)
 

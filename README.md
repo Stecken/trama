@@ -142,6 +142,13 @@ program traces. It reports `pipeline_checked_ratio` while keeping full program
 equivalence and final-state correctness in the simulation/reference lane. See
 [docs/PIPELINE_INVARIANTS.md](docs/PIPELINE_INVARIANTS.md).
 
+TRAMA v2.9 adds a TRAMA-native graph invariant checker. It emits
+`graph_invariants.json` and `graph_invariants.md`, checking producer/consumer
+ports, implicit fanout/merge/discard, unbuffered cycles, arbitration points,
+effect ordering domains, service writer structure, and committed architectural
+state writes before HDL tools are invoked. See
+[docs/GRAPH_INVARIANT_CHECKER.md](docs/GRAPH_INVARIANT_CHECKER.md).
+
 Run an example:
 
 ```powershell
@@ -215,6 +222,6 @@ joule-level measurements and should not be read as silicon power claims.
 ## Roadmap And Version History
 
 The current development roadmap is tracked in
-[docs/ROADMAP.md](docs/ROADMAP.md). v2.8 extends the verification expansion path
-with bounded pipeline-level invariants. The next work item is the TRAMA-native
-graph invariant checker.
+[docs/ROADMAP.md](docs/ROADMAP.md). v2.9 closes the verification expansion path
+with the TRAMA-native graph invariant checker. The next work item begins Path C
+with waveform activity analysis.

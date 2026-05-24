@@ -14,6 +14,11 @@ from .contracts import contracts_for_graph, write_contracts_json
 from .energy_model import estimate_energy, load_energy_model, write_energy_json
 from .emit import emit_dot, emit_json, emit_report, emit_sva, emit_systemverilog, emit_testbench
 from .formal import run_formal_checks, write_formal_json
+from .graph_invariants import (
+    check_graph_invariants,
+    write_graph_invariants_json,
+    write_graph_invariants_markdown,
+)
 from .hdl_sim import normalize_tnet_observables, run_hdl_equivalence, write_equivalence_json
 from .lower import lower_program
 from .parser import parse_program
@@ -137,8 +142,14 @@ def main(argv: list[str] | None = None) -> int:
         source_file=str(source_path),
         entry=args.entry or graph.function,
     )
+    graph_invariant_result = check_graph_invariants(
+        graph,
+        source_file=str(source_path),
+        entry=args.entry or graph.function,
+    )
     report.contracts = contracts_result
     report.token_accounting = token_accounting_result
+    report.graph_invariants = graph_invariant_result
     simulation = None
     equivalence = None
     formal_result = None
@@ -174,6 +185,8 @@ def main(argv: list[str] | None = None) -> int:
     (out_dir / "properties.sv").write_text(emit_sva(graph), encoding="utf-8")
     write_contracts_json(out_dir / "contracts.json", contracts_result)
     write_token_accounting_json(out_dir / "token_accounting.json", token_accounting_result)
+    write_graph_invariants_json(out_dir / "graph_invariants.json", graph_invariant_result)
+    write_graph_invariants_markdown(out_dir / "graph_invariants.md", graph_invariant_result)
     if source_result is not None:
         write_source_report_json(out_dir / "source_report.json", source_result)
     (out_dir / "tb.sv").write_text(

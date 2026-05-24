@@ -92,6 +92,15 @@ class ArtifactReleaseTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
+            (build / "testcpu" / "graph_invariants.json").write_text(
+                json.dumps(
+                    {
+                        "status": "passed",
+                        "summary": {"total": 10, "passed": 10, "failed": 0},
+                    }
+                ),
+                encoding="utf-8",
+            )
 
             summary = module.collect_summary(build)
             json_path, md_path = module.write_summary(summary, build)
@@ -105,7 +114,10 @@ class ArtifactReleaseTests(unittest.TestCase):
             self.assertEqual(summary["formal"]["failed_assertions_count"], 0)
             self.assertEqual(summary["formal"]["pipeline_checked_ratio"], 1.0)
             self.assertTrue(summary["formal"]["all_runnable_local_sby_passed"])
+            self.assertEqual(summary["graph_invariants"]["status"], "passed")
+            self.assertEqual(summary["graph_invariants"]["passed_checks"], 10)
             self.assertIn("simulation_json", summary["artifact_paths"])
+            self.assertIn("graph_invariants_json", summary["artifact_paths"])
 
     def test_docs_mention_artifact_limitations(self) -> None:
         paper = (ROOT / "docs" / "PAPER_DRAFT.md").read_text(encoding="utf-8")
@@ -120,10 +132,10 @@ class ArtifactReleaseTests(unittest.TestCase):
         self.assertIn("not full design correctness", flattened)
         self.assertIn("Reproducing The TestCPU Artifact", readme)
 
-    def test_version_is_2_8_0(self) -> None:
-        self.assertEqual(__version__, "2.8.0")
+    def test_version_is_2_9_0(self) -> None:
+        self.assertEqual(__version__, "2.9.0")
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "2.8.0"', pyproject)
+        self.assertIn('version = "2.9.0"', pyproject)
 
 
 if __name__ == "__main__":

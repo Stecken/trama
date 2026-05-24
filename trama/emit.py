@@ -168,6 +168,41 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         if len(token_accounting.get("instances", [])) > 12:
             lines.append("    ...")
 
+    lines.extend(["", "Graph Invariants:"])
+    graph_invariants = report.graph_invariants
+    if graph_invariants is None:
+        lines.append("  graph_invariants.json: not generated")
+        lines.append("  status: not run")
+    else:
+        summary = graph_invariants.get("summary") or {}
+        lines.append("  graph_invariants.json: generated")
+        lines.append("  graph_invariants.md: generated")
+        lines.append(f"  status: {graph_invariants.get('status')}")
+        lines.append(f"  total checks: {summary.get('total')}")
+        lines.append(f"  passed checks: {summary.get('passed')}")
+        lines.append(f"  failed checks: {summary.get('failed')}")
+        failed_checks = [
+            check
+            for check in graph_invariants.get("checks", [])
+            if check.get("status") == "failed"
+        ]
+        if failed_checks:
+            lines.append("  failed invariant checks:")
+            for check in failed_checks:
+                lines.append(f"    {check.get('id')}: {len(check.get('diagnostics', []))} diagnostic(s)")
+                for diagnostic in check.get("diagnostics", [])[:4]:
+                    lines.append(f"      {diagnostic.get('message')}")
+                if len(check.get("diagnostics", [])) > 4:
+                    lines.append("      ...")
+        else:
+            lines.append("  failed invariant checks: none")
+        lines.append("  checks:")
+        for check in graph_invariants.get("checks", []):
+            lines.append(f"    {check.get('id')}: {check.get('status')}")
+        lines.append("  limitations:")
+        for limitation in graph_invariants.get("limitations", []):
+            lines.append(f"    {limitation}")
+
     lines.extend(["", "Activity Evaluation:"])
     activity = report.activity_result
     if activity is None:

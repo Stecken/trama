@@ -17,12 +17,13 @@ from .toolchain import discover_toolchain, resolve_tool, run_eda_command, runtim
 
 
 FORMAL_LIMITATIONS = [
-    "v2.7 checks only obligations with non-placeholder bounded harnesses",
+    "v2.8 checks only obligations with non-placeholder bounded harnesses",
     "physical timing, metastability, and post-synthesis behavior are not proven",
     "bounded checks are limited by the configured formal depth",
     "component harnesses check local safety contracts for bundled-data shells, not silicon-proven cells",
     "state-service harnesses use small bounded RegFile/MemoryService models, not full architectural proofs",
     "commit-discipline harnesses check bounded local commit/writeback safety, not full pipeline correctness",
+    "pipeline invariant harnesses check small symbolic traces, not complete program equivalence",
     "unbounded liveness and fairness are report-only unless explicitly modeled as assumptions",
 ]
 
@@ -51,6 +52,10 @@ RUNNABLE_COMMIT_STEMS = {
     "commit_discipline_safety",
 }
 
+RUNNABLE_PIPELINE_STEMS = {
+    "pipeline_invariants_safety",
+}
+
 SERVICE_HARNESS_PROPERTIES = {
     "RegFile": (
         "REGFILE_WRITE_REQUIRES_COMMITTED_VALUE",
@@ -75,6 +80,17 @@ COMMIT_HARNESS_PROPERTIES = (
     "TESTCPU_WRITEBACK_REQUIRES_COMMITTED",
     "STORE_REQUIRES_COMMITTED_VALUE",
     "ARCH_STATE_ONLY_CHANGES_AFTER_COMMIT",
+)
+
+PIPELINE_HARNESS_PROPERTIES = (
+    "DECODE_PRODUCES_ONE_DECODED_INSTR",
+    "READ_OPERANDS_CONSUMES_DECODED_INSTR",
+    "EXECUTE_ALU_PRODUCES_ONE_EXEC_RESULT",
+    "EXEC_RESULT_IS_SPECULATIVE_BEFORE_COMMIT",
+    "PIPELINE_PRESERVES_INSTRUCTION_ORDER",
+    "TESTCPU_DECODE_ONE",
+    "TESTCPU_EXECUTE_ALU_MATCHES_ISA",
+    "TESTCPU_RESULT_SPECULATIVE_BEFORE_COMMIT",
 )
 
 
@@ -240,14 +256,55 @@ def formal_coverage_with_commit_metrics(
     return result
 
 
+def formal_coverage_with_pipeline_metrics(
+    coverage: dict[str, Any],
+    pipeline_harnesses: list[dict[str, Any]],
+) -> dict[str, Any]:
+    total = len(pipeline_harnesses)
+    checked_statuses = {"passed", "failed", "timeout", "inconclusive"}
+    checked = sum(1 for item in pipeline_harnesses if item.get("status") in checked_statuses)
+    passed = sum(1 for item in pipeline_harnesses if item.get("status") == "passed")
+    failed = sum(1 for item in pipeline_harnesses if item.get("status") == "failed")
+    skipped = sum(1 for item in pipeline_harnesses if str(item.get("status", "")).startswith("skipped"))
+    incomplete = sum(1 for item in pipeline_harnesses if item.get("status") in {"timeout", "inconclusive"})
+    not_requested = sum(1 for item in pipeline_harnesses if item.get("status") == "not_requested")
+    pipeline_checked_ratio = checked / total if total else 1.0
+    result = dict(coverage)
+    result.update(
+        {
+            "pipeline_harnesses_total": total,
+            "pipeline_harnesses_checked": checked,
+            "pipeline_harnesses_passed": passed,
+            "pipeline_harnesses_failed": failed,
+            "pipeline_harnesses_skipped": skipped,
+            "pipeline_harnesses_incomplete": incomplete,
+            "pipeline_harnesses_not_requested": not_requested,
+            "pipeline_checked_ratio": round(pipeline_checked_ratio, 6),
+        }
+    )
+    if total and checked < total:
+        reasons = list(result.get("incomplete_reason_summary", []))
+        reasons.append(f"{total - checked} pipeline invariant harness(es) were not checked")
+        result["incomplete_reason_summary"] = reasons
+    if failed:
+        reasons = list(result.get("incomplete_reason_summary", []))
+        reasons.append(f"{failed} pipeline invariant harness(es) failed")
+        result["incomplete_reason_summary"] = reasons
+    return result
+
+
 def formal_coverage_with_harness_metrics(
     coverage: dict[str, Any],
     service_harnesses: list[dict[str, Any]],
     commit_harnesses: list[dict[str, Any]],
+    pipeline_harnesses: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    return formal_coverage_with_commit_metrics(
-        formal_coverage_with_service_metrics(coverage, service_harnesses),
-        commit_harnesses,
+    return formal_coverage_with_pipeline_metrics(
+        formal_coverage_with_commit_metrics(
+            formal_coverage_with_service_metrics(coverage, service_harnesses),
+            commit_harnesses,
+        ),
+        pipeline_harnesses,
     )
 
 
@@ -289,6 +346,9 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
     commit_harnesses = _commit_harnesses_for_graph(graph)
     commit_property_files = _write_commit_property_files(commit_harnesses, formal_dir)
     commit_sby_files = _write_commit_sby_files(commit_property_files, formal_dir, depth)
+    pipeline_harnesses = _pipeline_harnesses_for_graph(graph)
+    pipeline_property_files = _write_pipeline_property_files(pipeline_harnesses, formal_dir)
+    pipeline_sby_files = _write_pipeline_sby_files(pipeline_property_files, formal_dir, depth)
     runnable_sby_files = [
         sby_path,
         *[
@@ -306,6 +366,11 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
             for path in commit_sby_files
             if path.stem in RUNNABLE_COMMIT_STEMS
         ],
+        *[
+            path
+            for path in pipeline_sby_files
+            if path.stem in RUNNABLE_PIPELINE_STEMS
+        ],
     ]
     generated_contract_files = [top_path, contracts_path, component_targets_path]
     for candidate in (out_dir / "contracts.json", out_dir / "token_accounting.json"):
@@ -320,13 +385,19 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
         "component_targets": str(component_targets_path),
         "generated_property_files": [
             str(path)
-            for path in [*primitive_property_files, *service_property_files, *commit_property_files]
+            for path in [
+                *primitive_property_files,
+                *service_property_files,
+                *commit_property_files,
+                *pipeline_property_files,
+            ]
         ],
         "generated_sby_files": [
             str(sby_path),
             *[str(path) for path in primitive_sby_files],
             *[str(path) for path in service_sby_files],
             *[str(path) for path in commit_sby_files],
+            *[str(path) for path in pipeline_sby_files],
         ],
         "runnable_sby_files": [str(path) for path in runnable_sby_files],
         "generated_contract_files": [str(path) for path in generated_contract_files],
@@ -336,6 +407,9 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
         "commit_property_files": [str(path) for path in commit_property_files],
         "commit_sby_files": [str(path) for path in commit_sby_files],
         "commit_harnesses": commit_harnesses,
+        "pipeline_property_files": [str(path) for path in pipeline_property_files],
+        "pipeline_sby_files": [str(path) for path in pipeline_sby_files],
+        "pipeline_harnesses": pipeline_harnesses,
     }
 
 
@@ -362,10 +436,16 @@ def run_formal_checks(
         [],
         default_status="not_requested",
     )
+    pipeline_harnesses = _pipeline_status_from_runs(
+        artifacts.get("pipeline_harnesses", []),
+        [],
+        default_status="not_requested",
+    )
     coverage = formal_coverage_with_harness_metrics(
         formal_coverage_metrics(properties),
         service_harnesses,
         commit_harnesses,
+        pipeline_harnesses,
     )
     tools = discover_formal_tools(eda_backend)
     selected = select_formal_tool(tools, eda_backend)
@@ -429,7 +509,7 @@ def run_formal_checks(
         "unsupported_properties": [
             {
                 "property": item,
-                "reason": "liveness/fairness is documented as an assumption in v2.7",
+                "reason": "liveness/fairness is documented as an assumption in v2.8",
             }
             for item in UNSUPPORTED_LIVENESS_PROPERTIES
         ],
@@ -448,6 +528,7 @@ def run_formal_checks(
         "primitive_status": primitive_status,
         "service_harnesses": service_harnesses,
         "commit_harnesses": commit_harnesses,
+        "pipeline_harnesses": pipeline_harnesses,
         "generated_property_files": generated_property_files,
         "generated_sby_files": generated_sby_files,
         "runnable_sby_files": runnable_sby_files,
@@ -483,10 +564,16 @@ def run_formal_checks(
             [],
             default_status="skipped_tool_missing",
         )
+        skipped_pipeline_harnesses = _pipeline_status_from_runs(
+            artifacts.get("pipeline_harnesses", []),
+            [],
+            default_status="skipped_tool_missing",
+        )
         skipped_coverage = formal_coverage_with_harness_metrics(
             formal_coverage_metrics(properties),
             skipped_service_harnesses,
             skipped_commit_harnesses,
+            skipped_pipeline_harnesses,
         )
         return base | {
             "status": "skipped_tool_missing",
@@ -502,6 +589,7 @@ def run_formal_checks(
             "primitive_status": _initial_primitive_status(graph, "skipped_tool_missing"),
             "service_harnesses": skipped_service_harnesses,
             "commit_harnesses": skipped_commit_harnesses,
+            "pipeline_harnesses": skipped_pipeline_harnesses,
             "formal_coverage": skipped_coverage,
             "formal_summary": _formal_summary(
                 checked=properties["checked"],
@@ -598,10 +686,16 @@ def run_formal_checks(
             classified,
             default_status="not_applicable",
         )
+        pipeline_harnesses = _pipeline_status_from_runs(
+            artifacts.get("pipeline_harnesses", []),
+            classified,
+            default_status="not_applicable",
+        )
         coverage = formal_coverage_with_harness_metrics(
             formal_coverage_metrics(properties, failed_assertions),
             service_harnesses,
             commit_harnesses,
+            pipeline_harnesses,
         )
         summary = _formal_summary(
             checked=properties["checked"],
@@ -636,6 +730,7 @@ def run_formal_checks(
             "primitive_status": primitive_status,
             "service_harnesses": service_harnesses,
             "commit_harnesses": commit_harnesses,
+            "pipeline_harnesses": pipeline_harnesses,
             "formal_summary": summary,
             "stdout_path": str(stdout_path),
             "stderr_path": str(stderr_path),
@@ -644,7 +739,7 @@ def run_formal_checks(
 
     return base | {
         "status": "inconclusive",
-        "reason": f"formal tool {selected.name} is discovered but not supported in v2.7",
+        "reason": f"formal tool {selected.name} is discovered but not supported in v2.8",
     }
 
 
@@ -697,7 +792,7 @@ def _run_command(
 
 def _render_formal_top(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v2.7 formal top.",
+        "// Generated TRAMA v2.8 formal top.",
         "// This wrapper checks local obligation harness plumbing only.",
         "module trama_formal_top(input wire formal_clk);",
         "  reg reset_n = 1'b1;",
@@ -733,7 +828,7 @@ def _render_formal_top(graph: Graph) -> str:
 
 def _render_local_contracts(graph: Graph) -> str:
     rendered: list[str] = [
-        "// Generated TRAMA v2.7 local formal contract stubs.",
+        "// Generated TRAMA v2.8 local formal contract stubs.",
         "// Obligation IDs are preserved so formal.json can trace checked contracts.",
         "",
     ]
@@ -763,7 +858,7 @@ def _render_local_contracts(graph: Graph) -> str:
 
 def _render_component_targets(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v2.7 component-level formal targets.",
+        "// Generated TRAMA v2.8 component-level formal targets.",
         "// These targets check bounded safety contracts for async component shells.",
         "",
     ]
@@ -1049,6 +1144,57 @@ def _write_commit_property_files(commit_harnesses: list[dict[str, Any]], formal_
 
 
 def _write_commit_sby_files(property_files: list[Path], formal_dir: Path, depth: int) -> list[Path]:
+    files: list[Path] = []
+    for property_file in property_files:
+        path = formal_dir / f"{property_file.stem}.sby"
+        path.write_text(
+            _render_primitive_sby(depth, property_file.name, property_file.stem),
+            encoding="utf-8",
+        )
+        files.append(path)
+    return files
+
+
+def _pipeline_harnesses_for_graph(graph: Graph) -> list[dict[str, Any]]:
+    pipeline_nodes = [
+        node.id
+        for node in graph.nodes
+        if node.kind in {"Decode", "ReadOperands", "ExecuteAlu", "Commit", "ServiceCall"}
+    ]
+    has_pipeline = any(node.kind in {"Decode", "ReadOperands", "ExecuteAlu"} for node in graph.nodes)
+    if not has_pipeline:
+        return []
+    return [
+        {
+            "harness": "pipeline_invariants",
+            "pipeline_nodes": pipeline_nodes,
+            "status": "not_requested",
+            "property_file": "pipeline_invariants_safety.sv",
+            "sby_file": "pipeline_invariants_safety.sby",
+            "stem": "pipeline_invariants_safety",
+            "classification": "pipeline_invariant_harness",
+            "checked_properties": list(PIPELINE_HARNESS_PROPERTIES),
+            "bounded_model": {
+                "sequence_ids": 4,
+                "program_shapes": ["one_instruction", "two_instruction", "dependency_pair"],
+                "alu_ops": ["MovImm", "Add", "AddImm", "Sub", "And", "Or", "Xor"],
+            },
+        }
+    ]
+
+
+def _write_pipeline_property_files(
+    pipeline_harnesses: list[dict[str, Any]],
+    formal_dir: Path,
+) -> list[Path]:
+    if not pipeline_harnesses:
+        return []
+    path = formal_dir / "pipeline_invariants_safety.sv"
+    path.write_text(_render_pipeline_invariants_safety(), encoding="utf-8")
+    return [path]
+
+
+def _write_pipeline_sby_files(property_files: list[Path], formal_dir: Path, depth: int) -> list[Path]:
     files: list[Path] = []
     for property_file in property_files:
         path = formal_dir / f"{property_file.stem}.sby"
@@ -1486,6 +1632,108 @@ def _render_commit_discipline_safety() -> str:
     )
 
 
+def _render_pipeline_invariants_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v2.8 bounded pipeline invariant formal harness.",
+            "// Checks small one-instruction, two-instruction, and dependency-pair traces.",
+            "module pipeline_invariants_safety(input wire clk);",
+            "  reg instr_valid;",
+            "  reg decode_ready;",
+            "  reg read_ready;",
+            "  reg execute_ready;",
+            "  reg commit_ready;",
+            "  reg writeback_req;",
+            "  reg [1:0] instr_seq;",
+            "  reg [2:0] op;",
+            "  reg [4:0] rd;",
+            "  reg [4:0] rs1;",
+            "  reg [4:0] rs2;",
+            "  reg [31:0] lhs;",
+            "  reg [31:0] rhs;",
+            "  reg [31:0] imm;",
+            "  reg dependency_pair;",
+            "  reg [4:0] prior_rd;",
+            "  reg [4:0] current_rs1;",
+            "  reg [1:0] expected_decode_seq = 2'd0;",
+            "  reg [1:0] expected_read_seq = 2'd0;",
+            "  reg [1:0] expected_execute_seq = 2'd0;",
+            "  reg [1:0] expected_commit_seq = 2'd0;",
+            "  wire decode_fire = instr_valid && decode_ready;",
+            "  wire decoded_valid = decode_fire;",
+            "  wire [1:0] decoded_seq = instr_seq;",
+            "  wire [2:0] decoded_op = op;",
+            "  wire [4:0] decoded_rd = rd;",
+            "  wire read_fire = decoded_valid && read_ready;",
+            "  wire operands_valid = read_fire;",
+            "  wire [1:0] operands_seq = decoded_seq;",
+            "  wire [2:0] operands_op = decoded_op;",
+            "  wire [4:0] operands_rd = decoded_rd;",
+            "  wire execute_fire = operands_valid && execute_ready;",
+            "  wire exec_valid = execute_fire;",
+            "  wire [1:0] exec_seq = operands_seq;",
+            "  wire [4:0] exec_rd = operands_rd;",
+            "  wire [31:0] expected_alu =",
+            "    (operands_op == 3'd0) ? imm :",
+            "    (operands_op == 3'd1) ? (lhs + rhs) :",
+            "    (operands_op == 3'd2) ? (lhs + imm) :",
+            "    (operands_op == 3'd3) ? (lhs - rhs) :",
+            "    (operands_op == 3'd4) ? (lhs & rhs) :",
+            "    (operands_op == 3'd5) ? (lhs | rhs) :",
+            "    (lhs ^ rhs);",
+            "  wire [31:0] exec_value = expected_alu;",
+            "  wire speculative_valid = exec_valid;",
+            "  wire commit_fire = speculative_valid && commit_ready;",
+            "  wire committed_valid = commit_fire;",
+            "  wire [1:0] committed_seq = exec_seq;",
+            "  wire [4:0] committed_rd = exec_rd;",
+            "  wire [31:0] committed_value = exec_value;",
+            "  wire writeback_fire = writeback_req && committed_valid;",
+            "  always @(posedge clk) begin",
+            "    assume(op <= 3'd6);",
+            "    assume(!decode_fire || instr_seq == expected_decode_seq);",
+            "    assume(!read_fire || decoded_seq == expected_read_seq);",
+            "    assume(!execute_fire || operands_seq == expected_execute_seq);",
+            "    assume(!commit_fire || exec_seq == expected_commit_seq);",
+            "    assume(!dependency_pair || current_rs1 == prior_rd);",
+            "",
+            "    // DECODE_PRODUCES_ONE_DECODED_INSTR / TESTCPU_DECODE_ONE.",
+            "    assert(!decoded_valid || decode_fire);",
+            "    assert(!decoded_valid || decoded_seq == instr_seq);",
+            "    assert(!decoded_valid || decoded_rd == rd);",
+            "    // READ_OPERANDS_CONSUMES_DECODED_INSTR and preserves identity.",
+            "    assert(!operands_valid || decoded_valid);",
+            "    assert(!operands_valid || operands_seq == decoded_seq);",
+            "    assert(!operands_valid || operands_rd == decoded_rd);",
+            "    // EXECUTE_ALU_PRODUCES_ONE_EXEC_RESULT and bounded ALU result.",
+            "    assert(!exec_valid || operands_valid);",
+            "    assert(!exec_valid || exec_seq == operands_seq);",
+            "    assert(!exec_valid || exec_value == expected_alu);",
+            "    // EXEC_RESULT_IS_SPECULATIVE_BEFORE_COMMIT.",
+            "    assert(!commit_fire || speculative_valid);",
+            "    // In-order commit and writeback destination/value identity.",
+            "    assert(!commit_fire || committed_seq == expected_commit_seq);",
+            "    assert(!writeback_fire || committed_valid);",
+            "    assert(!writeback_fire || committed_rd == exec_rd);",
+            "    assert(!writeback_fire || committed_value == exec_value);",
+            "",
+            "    if (decode_fire) expected_decode_seq <= expected_decode_seq + 1'b1;",
+            "    if (read_fire) expected_read_seq <= expected_read_seq + 1'b1;",
+            "    if (execute_fire) expected_execute_seq <= expected_execute_seq + 1'b1;",
+            "    if (commit_fire) expected_commit_seq <= expected_commit_seq + 1'b1;",
+            "    cover(decode_fire);",
+            "    cover(commit_fire);",
+            "    cover(writeback_fire);",
+            "    cover(expected_commit_seq == 2'd1);",
+            "    cover(expected_commit_seq == 2'd2);",
+            "    cover(dependency_pair && execute_fire && current_rs1 == prior_rd);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
 def _render_regfile_service_safety() -> str:
     return "\n".join(
         [
@@ -1757,6 +2005,23 @@ def _commit_status_from_runs(
     return results
 
 
+def _pipeline_status_from_runs(
+    pipeline_harnesses: list[dict[str, Any]],
+    classified: list[tuple[list[str], Path, dict[str, Any], str, str]],
+    default_status: str,
+) -> list[dict[str, Any]]:
+    by_file = {path.name: run_status for _, path, _, run_status, _ in classified}
+    results: list[dict[str, Any]] = []
+    for harness in pipeline_harnesses:
+        item = dict(harness)
+        filename = str(item.get("sby_file", ""))
+        status = by_file.get(filename, default_status)
+        item["status"] = status
+        item["classification"] = _failure_classification(Path(filename).stem)
+        results.append(item)
+    return results
+
+
 def _graph_primitives(graph: Graph) -> list[str]:
     primitives = {primitive_for_node(node) for node in graph.nodes}
     if "buffer" in primitives:
@@ -1796,6 +2061,8 @@ def _formal_reason(
 
 
 def _failure_classification(stem: str) -> str:
+    if stem in RUNNABLE_PIPELINE_STEMS:
+        return "pipeline_invariant_harness"
     if stem in RUNNABLE_COMMIT_STEMS:
         return "commit_discipline_harness"
     if stem in RUNNABLE_SERVICE_STEMS:

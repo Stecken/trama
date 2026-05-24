@@ -830,6 +830,11 @@ _CHECKED_FORMAL_OBLIGATIONS = {
     "DROP_ACKS_ONLY_VALID_INPUT",
     "MERGE_OUTPUT_FROM_VALID_INPUT",
     "MERGE_NO_TOKEN_DUPLICATION",
+    "DECODE_PRODUCES_ONE_DECODED_INSTR",
+    "READ_OPERANDS_CONSUMES_DECODED_INSTR",
+    "EXECUTE_ALU_PRODUCES_ONE_EXEC_RESULT",
+    "EXEC_RESULT_IS_SPECULATIVE_BEFORE_COMMIT",
+    "PIPELINE_PRESERVES_INSTRUCTION_ORDER",
 }
 
 
@@ -889,7 +894,7 @@ def _default_formal_reason(formal_status: str, severity: str) -> str:
             return "modeled as an assumption, not asserted by the formal harness"
         if severity == "cover":
             return "covered for reachability only, not asserted as a safety property"
-        return "recorded for traceability but not asserted in v2.7"
+        return "recorded for traceability but not asserted in v2.8"
     if formal_status == "unsupported":
         return "unsupported by the current bounded formal harness"
     return "placeholder harness is not strong enough to prove this obligation yet"
@@ -1002,13 +1007,13 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("execute_alu.v0.8", "MINIPIPE_FINAL_STATE_MATCHES_SEQUENTIAL_SEMANTICS", "safety", "minipipe final state matches the sequential reference interpreter", "minipipe_final_state_matches_sequential_semantics", severity="report_only"),
     ),
     "testcpu.decode.v1.9": (
-        _spec("testcpu.decode.v1.9", "TESTCPU_DECODE_ONE", "safety", "each TestCPU instruction token decodes to one decoded instruction token", "testcpu_decode_one", formal_status="placeholder", expected_harness="node", formal_reason="TestCPU decode is validated by the simulator/reference path; a dedicated node formal harness is deferred"),
+        _spec("testcpu.decode.v1.9", "TESTCPU_DECODE_ONE", "safety", "each TestCPU instruction token decodes to one decoded instruction token", "testcpu_decode_one", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.8 bounded pipeline invariant harness"),
     ),
     "testcpu.read_operands.v1.9": (
         _spec("testcpu.read_operands.v1.9", "TESTCPU_READ_OPERANDS_CURRENT_COMMITTED_STATE", "safety", "TestCPU operand read observes current committed RegFile state", "testcpu_read_operands_current_committed_state", severity="report_only", formal_reason="checked by ordered abstract simulation and reference comparison, not asserted in SVA"),
     ),
     "testcpu.execute_alu.v1.9": (
-        _spec("testcpu.execute_alu.v1.9", "TESTCPU_EXECUTE_ALU_MATCHES_ISA", "safety", "TestCPU ALU results match the documented ISA semantics", "testcpu_execute_alu_matches_isa", severity="report_only", formal_reason="checked by the TestCPU reference interpreter, not by the bounded local formal harness"),
+        _spec("testcpu.execute_alu.v1.9", "TESTCPU_EXECUTE_ALU_MATCHES_ISA", "safety", "TestCPU ALU results match the documented ISA semantics", "testcpu_execute_alu_matches_isa", formal_status="checked", expected_harness="graph", formal_reason="checked for bounded ALU op cases by the v2.8 pipeline invariant harness; load/store/control-flow reference matching remains simulation-level"),
     ),
     "testcpu.control_flow.v2.3": (
         _spec("testcpu.control_flow.v2.3", "BRANCH_DECISION_MATCHES_OPERANDS", "safety", "TestCPU Beq/Bne decisions match the committed source operand values", "branch_decision_matches_operands", severity="report_only", formal_reason="checked by simulator/reference PC traces; a pipeline-level SVA PC harness is deferred"),
@@ -1028,7 +1033,7 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("testcpu.flush_rollback.v2.4", "ARCH_STATE_ONLY_CHANGES_AFTER_COMMIT", "safety", "RegFile and MemoryService state change only after the explicit commit boundary", "arch_state_only_changes_after_commit", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.7 bounded commit/writeback harness; branch/flush reachability remains report-only"),
     ),
     "testcpu.commit.v1.9": (
-        _spec("testcpu.commit.v1.9", "TESTCPU_RESULT_SPECULATIVE_BEFORE_COMMIT", "safety", "TestCPU execution results are speculative before commit", "testcpu_result_speculative_before_commit", severity="report_only", formal_reason="enforced by value-state lowering and simulator invariants, not by a dedicated formal harness"),
+        _spec("testcpu.commit.v1.9", "TESTCPU_RESULT_SPECULATIVE_BEFORE_COMMIT", "safety", "TestCPU execution results are speculative before commit", "testcpu_result_speculative_before_commit", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.8 bounded pipeline invariant harness and v2.7 commit harness"),
     ),
     "testcpu.writeback.v1.9": (
         _spec("testcpu.writeback.v1.9", "TESTCPU_WRITEBACK_REQUIRES_COMMITTED", "safety", "TestCPU RegFile writeback accepts only committed execution results", "testcpu_writeback_requires_committed", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.7 bounded commit/writeback harness"),

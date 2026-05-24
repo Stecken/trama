@@ -78,6 +78,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "service_checked_ratio": formal_coverage.get("service_checked_ratio"),
             "architectural_state_checked_ratio": formal_coverage.get("architectural_state_checked_ratio"),
             "commit_checked_ratio": formal_coverage.get("commit_checked_ratio"),
+            "pipeline_checked_ratio": formal_coverage.get("pipeline_checked_ratio"),
             "local_sby_results": local_sby_results,
             "all_runnable_local_sby_passed": bool(local_sby_results)
             and all(item.get("status") == "passed" for item in local_sby_results),
@@ -120,6 +121,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- service checked ratio: `{formal.get('service_checked_ratio')}`",
         f"- architectural state checked ratio: `{formal.get('architectural_state_checked_ratio')}`",
         f"- commit checked ratio: `{formal.get('commit_checked_ratio')}`",
+        f"- pipeline checked ratio: `{formal.get('pipeline_checked_ratio')}`",
         f"- all runnable local sby checks passed: `{formal.get('all_runnable_local_sby_passed')}`",
         "",
         "## Artifact Paths",

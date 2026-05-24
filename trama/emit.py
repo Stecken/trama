@@ -942,6 +942,7 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 f"{coverage.get('architectural_state_checked_ratio')}"
             )
             lines.append(f"    commit checked ratio: {coverage.get('commit_checked_ratio')}")
+            lines.append(f"    pipeline checked ratio: {coverage.get('pipeline_checked_ratio')}")
             lines.append(
                 "    state-service harnesses: "
                 f"total={coverage.get('service_harnesses_total')} "
@@ -957,6 +958,14 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 f"passed={coverage.get('commit_harnesses_passed')} "
                 f"failed={coverage.get('commit_harnesses_failed')} "
                 f"skipped={coverage.get('commit_harnesses_skipped')}"
+            )
+            lines.append(
+                "    pipeline invariant harnesses: "
+                f"total={coverage.get('pipeline_harnesses_total')} "
+                f"checked={coverage.get('pipeline_harnesses_checked')} "
+                f"passed={coverage.get('pipeline_harnesses_passed')} "
+                f"failed={coverage.get('pipeline_harnesses_failed')} "
+                f"skipped={coverage.get('pipeline_harnesses_skipped')}"
             )
             lines.append("    incomplete reason summary:")
             for reason in coverage.get("incomplete_reason_summary", []):
@@ -1037,6 +1046,15 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                     f"    {item.get('harness')}: {item.get('status')} "
                     f"commits={','.join(item.get('commit_nodes', [])) or 'none'} "
                     f"writes={','.join(item.get('write_nodes', [])) or 'none'} "
+                    f"property={item.get('property_file')}"
+                )
+        pipeline_harnesses = formal_result.get("pipeline_harnesses") or []
+        if pipeline_harnesses:
+            lines.append("  pipeline invariant harnesses:")
+            for item in pipeline_harnesses:
+                lines.append(
+                    f"    {item.get('harness')}: {item.get('status')} "
+                    f"nodes={','.join(item.get('pipeline_nodes', [])) or 'none'} "
                     f"property={item.get('property_file')}"
                 )
         failed_assertions = formal_result.get("failed_assertions") or []

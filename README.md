@@ -136,6 +136,12 @@ speculative-to-committed conversion, bounded order, and architectural-write
 gating without claiming full pipeline correctness. See
 [docs/COMMIT_DISCIPLINE_FORMALIZATION.md](docs/COMMIT_DISCIPLINE_FORMALIZATION.md).
 
+TRAMA v2.8 adds a bounded pipeline invariant harness for decode, operand read,
+execute, commit, and writeback identity/order checks over small symbolic
+program traces. It reports `pipeline_checked_ratio` while keeping full program
+equivalence and final-state correctness in the simulation/reference lane. See
+[docs/PIPELINE_INVARIANTS.md](docs/PIPELINE_INVARIANTS.md).
+
 Run an example:
 
 ```powershell
@@ -209,6 +215,6 @@ joule-level measurements and should not be read as silicon power claims.
 ## Roadmap And Version History
 
 The current development roadmap is tracked in
-[docs/ROADMAP.md](docs/ROADMAP.md). v2.7 extends the verification expansion path
-with bounded commit-discipline checks. The next work items move into
-pipeline-level and graph-level invariants.
+[docs/ROADMAP.md](docs/ROADMAP.md). v2.8 extends the verification expansion path
+with bounded pipeline-level invariants. The next work item is the TRAMA-native
+graph invariant checker.

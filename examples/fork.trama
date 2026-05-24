@@ -1,0 +1,7 @@
+fn fork_example(input: Stream<UInt<8>>) -> Stream<(UInt<8>, UInt<8>)> {
+  let (left, right) = fork(input)
+  let a = left |> map(fn x => x + 1)
+  let b = right |> map(fn x => x + 2)
+  zip(a, b)
+}
+

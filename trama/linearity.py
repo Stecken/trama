@@ -103,6 +103,7 @@ def analyze_linear_stream_usage(graph: Graph) -> LinearityReport:
 
     _check_missing_endpoints(report, graph, node_by_id)
     _check_channel_identity(report, channels_by_id, node_by_id)
+    _check_resource_operator_shapes(report, graph, incoming_by_port, outgoing_by_port)
     _check_port_linearity(report, graph, incoming_by_port, outgoing_by_port)
     _compute_counts(report)
     return report
@@ -136,8 +137,8 @@ def _check_channel_identity(
         consumer_ports = {_port_key(channel.target) for channel in channels}
         source_nodes = [node_by_id.get(channel.source.node) for channel in channels]
         target_nodes = [node_by_id.get(channel.target.node) for channel in channels]
-        allows_multi_consumer = any(_is_fork(node) for node in source_nodes)
-        allows_multi_producer = any(_is_merge(node) for node in target_nodes)
+        allows_multi_consumer = False
+        allows_multi_producer = False
         allows_drop = any(_is_explicit_drop(node) or _is_external_output(node) for node in target_nodes)
 
         if len(producer_ports) > 1 and not allows_multi_producer:
@@ -149,7 +150,7 @@ def _check_channel_identity(
         if len(consumer_ports) > 1 and not allows_multi_consumer:
             report.implicit_fanout_count += 1
             report.errors.append(
-                f"{stream_id}: stream has more than one consumer without explicit fork"
+                f"{stream_id}: stream has more than one consumer; use fork to create distinct streams"
             )
 
         if not consumer_ports and not allows_drop:
@@ -210,6 +211,73 @@ def _check_port_linearity(
                     f"{node.id}.{port}: hidden fanout to {len(outgoing)} consumers "
                     "without explicit fork"
                 )
+            elif len(outgoing) > 1:
+                report.implicit_fanout_count += 1
+                report.errors.append(
+                    f"{node.id}.{port}: fork output port fans out to {len(outgoing)} "
+                    "consumers; use distinct fork outputs"
+                )
+
+
+def _check_resource_operator_shapes(
+    report: LinearityReport,
+    graph: Graph,
+    incoming_by_port: dict[tuple[str, str], list[Channel]],
+    outgoing_by_port: dict[tuple[str, str], list[Channel]],
+) -> None:
+    for node in graph.nodes:
+        if _is_fork(node):
+            if node.inputs != ["in"] or node.outputs != ["out0", "out1"]:
+                report.errors.append(
+                    f"{node.id}: fork.v0.3 requires one input port and two output ports"
+                )
+        elif _is_explicit_drop(node):
+            if node.inputs != ["in"]:
+                report.errors.append(f"{node.id}: drop.v0.3 requires exactly one input port")
+            if node.outputs:
+                report.implicit_discard_count += 1
+                report.errors.append(f"{node.id}: drop cannot produce output streams")
+            outgoing_count = sum(
+                len(channels)
+                for (node_id, _port), channels in outgoing_by_port.items()
+                if node_id == node.id
+            )
+            if outgoing_count:
+                report.implicit_discard_count += 1
+                report.errors.append(f"{node.id}: drop has outgoing channels")
+        elif _is_merge(node):
+            if node.inputs != ["in0", "in1"] or node.outputs != ["out"]:
+                report.errors.append(
+                    f"{node.id}: merge.v0.3 requires two input ports and one output port"
+                )
+            policy = node.metadata.get("policy")
+            if not policy:
+                report.implicit_merge_count += 1
+                report.errors.append(f"{node.id}: merge requires an explicit policy")
+
+            incoming = []
+            for port in node.inputs:
+                incoming.extend(incoming_by_port.get((node.id, port), []))
+            if len(incoming) == 2:
+                left_type = incoming[0].payload_type
+                right_type = incoming[1].payload_type
+                if left_type != right_type:
+                    report.implicit_merge_count += 1
+                    report.errors.append(
+                        f"{node.id}: merge input stream types must match; "
+                        f"found {left_type} and {right_type}"
+                    )
+
+            outgoing = outgoing_by_port.get((node.id, "out"), [])
+            if incoming and outgoing:
+                input_type = incoming[0].payload_type
+                for channel in outgoing:
+                    if channel.payload_type != input_type:
+                        report.implicit_merge_count += 1
+                        report.errors.append(
+                            f"{node.id}: merge output type {channel.payload_type} "
+                            f"does not match input type {input_type}"
+                        )
 
 
 def _compute_counts(report: LinearityReport) -> None:
@@ -229,8 +297,8 @@ def _policy_for_channel(
 ) -> LinearityPolicy:
     return LinearityPolicy(
         allow_drop=_is_explicit_drop(target_node),
-        allow_multi_consumer=_is_fork(source_node),
-        allow_multi_producer=_is_merge(target_node),
+        allow_multi_consumer=False,
+        allow_multi_producer=False,
     )
 
 

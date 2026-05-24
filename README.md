@@ -24,11 +24,18 @@ The v0.2 linear resource discipline is in
 rejects implicit fanout, implicit discard, and implicit many-to-one merges in
 TNet graphs.
 
+TRAMA v0.3 adds explicit resource operators in
+[docs/EXPLICIT_RESOURCE_OPERATORS.md](docs/EXPLICIT_RESOURCE_OPERATORS.md):
+`fork`, `drop`, and policy-declared `merge`.
+
 Run an example:
 
 ```powershell
 python -m trama examples/event_pipeline.trama -o build/event_pipeline
 python -m trama examples/alu.trama --entry execute -o build/alu
+python -m trama examples/fork.trama -o build/fork
+python -m trama examples/drop.trama -o build/drop
+python -m trama examples/merge.trama -o build/merge
 ```
 
 Run tests:

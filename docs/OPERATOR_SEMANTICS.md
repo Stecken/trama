@@ -15,6 +15,10 @@ Every supported operator lowers to a TNet node with a `semantics` identifier,
 and generated reports, SVA/property obligations, and tests must refer back to
 the contract in this document.
 
+TRAMA v0.3 adds explicit resource operators that relax linear token discipline:
+`fork`, `drop`, and `merge`. Their normative semantics are defined in
+[EXPLICIT_RESOURCE_OPERATORS.md](EXPLICIT_RESOURCE_OPERATORS.md).
+
 ## Common Model
 
 A stream is an ordered asynchronous sequence of linear tokens. A token is
@@ -364,4 +368,3 @@ one `Join3` node with:
 - output payload type `(A, B, C)` in source argument order
 - positive-capacity adjacent channels
 - generated report and SVA entries for the obligations above
-

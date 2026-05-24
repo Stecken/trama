@@ -1,0 +1,6 @@
+fn drop_example(input: Stream<UInt<8>>) -> Stream<UInt<8>> {
+  let (dead, live) = fork(input)
+  drop(dead)
+  live |> buffer(depth = 1)
+}
+

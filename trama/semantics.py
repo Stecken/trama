@@ -164,6 +164,99 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
             "tuple payload preserves source argument order",
         ),
     ),
+    "fork.v0.3": OperatorSemantics(
+        id="fork.v0.3",
+        operator="fork",
+        inputs_outputs="Stream<T> -> (Stream<T>, Stream<T>)",
+        token_consumption="Consumes one input token only after both output transfers can complete.",
+        token_production="Produces exactly one token on each of two output streams per input token.",
+        ordering="Each output preserves the input token order.",
+        backpressure="Backpressure from either output backpressures the input.",
+        capacity="Introduces no hidden queues; v0.3 supports exactly two output streams.",
+        safety=(
+            "duplicates exactly once to each output",
+            "waits for all output acceptances",
+            "no early input acknowledgement",
+            "per-output order preserved",
+        ),
+        liveness=(
+            "If input is available and both outputs eventually accept, fork eventually completes."
+        ),
+        obligations=(
+            "FORK_DUPLICATES_EXACTLY_ONCE",
+            "FORK_WAITS_FOR_ALL_OUTPUTS",
+            "FORK_NO_EARLY_ACK",
+            "FORK_PRESERVES_ORDER",
+        ),
+        lowering_tests=(
+            "one Fork node",
+            "one input port and two output ports",
+            "semantics metadata is fork.v0.3",
+            "each output stream has a consumer",
+        ),
+    ),
+    "drop.v0.3": OperatorSemantics(
+        id="drop.v0.3",
+        operator="drop",
+        inputs_outputs="Stream<T> -> none",
+        token_consumption="Consumes every input token explicitly.",
+        token_production="Produces no output tokens.",
+        ordering="Acknowledges input tokens in input order.",
+        backpressure="Backpressures only while unable to complete the explicit discard handshake.",
+        capacity="Introduces no output capacity and no storage.",
+        safety=(
+            "explicit terminal consume",
+            "no output ports",
+            "acknowledges only valid input",
+            "no duplication",
+        ),
+        liveness="If input is available and drop is live, the token is eventually consumed.",
+        obligations=(
+            "DROP_CONSUMES_EXPLICITLY",
+            "DROP_NO_OUTPUT",
+            "DROP_ACKS_ONLY_VALID_INPUT",
+        ),
+        lowering_tests=(
+            "one Drop node",
+            "one input port and no output ports",
+            "semantics metadata is drop.v0.3",
+            "explicit_drop metadata is true",
+        ),
+    ),
+    "merge.v0.3": OperatorSemantics(
+        id="merge.v0.3",
+        operator="merge",
+        inputs_outputs="Stream<T>, Stream<T>, policy -> Stream<T>",
+        token_consumption="Consumes exactly one token from one selected input per firing.",
+        token_production="Produces exactly one output token with the selected input payload.",
+        ordering="Preserves per-input order; cross-input ordering follows the declared policy.",
+        backpressure="Blocked output backpressures the selected input.",
+        capacity="Introduces no hidden unbounded storage; v0.3 supports exactly two inputs.",
+        safety=(
+            "output comes from a valid input",
+            "no token duplication",
+            "per-input order preserved",
+            "policy declared",
+            "input payload types match",
+        ),
+        liveness=(
+            "If a selected input has a token and downstream eventually accepts, merge eventually emits; "
+            "Fair policy adds a fairness assumption."
+        ),
+        obligations=(
+            "MERGE_OUTPUT_FROM_VALID_INPUT",
+            "MERGE_NO_TOKEN_DUPLICATION",
+            "MERGE_PRESERVES_PER_INPUT_ORDER",
+            "MERGE_POLICY_DECLARED",
+        ),
+        lowering_tests=(
+            "one Merge node",
+            "two input ports and one output port",
+            "semantics metadata is merge.v0.3",
+            "policy metadata is present",
+            "input payload types match",
+        ),
+    ),
 }
 
 
@@ -180,6 +273,12 @@ def semantics_for_node(node: Node) -> OperatorSemantics | None:
         return OPERATOR_SEMANTICS["buffer.v0.1"]
     if node.kind.startswith("Join"):
         return OPERATOR_SEMANTICS["join.v0.1"]
+    if node.kind == "Fork":
+        return OPERATOR_SEMANTICS["fork.v0.3"]
+    if node.kind == "Drop":
+        return OPERATOR_SEMANTICS["drop.v0.3"]
+    if node.kind == "Merge":
+        return OPERATOR_SEMANTICS["merge.v0.3"]
     return None
 
 
@@ -187,5 +286,6 @@ def obligation_names_for_node(node: Node) -> tuple[str, ...]:
     semantics = semantics_for_node(node)
     if semantics is None:
         return ()
+    if semantics.id == "merge.v0.3" and node.metadata.get("policy") == "Fair":
+        return semantics.obligations + ("MERGE_FAIRNESS_ASSUMPTION",)
     return semantics.obligations
-

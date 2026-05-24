@@ -11,6 +11,8 @@ from .parser_utils import parse_call, split_pipeline, split_top_level
 
 
 DEFAULT_PROTOCOL = "Bundled4Phase"
+MERGE_POLICIES = {"PriorityLeft", "PriorityRight", "Fair"}
+RESERVED_MERGE_POLICIES = {"RoundRobin"}
 
 
 @dataclass
@@ -158,14 +160,110 @@ def _lower_body(
     body: str,
     inputs: dict[str, Endpoint],
 ) -> Endpoint:
-    parts = split_pipeline(_normalize_body(body))
-    if not parts:
+    text = _normalize_body(body)
+    if not text:
         raise LoweringError(f"{builder.function.name}: empty stream body")
 
-    current = _lower_source(builder, parts[0], inputs)
+    statements = _split_body_statements(text)
+    if not statements:
+        raise LoweringError(f"{builder.function.name}: empty stream body")
+
+    if len(statements) == 1 and not _is_resource_statement(statements[0]):
+        return _lower_expression(builder, statements[0], inputs)
+
+    env = dict(inputs)
+    for statement in statements[:-1]:
+        _lower_statement(builder, statement, env)
+    final = statements[-1]
+    if _is_drop_statement(final):
+        raise LoweringError("drop consumes a stream and cannot be used as a function result")
+    if final.startswith("let "):
+        raise LoweringError("entry function body must end with a stream expression")
+    return _lower_expression(builder, final, env)
+
+
+def _lower_expression(
+    builder: GraphBuilder,
+    expr: str,
+    env: dict[str, Endpoint],
+) -> Endpoint:
+    parts = split_pipeline(expr)
+    if not parts:
+        raise LoweringError(f"{builder.function.name}: empty stream expression")
+
+    current = _lower_source(builder, parts[0], env)
     for step in parts[1:]:
         current = _lower_step(builder, current, step)
     return current
+
+
+def _lower_statement(
+    builder: GraphBuilder,
+    statement: str,
+    env: dict[str, Endpoint],
+) -> None:
+    statement = statement.strip()
+    fork_match = re.fullmatch(
+        r"let\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*=\s*fork\s*\((.*)\)",
+        statement,
+        re.S,
+    )
+    if fork_match:
+        left_name, right_name, source_expr = fork_match.groups()
+        left, right = _lower_fork(builder, source_expr, env)
+        env[left_name] = left
+        env[right_name] = right
+        return
+
+    let_match = re.fullmatch(r"let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)", statement, re.S)
+    if let_match:
+        name, expr = let_match.groups()
+        env[name] = _lower_expression(builder, expr, env)
+        return
+
+    if _is_drop_statement(statement):
+        call = parse_call(statement)
+        assert call is not None
+        _lower_drop(builder, call[1], env)
+        return
+
+    raise LoweringError(f"unsupported statement: {statement}")
+
+
+def _lower_fork(
+    builder: GraphBuilder,
+    source_expr: str,
+    env: dict[str, Endpoint],
+) -> tuple[Endpoint, Endpoint]:
+    source = _lower_expression(builder, source_expr, env)
+    node = builder.add_node(
+        "Fork",
+        inputs=["in"],
+        outputs=["out0", "out1"],
+        metadata={"semantics": "fork.v0.3", "arity": 2},
+    )
+    builder.connect(source, node.id, "in")
+    return (
+        Endpoint(node.id, "out0", source.payload_type),
+        Endpoint(node.id, "out1", source.payload_type),
+    )
+
+
+def _lower_drop(
+    builder: GraphBuilder,
+    args: list[str],
+    env: dict[str, Endpoint],
+) -> None:
+    if len(args) != 1:
+        raise LoweringError("drop expects exactly one stream")
+    source = _lower_expression(builder, args[0], env)
+    node = builder.add_node(
+        "Drop",
+        inputs=["in"],
+        outputs=[],
+        metadata={"semantics": "drop.v0.3", "explicit_drop": True},
+    )
+    builder.connect(source, node.id, "in")
 
 
 def _lower_source(
@@ -178,6 +276,12 @@ def _lower_source(
         return inputs[source]
 
     call = parse_call(source)
+    if call and call[0] == "fork":
+        raise LoweringError("fork must be bound with let (a, b) = fork(stream)")
+    if call and call[0] == "drop":
+        raise LoweringError("drop consumes a stream and produces no output")
+    if call and call[0] == "merge":
+        return _lower_merge(builder, call[1], inputs)
     if call and call[0] in {"zip", "join"}:
         _, args = call
         if len(args) < 2:
@@ -199,6 +303,48 @@ def _lower_source(
         return Endpoint(node.id, "out", "(" + ", ".join(payloads) + ")")
 
     raise LoweringError(f"unsupported stream source: {source}")
+
+
+def _lower_merge(
+    builder: GraphBuilder,
+    args: list[str],
+    env: dict[str, Endpoint],
+) -> Endpoint:
+    stream_args: list[str] = []
+    policy: str | None = None
+    for arg in args:
+        match = re.fullmatch(r"policy\s*=\s*([A-Za-z_][A-Za-z0-9_]*)", arg.strip())
+        if match:
+            policy = match.group(1)
+        else:
+            stream_args.append(arg)
+
+    if policy is None:
+        raise LoweringError("merge requires an explicit policy")
+    if policy in RESERVED_MERGE_POLICIES:
+        raise LoweringError(f"merge policy {policy} is reserved for a later TRAMA version")
+    if policy not in MERGE_POLICIES:
+        raise LoweringError(f"unsupported merge policy: {policy}")
+    if len(stream_args) != 2:
+        raise LoweringError("merge in v0.3 requires exactly two input streams")
+
+    left = _lower_expression(builder, stream_args[0], env)
+    right = _lower_expression(builder, stream_args[1], env)
+    if left.payload_type != right.payload_type:
+        raise LoweringError(
+            "merge input stream types must match; "
+            f"found {left.payload_type} and {right.payload_type}"
+        )
+
+    node = builder.add_node(
+        "Merge",
+        inputs=["in0", "in1"],
+        outputs=["out"],
+        metadata={"semantics": "merge.v0.3", "policy": policy},
+    )
+    builder.connect(left, node.id, "in0")
+    builder.connect(right, node.id, "in1")
+    return Endpoint(node.id, "out", left.payload_type)
 
 
 def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint:
@@ -305,6 +451,34 @@ def _normalize_body(body: str) -> str:
     if text.endswith(";"):
         text = text[:-1].strip()
     return text
+
+
+def _split_body_statements(body: str) -> list[str]:
+    statements: list[str] = []
+    current: list[str] = []
+    for raw_line in body.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("|>") and current:
+            current.append(line)
+            continue
+        if current:
+            statements.append(" ".join(current).rstrip(";").strip())
+        current = [line]
+    if current:
+        statements.append(" ".join(current).rstrip(";").strip())
+    return statements
+
+
+def _is_resource_statement(statement: str) -> bool:
+    stripped = statement.strip()
+    return stripped.startswith("let ") or _is_drop_statement(stripped)
+
+
+def _is_drop_statement(statement: str) -> bool:
+    call = parse_call(statement.strip())
+    return bool(call and call[0] == "drop")
 
 
 def _compact_expr(expr: str) -> str:

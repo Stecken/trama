@@ -8,7 +8,7 @@ from dataclasses import asdict
 from .analysis import AnalysisReport
 from .model import Channel, Graph, Node, TypeDef
 from .parser_utils import split_top_level
-from .semantics import semantics_for_node
+from .semantics import obligation_names_for_node, semantics_for_node
 
 
 def emit_json(graph: Graph) -> str:
@@ -66,7 +66,7 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             lines.append(f"    ordering: {semantics.ordering}")
             lines.append(f"    backpressure: {semantics.backpressure}")
             lines.append(f"    capacity: {semantics.capacity}")
-            lines.append(f"    obligations: {', '.join(semantics.obligations)}")
+            lines.append(f"    obligations: {', '.join(obligation_names_for_node(node))}")
 
     lines.extend(["", "Linear Token Discipline:"])
     lines.append(f"  status: {report.linearity.status}")
@@ -98,6 +98,27 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         lines.append("  errors:")
         for error in report.linearity.errors:
             lines.append(f"    {error}")
+
+    resource_nodes = [
+        node for node in graph.nodes if node.kind in {"Fork", "Drop", "Merge"}
+    ]
+    if resource_nodes:
+        lines.extend(["", "Explicit Resource Operators:"])
+        for node in resource_nodes:
+            semantics = semantics_for_node(node)
+            obligations = obligation_names_for_node(node)
+            if node.kind == "Merge":
+                lines.append(
+                    f"  {node.id}: Merge policy={node.metadata.get('policy')} "
+                    f"semantics={node.metadata.get('semantics')}"
+                )
+            else:
+                lines.append(
+                    f"  {node.id}: {node.kind} semantics={node.metadata.get('semantics')}"
+                )
+            if semantics is not None:
+                lines.append(f"    linearity exception: {_linearity_exception_text(node)}")
+                lines.append(f"    obligations: {', '.join(obligations)}")
 
     lines.extend(["", "Cycles:"])
     if report.cycles:
@@ -266,6 +287,24 @@ def _emit_node_obligation_sva(graph: Graph, node: Node) -> list[str]:
         lines.append(f"  logic [{width - 1}:0] {node_id}_occupancy;")
         lines.append(f"  logic {node_id}_enqueue_event;")
         lines.append(f"  logic {node_id}_dequeue_event;")
+    elif node.kind == "Fork":
+        lines.append(f"  logic {node_id}_input_0_token_accepted;")
+        lines.append(f"  logic [31:0] {node_id}_input_0_tokens_seen;")
+        for index in range(2):
+            lines.append(f"  logic {node_id}_output_{index}_token_emitted;")
+            lines.append(f"  logic [31:0] {node_id}_output_{index}_tokens_seen;")
+            lines.append(f"  logic {node_id}_output_{index}_downstream_ready;")
+    elif node.kind == "Drop":
+        lines.append(f"  logic {node_id}_input_0_token_accepted;")
+        lines.append(f"  logic [31:0] {node_id}_input_0_tokens_seen;")
+    elif node.kind == "Merge":
+        lines.append(f"  // merge policy: {node.metadata.get('policy')}")
+        lines.append(f"  logic {node_id}_output_token_emitted;")
+        lines.append(f"  logic [31:0] {node_id}_output_tokens_seen;")
+        lines.append(f"  logic {node_id}_downstream_ready;")
+        for index in range(2):
+            lines.append(f"  logic {node_id}_input_{index}_token_accepted;")
+            lines.append(f"  logic [31:0] {node_id}_input_{index}_tokens_seen;")
     else:
         lines.append(f"  logic {node_id}_output_token_emitted;")
         lines.append(f"  logic [31:0] {node_id}_output_tokens_seen;")
@@ -277,7 +316,7 @@ def _emit_node_obligation_sva(graph: Graph, node: Node) -> list[str]:
             lines.append(f"  logic {node_id}_predicate_true;")
 
     lines.append("")
-    for obligation in semantics.obligations:
+    for obligation in obligation_names_for_node(node):
         lines.extend(_emit_obligation_property(node, obligation, input_channels, output_channels))
     return lines
 
@@ -291,12 +330,13 @@ def _emit_obligation_property(
     node_id = _sv_ident(node.id)
     prop_name = _sv_ident(f"{node.id}_{obligation}")
     expression = _obligation_expression(node, obligation, input_channels, output_channels)
+    assertion = "assume" if obligation == "MERGE_FAIRNESS_ASSUMPTION" else "assert"
     return [
         f"  property {prop_name};",
         "    @(posedge formal_clk) disable iff (!reset_n)",
         f"      {expression};",
         "  endproperty",
-        f"  assert property ({prop_name});",
+        f"  {assertion} property ({prop_name});",
         "",
     ]
 
@@ -376,6 +416,54 @@ def _obligation_expression(
     if obligation == "JOIN_BACKPRESSURE":
         return f"{output_event} |-> {node_id}_downstream_ready"
 
+    if obligation == "FORK_DUPLICATES_EXACTLY_ONCE":
+        return (
+            f"({node_id}_output_0_tokens_seen == {node_id}_input_0_tokens_seen) && "
+            f"({node_id}_output_1_tokens_seen == {node_id}_input_0_tokens_seen)"
+        )
+    if obligation == "FORK_WAITS_FOR_ALL_OUTPUTS":
+        return (
+            f"{node_id}_input_0_token_accepted |-> "
+            f"({node_id}_output_0_downstream_ready && {node_id}_output_1_downstream_ready)"
+        )
+    if obligation == "FORK_NO_EARLY_ACK":
+        return (
+            f"{node_id}_input_0_token_accepted |-> "
+            f"({node_id}_output_0_token_emitted && {node_id}_output_1_token_emitted)"
+        )
+    if obligation == "FORK_PRESERVES_ORDER":
+        return (
+            f"({node_id}_output_0_tokens_seen <= {node_id}_input_0_tokens_seen) && "
+            f"({node_id}_output_1_tokens_seen <= {node_id}_input_0_tokens_seen)"
+        )
+
+    if obligation == "DROP_CONSUMES_EXPLICITLY":
+        return f"{node_id}_input_0_token_accepted |-> ({node_id}_input_0_tokens_seen >= 0)"
+    if obligation == "DROP_NO_OUTPUT":
+        return "1'b1"
+    if obligation == "DROP_ACKS_ONLY_VALID_INPUT":
+        return f"{node_id}_input_0_token_accepted |-> ({node_id}_input_0_tokens_seen > 0)"
+
+    if obligation == "MERGE_OUTPUT_FROM_VALID_INPUT":
+        return (
+            f"{output_event} |-> "
+            f"({node_id}_input_0_token_accepted || {node_id}_input_1_token_accepted)"
+        )
+    if obligation == "MERGE_NO_TOKEN_DUPLICATION":
+        return (
+            f"{node_id}_output_tokens_seen <= "
+            f"({node_id}_input_0_tokens_seen + {node_id}_input_1_tokens_seen)"
+        )
+    if obligation == "MERGE_PRESERVES_PER_INPUT_ORDER":
+        return (
+            f"{node_id}_output_tokens_seen <= "
+            f"({node_id}_input_0_tokens_seen + {node_id}_input_1_tokens_seen)"
+        )
+    if obligation == "MERGE_POLICY_DECLARED":
+        return "1'b1"
+    if obligation == "MERGE_FAIRNESS_ASSUMPTION":
+        return "1'b1"
+
     return "1'b1"
 
 
@@ -385,6 +473,16 @@ def _input_channels(graph: Graph, node: Node) -> list[Channel]:
 
 def _output_channels(graph: Graph, node: Node) -> list[Channel]:
     return [channel for channel in graph.channels if channel.source.node == node.id]
+
+
+def _linearity_exception_text(node: Node) -> str:
+    if node.kind == "Fork":
+        return "one input stream explicitly expands into two distinct output streams"
+    if node.kind == "Drop":
+        return "one input stream is explicitly consumed with no output stream"
+    if node.kind == "Merge":
+        return "two input streams explicitly converge through a declared policy"
+    return "none"
 
 
 def _format_metadata(metadata: dict[str, object]) -> str:

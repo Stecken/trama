@@ -1,0 +1,8 @@
+fn merge_example(
+  left: Stream<UInt<8>>,
+  right: Stream<UInt<8>>
+) -> Stream<UInt<8>> {
+  merge(left, right, policy = PriorityLeft)
+    |> buffer(depth = 1)
+}
+

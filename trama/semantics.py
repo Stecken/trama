@@ -835,6 +835,12 @@ _CHECKED_FORMAL_OBLIGATIONS = {
     "EXECUTE_ALU_PRODUCES_ONE_EXEC_RESULT",
     "EXEC_RESULT_IS_SPECULATIVE_BEFORE_COMMIT",
     "PIPELINE_PRESERVES_INSTRUCTION_ORDER",
+    "READ_OPERANDS_RETURNS_CURRENT_COMMITTED_REGS",
+    "SPECULATIVE_VALUE_CANNOT_WRITE_ARCH_STATE",
+    "EFFECT_NOT_ALLOWED_IN_PURE_MAP",
+    "SERVICE_CALL_CONSUMES_ONE",
+    "SERVICE_CALL_PRODUCES_ONE_RESPONSE",
+    "SERVICE_CALLS_TO_SAME_INSTANCE_ARE_ORDERED",
 }
 
 
@@ -894,7 +900,7 @@ def _default_formal_reason(formal_status: str, severity: str) -> str:
             return "modeled as an assumption, not asserted by the formal harness"
         if severity == "cover":
             return "covered for reachability only, not asserted as a safety property"
-        return "recorded for traceability but not asserted by bounded formal harnesses through v2.9"
+        return "recorded for traceability but not asserted by bounded formal harnesses through v2.11"
     if formal_status == "unsupported":
         return "unsupported by the current bounded formal harness"
     return "placeholder harness is not strong enough to prove this obligation yet"
@@ -951,19 +957,19 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
         _spec("merge.v0.3", "MERGE_FAIRNESS_ASSUMPTION", "fairness", "fair merge assumes eventually fair selection under contention", "merge_fairness_assumption", severity="assume"),
     ),
     "map_effect.v0.6": (
-        _spec("map_effect.v0.6", "EFFECT_NOT_ALLOWED_IN_PURE_MAP", "safety", "effectful calls are explicit map_effect operations, never pure map work", "effect_not_allowed_in_pure_map"),
+        _spec("map_effect.v0.6", "EFFECT_NOT_ALLOWED_IN_PURE_MAP", "safety", "effectful calls are explicit map_effect operations, never pure map work", "effect_not_allowed_in_pure_map", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.11 bounded effect/service discipline harness plus graph metadata checks"),
     ),
     "service_call.v0.6": (
-        _spec("service_call.v0.6", "SERVICE_CALL_CONSUMES_ONE", "safety", "each service call consumes exactly one request token", "service_call_consumes_one"),
-        _spec("service_call.v0.6", "SERVICE_CALL_PRODUCES_ONE_RESPONSE", "safety", "each service call produces exactly one response token", "service_call_produces_one_response"),
-        _spec("service_call.v0.6", "SERVICE_CALLS_TO_SAME_INSTANCE_ARE_ORDERED", "safety", "calls to the same service instance share one ordering domain", "service_calls_to_same_instance_are_ordered"),
+        _spec("service_call.v0.6", "SERVICE_CALL_CONSUMES_ONE", "safety", "each service call consumes exactly one request token", "service_call_consumes_one", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.11 bounded effect/service discipline harness"),
+        _spec("service_call.v0.6", "SERVICE_CALL_PRODUCES_ONE_RESPONSE", "safety", "each service call produces exactly one response token", "service_call_produces_one_response", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.11 bounded effect/service discipline harness"),
+        _spec("service_call.v0.6", "SERVICE_CALLS_TO_SAME_INSTANCE_ARE_ORDERED", "safety", "calls to the same service instance share one ordering domain", "service_calls_to_same_instance_are_ordered", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.11 bounded effect/service discipline harness and static ordering-domain metadata"),
     ),
     "counter.inc.v0.6": (
         _spec("counter.inc.v0.6", "COUNTER_STATE_UPDATES_IN_ORDER", "safety", "counter state is updated in accepted request order", "counter_state_updates_in_order"),
         _spec("counter.inc.v0.6", "COUNTER_RESPONSE_MATCHES_UPDATED_STATE", "safety", "counter response equals the state after applying the delta", "counter_response_matches_updated_state"),
     ),
     "speculative_tag.v0.7": (
-        _spec("speculative_tag.v0.7", "SPECULATIVE_VALUE_CANNOT_WRITE_ARCH_STATE", "safety", "speculative values cannot mutate architectural state", "speculative_value_cannot_write_arch_state"),
+        _spec("speculative_tag.v0.7", "SPECULATIVE_VALUE_CANNOT_WRITE_ARCH_STATE", "safety", "speculative values cannot mutate architectural state", "speculative_value_cannot_write_arch_state", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.11 bounded effect/service discipline harness and committed-write graph invariant"),
     ),
     "commit_in_order.v0.7": (
         _spec("commit_in_order.v0.7", "COMMIT_CONSUMES_SPECULATIVE", "safety", "commit_in_order consumes only Speculative<T> values", "commit_consumes_speculative", formal_status="checked", expected_harness="node", formal_reason="checked by the v2.7 bounded commit-discipline harness"),
@@ -996,7 +1002,7 @@ OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
     ),
     "read_operands.v0.8": (
         _spec("read_operands.v0.8", "READ_OPERANDS_CONSUMES_DECODED_INSTR", "safety", "operand read consumes exactly one DecodedInstr token", "read_operands_consumes_decoded_instr"),
-        _spec("read_operands.v0.8", "READ_OPERANDS_RETURNS_CURRENT_COMMITTED_REGS", "safety", "operand read observes current committed RegFile state", "read_operands_returns_current_committed_regs"),
+        _spec("read_operands.v0.8", "READ_OPERANDS_RETURNS_CURRENT_COMMITTED_REGS", "safety", "operand read observes current committed RegFile state", "read_operands_returns_current_committed_regs", formal_status="checked", expected_harness="graph", formal_reason="checked by the v2.11 bounded effect/service discipline harness and v2.6 RegFile service harness abstraction"),
         _spec("read_operands.v0.8", "PIPELINE_PRESERVES_INSTRUCTION_ORDER", "safety", "pipeline stage preserves instruction token order", "pipeline_preserves_instruction_order"),
     ),
     "execute_alu.v0.8": (

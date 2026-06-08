@@ -32,6 +32,11 @@ PIPELINE_HARNESS_METRICS = HarnessMetricSpec(
     checked_ratio_key="pipeline_checked_ratio",
     reason_label="pipeline invariant",
 )
+EFFECT_HARNESS_METRICS = HarnessMetricSpec(
+    prefix="effect",
+    checked_ratio_key="effect_checked_ratio",
+    reason_label="effect/service discipline",
+)
 
 
 def formal_coverage_metrics(
@@ -145,19 +150,34 @@ def formal_coverage_with_pipeline_metrics(
     )
 
 
+def formal_coverage_with_effect_metrics(
+    coverage: dict[str, Any],
+    effect_harnesses: list[dict[str, Any]],
+) -> dict[str, Any]:
+    return formal_coverage_with_named_harness_metrics(
+        coverage,
+        effect_harnesses,
+        EFFECT_HARNESS_METRICS,
+    )
+
+
 def formal_coverage_with_harness_metrics(
     coverage: dict[str, Any],
     service_harnesses: list[dict[str, Any]],
     commit_harnesses: list[dict[str, Any]],
     pipeline_harnesses: list[dict[str, Any]],
+    effect_harnesses: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    return formal_coverage_with_pipeline_metrics(
+    result = formal_coverage_with_pipeline_metrics(
         formal_coverage_with_commit_metrics(
             formal_coverage_with_service_metrics(coverage, service_harnesses),
             commit_harnesses,
         ),
         pipeline_harnesses,
     )
+    if effect_harnesses is not None:
+        result = formal_coverage_with_effect_metrics(result, effect_harnesses)
+    return result
 
 
 def formal_completeness_summary(
@@ -206,6 +226,7 @@ def formal_completeness_summary(
         _ratio_criterion("ALL_STATE_SERVICE_HARNESSES_CHECKED", coverage, "service_checked_ratio"),
         _ratio_criterion("ALL_COMMIT_HARNESSES_CHECKED", coverage, "commit_checked_ratio"),
         _ratio_criterion("ALL_PIPELINE_HARNESSES_CHECKED", coverage, "pipeline_checked_ratio"),
+        _ratio_criterion("ALL_EFFECT_HARNESSES_CHECKED", coverage, "effect_checked_ratio"),
         _criterion(
             "UNBOUNDED_LIVENESS_AND_FAIRNESS_PROVEN",
             False,

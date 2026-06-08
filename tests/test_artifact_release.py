@@ -83,6 +83,7 @@ class ArtifactReleaseTests(unittest.TestCase):
                             "checked_ratio": 0.0,
                             "required_checked_ratio": 0.0,
                             "pipeline_checked_ratio": 1.0,
+                            "effect_checked_ratio": 1.0,
                         },
                         "formal_completeness": {
                             "status": "not_complete",
@@ -117,6 +118,7 @@ class ArtifactReleaseTests(unittest.TestCase):
             self.assertEqual(summary["synthesis"]["status"], "synthesis_passed")
             self.assertEqual(summary["formal"]["failed_assertions_count"], 0)
             self.assertEqual(summary["formal"]["pipeline_checked_ratio"], 1.0)
+            self.assertEqual(summary["formal"]["effect_checked_ratio"], 1.0)
             self.assertEqual(summary["formal"]["formal_completeness_status"], "not_complete")
             self.assertEqual(
                 summary["formal"]["formal_completeness_claim"],
@@ -141,10 +143,10 @@ class ArtifactReleaseTests(unittest.TestCase):
         self.assertIn("not full design correctness", flattened)
         self.assertIn("Reproducing The TestCPU Artifact", readme)
 
-    def test_version_is_2_10_0(self) -> None:
-        self.assertEqual(__version__, "2.10.0")
+    def test_version_is_2_11_0(self) -> None:
+        self.assertEqual(__version__, "2.11.0")
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "2.10.0"', pyproject)
+        self.assertIn('version = "2.11.0"', pyproject)
 
 
 if __name__ == "__main__":

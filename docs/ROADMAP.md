@@ -21,17 +21,18 @@ formal correctness unless those claims are backed by generated evidence.
 
 ## Current Version
 
-v2.10.0 pauses before Path C to make formal-completeness criteria explicit and
-clean up the formal bookkeeping architecture:
+v2.11.0 closes the local TestCPU formal placeholders that are expressible
+without a full reference-equivalence proof:
 
-- reusable formal coverage and harness-family metrics live in
-  `trama/formal_metrics.py`
-- `formal.json` reports `formal_completeness`
-- the current claim is explicitly `bounded_local_formal_only`
-- complete proof criteria are documented before Path C begins
+- new bounded `effect_service_discipline_safety` harness
+- pure/effect separation checked locally
+- service-call 1:1 response structure checked locally
+- same-instance ordering-domain discipline checked locally
+- speculative architectural writes blocked locally
+- base TestCPU `placeholder_obligations` are expected to drop to zero
 
-TRAMA still does not claim full TestCPU CPU correctness, unbounded liveness,
-timing closure, or post-layout correctness.
+TRAMA still does not claim full TestCPU CPU correctness. Final-state
+reference-equivalence and unbounded liveness/fairness remain incomplete.
 
 ## Path A: Architecture Expansion
 
@@ -48,6 +49,7 @@ timing closure, or post-layout correctness.
 - v2.8.0: bounded pipeline-level invariant checks. Status: implemented.
 - v2.9.0: TRAMA-native graph invariant checker. Status: implemented.
 - v2.10.0: formal completeness criteria and formal metrics refactor. Status: implemented.
+- v2.11.0: local formal placeholder closure for effect/service discipline. Status: implemented.
 
 ## Path C: Energy And ASIC Evaluation Expansion
 

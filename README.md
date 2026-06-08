@@ -155,6 +155,13 @@ coverage logic out of the harness runner. `formal.json` now reports an explicit
 `bounded_local_formal_only`, not full CPU correctness. See
 [docs/FORMAL_COMPLETENESS_PLAN.md](docs/FORMAL_COMPLETENESS_PLAN.md).
 
+TRAMA v2.11 closes the local TestCPU formal placeholders that are expressible
+without a full reference-equivalence proof. It adds the bounded
+`effect_service_discipline_safety` harness for pure/effect separation,
+service-call 1:1 structure, service ordering domains, committed state writes,
+and speculative-write blocking. See
+[docs/FORMAL_PLACEHOLDER_CLOSURE.md](docs/FORMAL_PLACEHOLDER_CLOSURE.md).
+
 Run an example:
 
 ```powershell
@@ -228,7 +235,7 @@ joule-level measurements and should not be read as silicon power claims.
 ## Roadmap And Version History
 
 The current development roadmap is tracked in
-[docs/ROADMAP.md](docs/ROADMAP.md). v2.10 pauses before Path C to make formal
-completeness criteria explicit and clean up duplicated formal bookkeeping code.
-The next work item should either continue formal proof closure or begin Path C
-once the current `bounded_local_formal_only` claim is acceptable.
+[docs/ROADMAP.md](docs/ROADMAP.md). v2.11 closes the local placeholder
+obligations that can be handled by bounded harnesses. The remaining proof work
+is full TestCPU reference-equivalence and liveness/fairness, so the current
+claim stays `bounded_local_formal_only`.

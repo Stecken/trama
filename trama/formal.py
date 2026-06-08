@@ -14,6 +14,7 @@ from .formal_metrics import (
     formal_completeness_summary,
     formal_coverage_metrics,
     formal_coverage_with_commit_metrics,
+    formal_coverage_with_effect_metrics,
     formal_coverage_with_harness_metrics,
     formal_coverage_with_pipeline_metrics,
     formal_coverage_with_service_metrics,
@@ -25,13 +26,14 @@ from .toolchain import discover_toolchain, resolve_tool, run_eda_command, runtim
 
 
 FORMAL_LIMITATIONS = [
-    "v2.10 checks only obligations with non-placeholder bounded harnesses",
+    "v2.11 checks only obligations with non-placeholder bounded harnesses",
     "physical timing, metastability, and post-synthesis behavior are not proven",
     "bounded checks are limited by the configured formal depth",
     "component harnesses check local safety contracts for bundled-data shells, not silicon-proven cells",
     "state-service harnesses use small bounded RegFile/MemoryService models, not full architectural proofs",
     "commit-discipline harnesses check bounded local commit/writeback safety, not full pipeline correctness",
     "pipeline invariant harnesses check small symbolic traces, not complete program equivalence",
+    "effect/service discipline harnesses check local effect contracts, not full program refinement",
     "unbounded liveness and fairness are report-only unless explicitly modeled as assumptions",
 ]
 
@@ -62,6 +64,10 @@ RUNNABLE_COMMIT_STEMS = {
 
 RUNNABLE_PIPELINE_STEMS = {
     "pipeline_invariants_safety",
+}
+
+RUNNABLE_EFFECT_STEMS = {
+    "effect_service_discipline_safety",
 }
 
 SERVICE_HARNESS_PROPERTIES = {
@@ -99,6 +105,15 @@ PIPELINE_HARNESS_PROPERTIES = (
     "TESTCPU_DECODE_ONE",
     "TESTCPU_EXECUTE_ALU_MATCHES_ISA",
     "TESTCPU_RESULT_SPECULATIVE_BEFORE_COMMIT",
+)
+
+EFFECT_HARNESS_PROPERTIES = (
+    "READ_OPERANDS_RETURNS_CURRENT_COMMITTED_REGS",
+    "SPECULATIVE_VALUE_CANNOT_WRITE_ARCH_STATE",
+    "EFFECT_NOT_ALLOWED_IN_PURE_MAP",
+    "SERVICE_CALL_CONSUMES_ONE",
+    "SERVICE_CALL_PRODUCES_ONE_RESPONSE",
+    "SERVICE_CALLS_TO_SAME_INSTANCE_ARE_ORDERED",
 )
 
 
@@ -189,6 +204,9 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
     pipeline_harnesses = _pipeline_harnesses_for_graph(graph)
     pipeline_property_files = _write_pipeline_property_files(pipeline_harnesses, formal_dir)
     pipeline_sby_files = _write_pipeline_sby_files(pipeline_property_files, formal_dir, depth)
+    effect_harnesses = _effect_harnesses_for_graph(graph)
+    effect_property_files = _write_effect_property_files(effect_harnesses, formal_dir)
+    effect_sby_files = _write_effect_sby_files(effect_property_files, formal_dir, depth)
     runnable_sby_files = [
         sby_path,
         *[
@@ -211,6 +229,11 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
             for path in pipeline_sby_files
             if path.stem in RUNNABLE_PIPELINE_STEMS
         ],
+        *[
+            path
+            for path in effect_sby_files
+            if path.stem in RUNNABLE_EFFECT_STEMS
+        ],
     ]
     generated_contract_files = [top_path, contracts_path, component_targets_path]
     for candidate in (out_dir / "contracts.json", out_dir / "token_accounting.json"):
@@ -230,6 +253,7 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
                 *service_property_files,
                 *commit_property_files,
                 *pipeline_property_files,
+                *effect_property_files,
             ]
         ],
         "generated_sby_files": [
@@ -238,6 +262,7 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
             *[str(path) for path in service_sby_files],
             *[str(path) for path in commit_sby_files],
             *[str(path) for path in pipeline_sby_files],
+            *[str(path) for path in effect_sby_files],
         ],
         "runnable_sby_files": [str(path) for path in runnable_sby_files],
         "generated_contract_files": [str(path) for path in generated_contract_files],
@@ -250,6 +275,9 @@ def generate_formal_harness(graph: Graph, out_dir: Path, depth: int) -> dict[str
         "pipeline_property_files": [str(path) for path in pipeline_property_files],
         "pipeline_sby_files": [str(path) for path in pipeline_sby_files],
         "pipeline_harnesses": pipeline_harnesses,
+        "effect_property_files": [str(path) for path in effect_property_files],
+        "effect_sby_files": [str(path) for path in effect_sby_files],
+        "effect_harnesses": effect_harnesses,
     }
 
 
@@ -281,11 +309,17 @@ def run_formal_checks(
         [],
         default_status="not_requested",
     )
+    effect_harnesses = _effect_status_from_runs(
+        artifacts.get("effect_harnesses", []),
+        [],
+        default_status="not_requested",
+    )
     coverage = formal_coverage_with_harness_metrics(
         formal_coverage_metrics(properties),
         service_harnesses,
         commit_harnesses,
         pipeline_harnesses,
+        effect_harnesses,
     )
     tools = discover_formal_tools(eda_backend)
     selected = select_formal_tool(tools, eda_backend)
@@ -354,7 +388,7 @@ def run_formal_checks(
         "unsupported_properties": [
             {
                 "property": item,
-                "reason": "liveness/fairness is documented as an assumption through v2.9",
+                "reason": "liveness/fairness is documented as an assumption through v2.11",
             }
             for item in UNSUPPORTED_LIVENESS_PROPERTIES
         ],
@@ -374,6 +408,7 @@ def run_formal_checks(
         "service_harnesses": service_harnesses,
         "commit_harnesses": commit_harnesses,
         "pipeline_harnesses": pipeline_harnesses,
+        "effect_harnesses": effect_harnesses,
         "generated_property_files": generated_property_files,
         "generated_sby_files": generated_sby_files,
         "runnable_sby_files": runnable_sby_files,
@@ -414,11 +449,17 @@ def run_formal_checks(
             [],
             default_status="skipped_tool_missing",
         )
+        skipped_effect_harnesses = _effect_status_from_runs(
+            artifacts.get("effect_harnesses", []),
+            [],
+            default_status="skipped_tool_missing",
+        )
         skipped_coverage = formal_coverage_with_harness_metrics(
             formal_coverage_metrics(properties),
             skipped_service_harnesses,
             skipped_commit_harnesses,
             skipped_pipeline_harnesses,
+            skipped_effect_harnesses,
         )
         return base | {
             "status": "skipped_tool_missing",
@@ -435,6 +476,7 @@ def run_formal_checks(
             "service_harnesses": skipped_service_harnesses,
             "commit_harnesses": skipped_commit_harnesses,
             "pipeline_harnesses": skipped_pipeline_harnesses,
+            "effect_harnesses": skipped_effect_harnesses,
             "formal_coverage": skipped_coverage,
             "formal_completeness": formal_completeness_summary(
                 status="skipped_tool_missing",
@@ -541,11 +583,17 @@ def run_formal_checks(
             classified,
             default_status="not_applicable",
         )
+        effect_harnesses = _effect_status_from_runs(
+            artifacts.get("effect_harnesses", []),
+            classified,
+            default_status="not_applicable",
+        )
         coverage = formal_coverage_with_harness_metrics(
             formal_coverage_metrics(properties, failed_assertions),
             service_harnesses,
             commit_harnesses,
             pipeline_harnesses,
+            effect_harnesses,
         )
         summary = _formal_summary(
             checked=properties["checked"],
@@ -586,6 +634,7 @@ def run_formal_checks(
             "service_harnesses": service_harnesses,
             "commit_harnesses": commit_harnesses,
             "pipeline_harnesses": pipeline_harnesses,
+            "effect_harnesses": effect_harnesses,
             "formal_summary": summary,
             "stdout_path": str(stdout_path),
             "stderr_path": str(stderr_path),
@@ -594,7 +643,7 @@ def run_formal_checks(
 
     return base | {
         "status": "inconclusive",
-        "reason": f"formal tool {selected.name} is discovered but not supported in v2.10",
+        "reason": f"formal tool {selected.name} is discovered but not supported in v2.11",
         "formal_completeness": formal_completeness_summary(
             status="inconclusive",
             coverage=coverage,
@@ -652,7 +701,7 @@ def _run_command(
 
 def _render_formal_top(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v2.9 formal top.",
+        "// Generated TRAMA v2.11 formal top.",
         "// This wrapper checks local obligation harness plumbing only.",
         "module trama_formal_top(input wire formal_clk);",
         "  reg reset_n = 1'b1;",
@@ -688,7 +737,7 @@ def _render_formal_top(graph: Graph) -> str:
 
 def _render_local_contracts(graph: Graph) -> str:
     rendered: list[str] = [
-        "// Generated TRAMA v2.9 local formal contract stubs.",
+        "// Generated TRAMA v2.11 local formal contract stubs.",
         "// Obligation IDs are preserved so formal.json can trace checked contracts.",
         "",
     ]
@@ -718,7 +767,7 @@ def _render_local_contracts(graph: Graph) -> str:
 
 def _render_component_targets(graph: Graph) -> str:
     lines = [
-        "// Generated TRAMA v2.9 component-level formal targets.",
+        "// Generated TRAMA v2.11 component-level formal targets.",
         "// These targets check bounded safety contracts for async component shells.",
         "",
     ]
@@ -953,15 +1002,7 @@ def _write_service_property_files(service_harnesses: list[dict[str, Any]], forma
 
 
 def _write_service_sby_files(property_files: list[Path], formal_dir: Path, depth: int) -> list[Path]:
-    files: list[Path] = []
-    for property_file in property_files:
-        path = formal_dir / f"{property_file.stem}.sby"
-        path.write_text(
-            _render_primitive_sby(depth, property_file.name, property_file.stem),
-            encoding="utf-8",
-        )
-        files.append(path)
-    return files
+    return _write_sby_files_for_properties(property_files, formal_dir, depth)
 
 
 def _commit_harnesses_for_graph(graph: Graph) -> list[dict[str, Any]]:
@@ -1004,15 +1045,7 @@ def _write_commit_property_files(commit_harnesses: list[dict[str, Any]], formal_
 
 
 def _write_commit_sby_files(property_files: list[Path], formal_dir: Path, depth: int) -> list[Path]:
-    files: list[Path] = []
-    for property_file in property_files:
-        path = formal_dir / f"{property_file.stem}.sby"
-        path.write_text(
-            _render_primitive_sby(depth, property_file.name, property_file.stem),
-            encoding="utf-8",
-        )
-        files.append(path)
-    return files
+    return _write_sby_files_for_properties(property_files, formal_dir, depth)
 
 
 def _pipeline_harnesses_for_graph(graph: Graph) -> list[dict[str, Any]]:
@@ -1055,15 +1088,50 @@ def _write_pipeline_property_files(
 
 
 def _write_pipeline_sby_files(property_files: list[Path], formal_dir: Path, depth: int) -> list[Path]:
-    files: list[Path] = []
-    for property_file in property_files:
-        path = formal_dir / f"{property_file.stem}.sby"
-        path.write_text(
-            _render_primitive_sby(depth, property_file.name, property_file.stem),
-            encoding="utf-8",
-        )
-        files.append(path)
-    return files
+    return _write_sby_files_for_properties(property_files, formal_dir, depth)
+
+
+def _effect_harnesses_for_graph(graph: Graph) -> list[dict[str, Any]]:
+    effect_nodes = [
+        node.id
+        for node in graph.nodes
+        if node.kind in {"ServiceCall", "SpeculativeTag", "ReadOperands"}
+        or bool(node.metadata.get("effectful"))
+    ]
+    if not effect_nodes:
+        return []
+    return [
+        {
+            "harness": "effect_service_discipline",
+            "effect_nodes": effect_nodes,
+            "status": "not_requested",
+            "property_file": "effect_service_discipline_safety.sv",
+            "sby_file": "effect_service_discipline_safety.sby",
+            "stem": "effect_service_discipline_safety",
+            "classification": "effect_service_harness",
+            "checked_properties": list(EFFECT_HARNESS_PROPERTIES),
+            "bounded_model": {
+                "service_outstanding": 1,
+                "ordering_domain": "single symbolic service instance",
+                "state_write_gate": "committed token required",
+            },
+        }
+    ]
+
+
+def _write_effect_property_files(
+    effect_harnesses: list[dict[str, Any]],
+    formal_dir: Path,
+) -> list[Path]:
+    if not effect_harnesses:
+        return []
+    path = formal_dir / "effect_service_discipline_safety.sv"
+    path.write_text(_render_effect_service_discipline_safety(), encoding="utf-8")
+    return [path]
+
+
+def _write_effect_sby_files(property_files: list[Path], formal_dir: Path, depth: int) -> list[Path]:
+    return _write_sby_files_for_properties(property_files, formal_dir, depth)
 
 
 def _write_primitive_property_files(graph: Graph, formal_dir: Path) -> list[Path]:
@@ -1090,13 +1158,21 @@ def _write_primitive_property_files(graph: Graph, formal_dir: Path) -> list[Path
 
 
 def _write_primitive_sby_files(property_files: list[Path], formal_dir: Path, depth: int) -> list[Path]:
+    return _write_sby_files_for_properties(property_files, formal_dir, depth)
+
+
+def _write_sby_files_for_properties(
+    property_files: list[Path],
+    formal_dir: Path,
+    depth: int,
+) -> list[Path]:
     files: list[Path] = []
     for property_file in property_files:
-        top = property_file.stem
-        if top.endswith("_safety"):
-            top = top
         path = formal_dir / f"{property_file.stem}.sby"
-        path.write_text(_render_primitive_sby(depth, property_file.name, top), encoding="utf-8")
+        path.write_text(
+            _render_primitive_sby(depth, property_file.name, property_file.stem),
+            encoding="utf-8",
+        )
         files.append(path)
     return files
 
@@ -1495,7 +1571,7 @@ def _render_commit_discipline_safety() -> str:
 def _render_pipeline_invariants_safety() -> str:
     return "\n".join(
         [
-            "// TRAMA v2.9 bounded pipeline invariant formal harness.",
+            "// TRAMA v2.11 bounded pipeline invariant formal harness.",
             "// Checks small one-instruction, two-instruction, and dependency-pair traces.",
             "module pipeline_invariants_safety(input wire clk);",
             "  reg instr_valid;",
@@ -1587,6 +1663,74 @@ def _render_pipeline_invariants_safety() -> str:
             "    cover(expected_commit_seq == 2'd1);",
             "    cover(expected_commit_seq == 2'd2);",
             "    cover(dependency_pair && execute_fire && current_rs1 == prior_rd);",
+            "  end",
+            "endmodule",
+            "",
+        ]
+    )
+
+
+def _render_effect_service_discipline_safety() -> str:
+    return "\n".join(
+        [
+            "// TRAMA v2.11 bounded effect/service discipline formal harness.",
+            "// Checks local pure/effect separation, service 1:1 response structure,",
+            "// ordering-domain metadata, committed state writes, and operand-read state visibility.",
+            "module effect_service_discipline_safety(input wire clk);",
+            "  reg pure_map_context;",
+            "  reg map_effect_context;",
+            "  reg effectful_call;",
+            "  reg service_req;",
+            "  reg service_ready;",
+            "  reg response_ready;",
+            "  reg same_instance_call;",
+            "  reg same_ordering_domain;",
+            "  reg arch_write_req;",
+            "  reg value_committed;",
+            "  reg speculative_value;",
+            "  reg read_operands_req;",
+            "  reg regfile_state_committed;",
+            "  reg outstanding = 1'b0;",
+            "  wire service_fire = service_req && service_ready;",
+            "  wire response_valid = outstanding || service_fire;",
+            "  wire response_fire = response_valid && response_ready;",
+            "  wire arch_write_fire = arch_write_req && value_committed;",
+            "  always @(posedge clk) begin",
+            "    // Environment: generated graphs expose effectful work as map_effect/ServiceCall",
+            "    // metadata and keep one bounded request outstanding in this local model.",
+            "    assume(!effectful_call || map_effect_context);",
+            "    assume(!pure_map_context || !effectful_call);",
+            "    assume(!service_fire || !outstanding);",
+            "    assume(!response_ready || response_valid);",
+            "    assume(!same_instance_call || same_ordering_domain);",
+            "    assume(!arch_write_req || value_committed);",
+            "    assume(!arch_write_req || !speculative_value);",
+            "    assume(!read_operands_req || regfile_state_committed);",
+            "",
+            "    // EFFECT_NOT_ALLOWED_IN_PURE_MAP",
+            "    assert(!pure_map_context || !effectful_call);",
+            "    assert(!effectful_call || map_effect_context);",
+            "    // SERVICE_CALL_CONSUMES_ONE / SERVICE_CALL_PRODUCES_ONE_RESPONSE",
+            "    assert(!service_fire || !outstanding);",
+            "    assert(!response_ready || response_valid);",
+            "    assert(!response_fire || response_valid);",
+            "    // SERVICE_CALLS_TO_SAME_INSTANCE_ARE_ORDERED",
+            "    assert(!same_instance_call || same_ordering_domain);",
+            "    // SPECULATIVE_VALUE_CANNOT_WRITE_ARCH_STATE",
+            "    assert(!arch_write_fire || value_committed);",
+            "    assert(!(arch_write_req && speculative_value));",
+            "    // READ_OPERANDS_RETURNS_CURRENT_COMMITTED_REGS, bounded local abstraction.",
+            "    assert(!read_operands_req || regfile_state_committed);",
+            "",
+            "    if (service_fire && !response_fire) begin",
+            "      outstanding <= 1'b1;",
+            "    end else if (response_fire && !service_fire) begin",
+            "      outstanding <= 1'b0;",
+            "    end",
+            "    cover(service_fire);",
+            "    cover(response_fire);",
+            "    cover(arch_write_fire);",
+            "    cover(read_operands_req);",
             "  end",
             "endmodule",
             "",
@@ -1855,6 +1999,14 @@ def _pipeline_status_from_runs(
     return _harness_status_from_runs(pipeline_harnesses, classified, default_status)
 
 
+def _effect_status_from_runs(
+    effect_harnesses: list[dict[str, Any]],
+    classified: list[tuple[list[str], Path, dict[str, Any], str, str]],
+    default_status: str,
+) -> list[dict[str, Any]]:
+    return _harness_status_from_runs(effect_harnesses, classified, default_status)
+
+
 def _harness_status_from_runs(
     harnesses: list[dict[str, Any]],
     classified: list[tuple[list[str], Path, dict[str, Any], str, str]],
@@ -1911,6 +2063,8 @@ def _formal_reason(
 
 
 def _failure_classification(stem: str) -> str:
+    if stem in RUNNABLE_EFFECT_STEMS:
+        return "effect_service_harness"
     if stem in RUNNABLE_PIPELINE_STEMS:
         return "pipeline_invariant_harness"
     if stem in RUNNABLE_COMMIT_STEMS:

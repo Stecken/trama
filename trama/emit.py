@@ -978,6 +978,7 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
             )
             lines.append(f"    commit checked ratio: {coverage.get('commit_checked_ratio')}")
             lines.append(f"    pipeline checked ratio: {coverage.get('pipeline_checked_ratio')}")
+            lines.append(f"    effect checked ratio: {coverage.get('effect_checked_ratio')}")
             lines.append(
                 "    state-service harnesses: "
                 f"total={coverage.get('service_harnesses_total')} "
@@ -1001,6 +1002,14 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 f"passed={coverage.get('pipeline_harnesses_passed')} "
                 f"failed={coverage.get('pipeline_harnesses_failed')} "
                 f"skipped={coverage.get('pipeline_harnesses_skipped')}"
+            )
+            lines.append(
+                "    effect/service harnesses: "
+                f"total={coverage.get('effect_harnesses_total')} "
+                f"checked={coverage.get('effect_harnesses_checked')} "
+                f"passed={coverage.get('effect_harnesses_passed')} "
+                f"failed={coverage.get('effect_harnesses_failed')} "
+                f"skipped={coverage.get('effect_harnesses_skipped')}"
             )
             lines.append("    incomplete reason summary:")
             for reason in coverage.get("incomplete_reason_summary", []):
@@ -1104,6 +1113,15 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 lines.append(
                     f"    {item.get('harness')}: {item.get('status')} "
                     f"nodes={','.join(item.get('pipeline_nodes', [])) or 'none'} "
+                    f"property={item.get('property_file')}"
+                )
+        effect_harnesses = formal_result.get("effect_harnesses") or []
+        if effect_harnesses:
+            lines.append("  effect/service harnesses:")
+            for item in effect_harnesses:
+                lines.append(
+                    f"    {item.get('harness')}: {item.get('status')} "
+                    f"nodes={','.join(item.get('effect_nodes', [])) or 'none'} "
                     f"property={item.get('property_file')}"
                 )
         failed_assertions = formal_result.get("failed_assertions") or []

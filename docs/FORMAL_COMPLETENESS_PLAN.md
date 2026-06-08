@@ -4,6 +4,10 @@ TRAMA v2.10 responds to a stricter verification goal: before moving into Path C,
 the project should make the path toward a complete formal proof explicit and
 reduce duplication in the formal infrastructure.
 
+TRAMA v2.11 builds on this by closing the local effect/service placeholders
+that can be checked with a bounded harness. That improves required coverage but
+does not complete the full CPU proof.
+
 This document is deliberately conservative. TRAMA does not yet have a complete
 formal proof of TestCPU or any richer CPU-like design. Current evidence remains:
 
@@ -84,7 +88,7 @@ report text:
 
 ## Non-Claims
 
-TRAMA v2.10 still does not claim:
+TRAMA v2.11 still does not claim:
 
 - full formal CPU correctness
 - unbounded liveness

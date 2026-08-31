@@ -18,6 +18,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     energy_path = build_dir / "testcpu_energy" / "energy.json"
     baseline_path = build_dir / "testcpu_baseline" / "sync_baseline.json"
     baseline_stats_path = build_dir / "testcpu_baseline" / "sync_baseline_stats.json"
+    baseline_fpga_path = build_dir / "testcpu_baseline" / "sync_baseline_fpga_report.json"
     equivalence_path = build_dir / "testcpu_hdl" / "equivalence.json"
     synthesis_path = build_dir / "testcpu_synth" / "asic" / "reports" / "synthesis.json"
     formal_path = build_dir / "testcpu_formal" / "formal.json"
@@ -30,6 +31,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     energy = read_json(energy_path) or {}
     baseline = read_json(baseline_path) or {}
     baseline_stats = read_json(baseline_stats_path) or {}
+    baseline_fpga = read_json(baseline_fpga_path) or {}
     equivalence = read_json(equivalence_path) or {}
     synthesis = read_json(synthesis_path) or {}
     formal = read_json(formal_path) or {}
@@ -80,6 +82,10 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "synthesis_cells": baseline_stats.get("cells"),
             "synthesis_wire_bits": baseline_stats.get("wire_bits"),
             "vcd_exists": (build_dir / "testcpu_baseline" / "sync_baseline.vcd").exists(),
+            "fpga_report_exists": baseline_fpga_path.exists(),
+            "fpga_logic_cells_used": ((baseline_fpga.get("utilization") or {}).get("ICESTORM_LC") or {}).get("used"),
+            "fpga_logic_cells_available": ((baseline_fpga.get("utilization") or {}).get("ICESTORM_LC") or {}).get("available"),
+            "fpga_fmax_mhz": next((item.get("achieved") for item in (baseline_fpga.get("fmax") or {}).values()), None),
         },
         "hdl_equivalence": {
             "path": str(equivalence_path),
@@ -160,6 +166,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "sync_baseline_json": str(baseline_path),
             "sync_baseline_stats_json": str(baseline_stats_path),
             "sync_baseline_vcd": str(build_dir / "testcpu_baseline" / "sync_baseline.vcd"),
+            "sync_baseline_fpga_report": str(baseline_fpga_path),
+            "sync_baseline_fpga_bitstream": str(build_dir / "testcpu_baseline" / "sync_baseline_fpga.bin"),
             "testcpu_request_vcd": str(build_dir / "testcpu" / "testcpu_request.vcd"),
             "testcpu_request_tb": str(build_dir / "testcpu" / "testcpu_request_tb.sv"),
             "equivalence_json": str(equivalence_path),
@@ -199,6 +207,9 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- synchronous baseline/async state match: `{baseline.get('async_state_match')}`",
         f"- synchronous baseline synthesis cells: `{baseline.get('synthesis_cells')}`",
         f"- synchronous baseline VCD available: `{baseline.get('vcd_exists')}`",
+        f"- synchronous FPGA place/route: `{baseline.get('fpga_report_exists')}`",
+        f"- synchronous FPGA logic cells: `{baseline.get('fpga_logic_cells_used')}/{baseline.get('fpga_logic_cells_available')}`",
+        f"- synchronous FPGA achieved fmax: `{baseline.get('fpga_fmax_mhz')}` MHz",
         f"- HDL equivalence status: `{hdl.get('status')}`",
         f"- HDL equivalence match: `{hdl.get('match')}`",
         f"- synthesis status: `{synthesis.get('status')}`",

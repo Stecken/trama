@@ -30,7 +30,7 @@ from .synthesis import (
     write_post_synth_equivalence_json,
     write_synthesis_json,
 )
-from .synchronous_baseline import evaluate_synchronous_baseline, emit_synchronous_testcpu_rtl, emit_synchronous_testcpu_tb, emit_synchronous_yosys_script, write_synchronous_baseline_json
+from .synchronous_baseline import evaluate_synchronous_baseline, emit_synchronous_fpga_wrapper, emit_synchronous_testcpu_rtl, emit_synchronous_testcpu_tb, emit_synchronous_yosys_script, write_synchronous_baseline_json
 from .testcpu_rtl import emit_testcpu_request_testbench
 from .token_accounting import token_accounting_for_graph, write_token_accounting_json
 from .traceability import build_traceability_matrix, write_traceability_matrix
@@ -215,6 +215,7 @@ def main(argv: list[str] | None = None) -> int:
         (out_dir / "sync_baseline.sv").write_text(emit_synchronous_testcpu_rtl(inputs), encoding="utf-8")
         (out_dir / "sync_baseline_tb.sv").write_text(emit_synchronous_testcpu_tb(inputs), encoding="utf-8")
         (out_dir / "sync_baseline_synth.ys").write_text(emit_synchronous_yosys_script(), encoding="utf-8")
+        (out_dir / "sync_baseline_fpga.sv").write_text(emit_synchronous_fpga_wrapper(), encoding="utf-8")
 
     if args.activity or args.energy:
         try:

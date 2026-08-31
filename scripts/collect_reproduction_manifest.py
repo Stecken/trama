@@ -17,6 +17,8 @@ ARTIFACTS = (
     "build/testcpu_baseline/sync_baseline.json",
     "build/testcpu_baseline/sync_baseline.vcd",
     "build/testcpu_baseline/sync_baseline_stats.json",
+    "build/testcpu_baseline/sync_baseline_fpga_report.json",
+    "build/testcpu_baseline/sync_baseline_fpga.bin",
     "build/testcpu_synth/asic/reports/synthesis.json",
     "build/testcpu_formal/formal.json",
     "build/testcpu_fuzz.json",

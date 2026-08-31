@@ -41,6 +41,7 @@ class SynchronousBaselineTests(unittest.TestCase):
             self.assertIn("instr_target", (out_dir / "sync_baseline.sv").read_text(encoding="utf-8"))
             self.assertIn("SYNC_BASELINE_PASS", (out_dir / "sync_baseline_tb.sv").read_text(encoding="utf-8"))
             self.assertIn("sync_baseline_stats.txt", (out_dir / "sync_baseline_synth.ys").read_text(encoding="utf-8"))
+            self.assertIn("module trama_sync_fpga", (out_dir / "sync_baseline_fpga.sv").read_text(encoding="utf-8"))
 
     def test_baseline_emits_memory_program_and_checks_memory(self) -> None:
         out_dir, tmp = self._compile_baseline("testcpu_load_store.inputs.json")

@@ -25,6 +25,11 @@ The convenience command is:
 bash scripts/docker_reproduce_testcpu.sh
 ```
 
+The convenience command also runs iCE40 HX8K synthesis, packing, placement,
+routing, and bitstream generation for the synchronous baseline using nextpnr.
+Its JSON/ASC/report/BIN outputs are FPGA implementation evidence, not ASIC
+signoff or a measurement on a physical board.
+
 ## What This Establishes
 
 The container makes RTL simulation, synthesis, local bounded formal checks,

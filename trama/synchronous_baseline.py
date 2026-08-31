@@ -159,3 +159,15 @@ synth -top trama_sync_testcpu
 tee -o sync_baseline_stats.txt stat
 write_verilog -noattr sync_baseline_synth.v
 """
+
+
+def emit_synchronous_fpga_wrapper() -> str:
+    return """module trama_sync_fpga(
+  input wire clk, input wire reset_n, input wire start,
+  output wire done, output wire [7:0] checksum
+);
+  wire [31:0] cycles, r1, r2, r3, r4, r5, r6, r7;
+  trama_sync_testcpu core(clk, reset_n, start, done, cycles, r1, r2, r3, r4, r5, r6, r7);
+  assign checksum = r1[7:0] ^ r2[7:0] ^ r3[7:0] ^ r4[7:0] ^ r5[7:0] ^ r6[7:0] ^ r7[7:0] ^ cycles[7:0];
+endmodule
+"""

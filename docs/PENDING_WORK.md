@@ -56,7 +56,7 @@ alegação correspondente.
 | PHY-01 | P0 | Prova | Formalizar o protocolo bundled-data e seus atrasos permitidos. | Hipóteses de atraso e estabilidade de dados verificadas por componente. |
 | PHY-02 | P0 | Experimento | Validar metastabilidade, reset e sincronização nas interfaces reais. | Análise específica de implementação e casos de reset/retomada. |
 | PHY-03 | P0 | Código | Gerar constraints assíncronas reais e delay matching. | Constraints derivadas do backend e verificadas pela ferramenta física. |
-| PHY-04 | P1 | Experimento | Executar gate-level, place-and-route e pós-layout simulation. | Equivalência e violações reportadas para uma tecnologia definida. |
+| PHY-04 | P1 | Experimento | Executar gate-level, place-and-route e pós-layout simulation. **Em andamento:** baseline síncrona passa packing/place/route iCE40 HX8K (353/7680 LCs, fmax reportado ~72,85 MHz a 12 MHz) e gera bitstream; isso não cobre RTL assíncrono, ASIC nem pós-layout simulation. | Equivalência e violações reportadas para uma tecnologia definida. |
 | PHY-05 | P1 | Experimento | Avaliar DRC/LVS/timing e, posteriormente, protótipo físico. | Relatórios completos; silicon claim somente após medição real. |
 | PHY-06 | P2 | Código | Integrar OpenLane/OpenROAD de ponta a ponta. | Fluxo automatizado reproduzível com artefatos e falhas honestas. |
 

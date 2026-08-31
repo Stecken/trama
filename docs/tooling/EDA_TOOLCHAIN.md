@@ -44,6 +44,11 @@ On macOS:
 brew install yosys icarus-verilog verilator
 ```
 
+For the pinned, reproducible project environment, prefer the repository Docker
+configuration documented in [DOCKER_EDA.md](DOCKER_EDA.md). It uses a matched
+OSS CAD Suite release and avoids mixing distribution-packaged Yosys with a
+newer SBY installation.
+
 ## Verification
 
 Run:

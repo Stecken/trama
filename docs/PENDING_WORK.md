@@ -41,7 +41,7 @@ alegação correspondente.
 
 | ID | Pri. | Tipo | Pendência | Critério de conclusão |
 |---|---|---|---|---|
-| FORM-01 | P0 | Código | Fixar e validar versões compatíveis de Yosys, SymbiYosys e solver. **Em andamento:** o doctor agora detecta a incompatibilidade SBY/Yosys antes do run. | Container/manifesto reproduzível; incompatibilidade detectada antes do run e formal não classificado como falha de propriedade. |
+| FORM-01 | P0 | Código | Fixar e validar versões compatíveis de Yosys, SymbiYosys e solver. **Concluído:** `docker/eda/Dockerfile` fixa OSS CAD Suite `2026-08-30`; a reprodução no container executou formal local sem assertions falhas. | Container/manifesto reproduzível; incompatibilidade detectada antes do run e formal não classificado como falha de propriedade. |
 | FORM-02 | P0 | Prova | Construir modelo formal de referência do TestCPU. | Modelo independente conectado ao estado de pipeline, RegFile e memória. |
 | FORM-03 | P0 | Prova | Provar refinamento instrução a instrução do TestCPU. | Prova indutiva para ISA suportada, incluindo estado final. |
 | FORM-04 | P0 | Prova | Integrar memória, branches, jumps e flush/rollback na prova. | Uma prova coerente cobre PC, tokens cancelados e estado arquitetural. |

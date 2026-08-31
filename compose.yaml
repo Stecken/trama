@@ -1,0 +1,15 @@
+services:
+  eda:
+    build:
+      context: .
+      dockerfile: docker/eda/Dockerfile
+    image: trama-eda:2026-08-30
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    environment:
+      TRAMA_EDA_BACKEND: native
+      TRAMA_EDA_TMPDIR: /tmp
+      TMP: /tmp
+      TEMP: /tmp
+      TMPDIR: /tmp

@@ -195,6 +195,9 @@ Run tests:
 python -m unittest discover -s tests
 ```
 
+For a pinned Docker EDA environment, see
+[docs/tooling/DOCKER_EDA.md](docs/tooling/DOCKER_EDA.md).
+
 ## Reproducing The TestCPU Artifact
 
 One-command reproduction:

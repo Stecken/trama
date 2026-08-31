@@ -248,8 +248,15 @@ def probe_formal_compatibility(
         result["reason"] = "Yosys path is unavailable"
         return result
     try:
+        hierarchy_probe = subprocess.run(
+            [yosys_path, "-Q", "-p", "hierarchy -smtcheck"],
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=timeout,
+        )
         completed = subprocess.run(
-            [yosys_path, "-Q", "-p", "help hierarchy; help write_jny; help write_rtlil"],
+            [yosys_path, "-Q", "-p", "help write_jny; help write_rtlil"],
             text=True,
             capture_output=True,
             check=False,
@@ -259,9 +266,10 @@ def probe_formal_compatibility(
         result["status"] = "probe_failed"
         result["reason"] = str(exc)
         return result
+    hierarchy_transcript = f"{hierarchy_probe.stdout}\n{hierarchy_probe.stderr}"
     transcript = f"{completed.stdout}\n{completed.stderr}"
     missing = []
-    if "hierarchy -smtcheck" not in transcript:
+    if "Unknown option or option in arguments" in hierarchy_transcript:
         missing.append("hierarchy -smtcheck")
     for command in ("write_jny", "write_rtlil"):
         if command not in transcript or f"No such command or cell type: {command}" in transcript:

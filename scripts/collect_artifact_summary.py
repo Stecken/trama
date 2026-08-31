@@ -38,6 +38,9 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     flush_program_path = build_dir / "testcpu_flush" / "testcpu_program_result.json"
     program_synth_path = build_dir / "testcpu_branch" / "testcpu_program_synth_stats.json"
     async_progress_pass_path = build_dir / "async_progress_formal" / "PASS"
+    bundled_data_pass_path = build_dir / "bundled_data_formal" / "PASS"
+    reset_recovery_path = build_dir / "testcpu" / "reset_recovery.json"
+    async_constraints_path = build_dir / "testcpu_synth" / "asic" / "constraints" / "async_constraints.json"
     scoped_formal_path = build_dir / "scoped_formal_completeness.json"
     lowering_certificates_path = build_dir / "lowering_certificates.json"
     benchmark_suite_path = build_dir / "benchmark_suite.json"
@@ -64,6 +67,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     scoped_formal = read_json(scoped_formal_path) or {}
     lowering_certificates = read_json(lowering_certificates_path) or {}
     benchmark_suite = read_json(benchmark_suite_path) or {}
+    reset_recovery = read_json(reset_recovery_path) or {}
+    async_constraints = read_json(async_constraints_path) or {}
     graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
     formal_completeness = formal.get("formal_completeness") or {}
@@ -214,6 +219,15 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "program_synthesis_cells": program_synth_design.get("num_cells"),
             "program_synthesis_wire_bits": program_synth_design.get("num_wire_bits"),
             "async_progress_formal_pass": async_progress_pass_path.exists(),
+            "bundled_data_formal_pass": bundled_data_pass_path.exists(),
+        },
+        "physical_contracts": {
+            "bundled_data_formal_pass": bundled_data_pass_path.exists(),
+            "reset_recovery_status": reset_recovery.get("status"),
+            "reset_recovery_claim": reset_recovery.get("claim"),
+            "async_constraints_status": async_constraints.get("status"),
+            "post_route_verified": async_constraints.get("post_route_verified"),
+            "channel_count": len(async_constraints.get("channels") or []),
         },
         "artifact_paths": {
             "simulation_json": str(simulation_path),
@@ -250,6 +264,9 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "testcpu_flush_program_result": str(flush_program_path),
             "testcpu_program_synth_stats": str(program_synth_path),
             "async_progress_formal_pass": str(async_progress_pass_path),
+            "bundled_data_formal_pass": str(bundled_data_pass_path),
+            "reset_recovery_json": str(reset_recovery_path),
+            "async_constraints_json": str(async_constraints_path),
             "scoped_formal_completeness": str(scoped_formal_path),
             "lowering_certificates_json": str(lowering_certificates_path),
             "benchmark_suite_json": str(benchmark_suite_path),
@@ -270,6 +287,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
     traceability = summary["traceability"]
     refinement = summary["source_tnet_refinement"]
     rtl_refinement = summary["tnet_rtl_refinement"]
+    physical = summary["physical_contracts"]
     lines = [
         "# TRAMA TestCPU Artifact Summary",
         "",
@@ -324,6 +342,10 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- program-driven flush RTL: `{rtl_refinement.get('flush_program_rtl_status')}`",
         f"- program-driven generic synthesis cells: `{rtl_refinement.get('program_synthesis_cells')}`",
         f"- bounded async progress/fairness proof: `{rtl_refinement.get('async_progress_formal_pass')}`",
+        f"- bundled-data component proof: `{physical.get('bundled_data_formal_pass')}`",
+        f"- reset/recovery RTL: `{physical.get('reset_recovery_status')}`",
+        f"- asynchronous constraint audit: `{physical.get('async_constraints_status')}`",
+        f"- post-route timing verified: `{physical.get('post_route_verified')}`",
         "",
         "## Artifact Paths",
         "",

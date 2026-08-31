@@ -41,6 +41,8 @@ run_step "TestCPU simulation" \
 
 run_step "TestCPU request-edge RTL" bash scripts/run_testcpu_request_rtl.sh build/testcpu
 
+run_step "TestCPU reset/recovery RTL" bash scripts/run_reset_recovery_rtl.sh build/testcpu
+
 run_step "TestCPU branch simulation" \
   python3 -m trama examples/testcpu_branch.trama \
     --simulate examples/testcpu_branch.inputs.json \
@@ -68,6 +70,8 @@ run_step "TestCPU memory transition proof" bash scripts/run_testcpu_memory_forma
 run_step "TestCPU control/flush proof" bash scripts/run_testcpu_control_formal.sh
 
 run_step "bounded async progress/fairness proof" bash scripts/run_async_progress_formal.sh
+
+run_step "bundled-data protocol proof" bash scripts/run_bundled_data_formal.sh
 
 run_step "TNet to request-edge RTL refinement" python3 scripts/check_tnet_rtl_refinement.py
 

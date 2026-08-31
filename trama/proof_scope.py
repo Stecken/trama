@@ -12,6 +12,7 @@ SCOPED_PROOFS = {
     "memory_transition_invariant": "testcpu_memory_formal/PASS",
     "pc_branch_flush_function": "testcpu_control_formal/PASS",
     "bounded_async_progress_and_fairness": "async_progress_formal/PASS",
+    "bundled_data_component_protocol": "bundled_data_formal/PASS",
 }
 
 
@@ -44,7 +45,7 @@ def collect_scoped_formal_completeness(build_dir: Path) -> dict[str, Any]:
     return {
         "schema": 1,
         "status": "complete" if complete else "incomplete",
-        "claim": "rtl_component_safety_state_refinement_and_bounded_progress_under_explicit_ready_assumptions",
+        "claim": "rtl_component_safety_state_refinement_bundled_data_protocol_and_bounded_progress_under_explicit_assumptions",
         "included_proofs": included,
         "included_report_only_obligations": 0,
         "included_unsupported_obligations": 0,

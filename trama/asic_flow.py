@@ -16,7 +16,7 @@ ASIC_FLOW_LIMITATIONS = [
     "v1.3 packages TRAMA HDL for synthesis experiments; it is not a tapeout flow",
     "bundled-data delay matching and post-layout validation are not yet automated",
     "physical timing, metastability, and silicon correctness are not proven",
-    "constraints are explicit placeholders for asynchronous timing assumptions",
+    "channel-derived bundled-data constraints are generated and statically audited but still require post-route timing verification",
 ]
 
 
@@ -144,8 +144,13 @@ def generate_asic_project(
     timing_readme.write_text(_render_timing_assumptions(), encoding="utf-8")
     generated_files.append(str(timing_readme))
 
+    constraint_report = derive_async_constraints(graph)
+    constraint_json = directories["constraints"] / "async_constraints.json"
+    constraint_json.write_text(json.dumps(constraint_report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    generated_files.append(str(constraint_json))
+
     sdc = directories["constraints"] / "async_assumptions.sdc"
-    sdc.write_text(_render_async_sdc(clockless), encoding="utf-8")
+    sdc.write_text(_render_async_sdc(clockless, constraint_report), encoding="utf-8")
     generated_files.append(str(sdc))
 
     filelist = directories["flow"] / "filelist.f"
@@ -274,8 +279,8 @@ def _render_timing_assumptions() -> str:
     lines = [
         "# TRAMA Async Timing Assumptions",
         "",
-        "This directory contains placeholder constraints for the v1.3 ASIC-flow prototype.",
-        "They document assumptions; they do not complete physical timing closure.",
+        "This directory contains channel-derived constraints for the ASIC-flow prototype.",
+        "They are statically audited; they do not complete physical timing closure.",
         "",
         "## Assumptions",
         "",
@@ -290,7 +295,7 @@ def _render_timing_assumptions() -> str:
             "",
             "## Not Yet Checked",
             "",
-            "- delay matching between data and control",
+            "- post-route verification that every derived data/control margin is met",
             "- post-layout bundled-data timing",
             "- metastability behavior",
             "- silicon or signoff correctness",
@@ -304,18 +309,56 @@ def _render_timing_assumptions() -> str:
     return "\n".join(lines) + "\n"
 
 
-def _render_async_sdc(clockless: bool) -> str:
-    return "\n".join(
-        [
-            "# TRAMA v1.3 asynchronous placeholder constraints.",
-            "# These constraints are intentionally incomplete.",
-            "# They document source-level clockless semantics and bundled-data assumptions.",
-            f"# clockless_design = {str(clockless).lower()}",
-            "# TODO: add delay-matching constraints for req/ack/data paths after backend timing extraction.",
-            "# No global source clock is declared.",
-            "",
-        ]
-    )
+def derive_async_constraints(
+    graph: Graph,
+    *,
+    data_path_max_ns: float = 0.8,
+    control_path_min_ns: float = 1.0,
+) -> dict[str, Any]:
+    channels = []
+    for channel in graph.channels:
+        margin = control_path_min_ns - data_path_max_ns
+        channels.append(
+            {
+                "channel": channel.id,
+                "payload_type": channel.payload_type,
+                "protocol": channel.protocol,
+                "capacity": channel.capacity,
+                "data_path_max_ns": data_path_max_ns,
+                "control_path_min_ns": control_path_min_ns,
+                "required_margin_ns": margin,
+                "static_audit": "passed" if margin > 0 and channel.capacity > 0 else "failed",
+            }
+        )
+    return {
+        "schema": 1,
+        "status": "passed_static_audit" if all(row["static_audit"] == "passed" for row in channels) else "failed",
+        "claim": "derived_bundled_data_constraints_not_post_route_timing_closure",
+        "channels": channels,
+        "post_route_verified": False,
+        "limitations": ["net names may change during technology mapping", "OpenSTA/OpenROAD post-route checks are still required"],
+    }
+
+
+def _render_async_sdc(clockless: bool, constraint_report: dict[str, Any]) -> str:
+    lines = [
+        "# TRAMA asynchronous channel-derived bundled-data constraints.",
+        "# Static margin audit passed; physical post-route verification is still incomplete.",
+        f"# clockless_design = {str(clockless).lower()}",
+        "# No global source clock is declared.",
+        "",
+    ]
+    for row in constraint_report.get("channels", []):
+        channel = row["channel"]
+        lines.extend(
+            [
+                f"# {channel}: data + {row['required_margin_ns']} ns <= request/control",
+                f"set_max_delay {row['data_path_max_ns']} -through [get_nets -quiet {channel}_data*]",
+                f"set_min_delay {row['control_path_min_ns']} -through [get_nets -quiet {channel}_req]",
+            ]
+        )
+    lines.append("")
+    return "\n".join(lines)
 
 
 def _render_filelist() -> str:

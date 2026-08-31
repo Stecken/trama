@@ -1,0 +1,16 @@
+[options]
+mode prove
+depth 4
+
+[engines]
+smtbmc boolector
+
+[script]
+read -formal async_buffer.sv async_map_shell.sv async_fork2.sv bundled_data_formal.sv
+prep -top bundled_data_formal
+
+[files]
+trama/rtl/async_buffer.sv
+trama/rtl/async_map_shell.sv
+trama/rtl/async_fork2.sv
+formal/bundled_data_formal.sv

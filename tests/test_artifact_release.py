@@ -160,6 +160,9 @@ class ArtifactReleaseTests(unittest.TestCase):
             self.assertEqual(summary["source_tnet_refinement"]["failures"], 0)
             self.assertIn("simulation_json", summary["artifact_paths"])
             self.assertIn("graph_invariants_json", summary["artifact_paths"])
+            self.assertIn("bundled_data_formal_pass", summary["artifact_paths"])
+            self.assertIn("reset_recovery_json", summary["artifact_paths"])
+            self.assertIn("async_constraints_json", summary["artifact_paths"])
 
     def test_docs_mention_artifact_limitations(self) -> None:
         paper = (ROOT / "docs" / "PAPER_DRAFT.md").read_text(encoding="utf-8")

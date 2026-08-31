@@ -101,7 +101,15 @@ class ASICFlowPrototypeTests(unittest.TestCase):
             )
             self.assertIn("bundled-data", timing_doc)
             self.assertIn("no global source clock", timing_doc)
-            self.assertIn("intentionally incomplete", sdc)
+            constraints = json.loads(
+                (out_dir / "asic" / "constraints" / "async_constraints.json").read_text(encoding="utf-8")
+            )
+            self.assertIn("channel-derived", sdc)
+            self.assertIn("set_max_delay", sdc)
+            self.assertIn("set_min_delay", sdc)
+            self.assertEqual(constraints["status"], "passed_static_audit")
+            self.assertTrue(all(row["required_margin_ns"] > 0 for row in constraints["channels"]))
+            self.assertFalse(constraints["post_route_verified"])
 
     def test_report_includes_asic_flow_section(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -24,3 +24,6 @@ class ReproductionManifestTests(unittest.TestCase):
             result = module.collect_manifest(root)
             self.assertEqual(len(result["artifact_hashes"]["build/testcpu/simulation.json"]["sha256"]), 64)
             self.assertIsNone(result["artifact_hashes"]["build/testcpu_formal/formal.json"]["sha256"])
+            self.assertIn("build/bundled_data_formal/PASS", result["artifact_hashes"])
+            self.assertIn("build/testcpu/reset_recovery.json", result["artifact_hashes"])
+            self.assertIn("build/testcpu_synth/asic/constraints/async_constraints.json", result["artifact_hashes"])

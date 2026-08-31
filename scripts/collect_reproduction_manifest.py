@@ -27,6 +27,7 @@ ARTIFACTS = (
     "build/source_tnet_refinement.json",
     "build/tnet_rtl_refinement.json",
     "build/testcpu_alu_formal/PASS",
+    "build/testcpu_step_formal/PASS",
 )
 
 

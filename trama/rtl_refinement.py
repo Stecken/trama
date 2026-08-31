@@ -18,12 +18,14 @@ def collect_tnet_rtl_refinement(
     simulation_path = tnet_dir / "simulation.json"
     rtl_path = tnet_dir / "testcpu_request_result.json"
     alu_pass_path = alu_formal_dir / "PASS"
+    step_pass_path = alu_formal_dir.parent / "testcpu_step_formal" / "PASS"
     simulation = _read_json(simulation_path)
     rtl = _read_json(rtl_path)
     obligations = {
         "tnet_matches_architectural_reference": simulation.get("reference_match") is True,
         "rtl_matches_fixture_observables": rtl.get("status") == "passed",
         "arithmetic_datapath_formally_proved": alu_pass_path.exists(),
+        "instruction_effects_and_handshake_formally_proved": step_pass_path.exists(),
     }
     return {
         "schema": 1,
@@ -36,13 +38,14 @@ def collect_tnet_rtl_refinement(
             "rtl_result": str(rtl_path),
             "rtl_vcd": str(tnet_dir / "testcpu_request.vcd"),
             "alu_symbiyosys_pass": str(alu_pass_path),
+            "instruction_step_symbiyosys_pass": str(step_pass_path),
         },
         "formal_scope": {
-            "opcodes": ["MovImm", "Add", "AddImm", "Sub", "And", "Or", "Xor"],
+            "opcodes": ["MovImm", "Add", "AddImm", "Sub", "And", "Or", "Xor", "Load", "Store"],
             "quantification": "all 32-bit operands and immediates; all 4-bit opcode values",
         },
         "limitations": [
-            "load/store state updates and handshake composition are fixture-checked but not yet globally proved",
+            "the effects selected for register and memory updates are proved, but the arrays and arbitrary multi-step composition are not yet globally proved",
             "the result does not prove arbitrary programs or delay robustness",
         ],
     }

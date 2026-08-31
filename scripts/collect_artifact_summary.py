@@ -30,6 +30,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     rtl_result_path = build_dir / "testcpu" / "testcpu_request_result.json"
     rtl_refinement_path = build_dir / "tnet_rtl_refinement.json"
     alu_formal_pass_path = build_dir / "testcpu_alu_formal" / "PASS"
+    step_formal_pass_path = build_dir / "testcpu_step_formal" / "PASS"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
@@ -180,6 +181,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "rtl_status": rtl_result.get("status"),
             "rtl_checks": rtl_result.get("checks", {}),
             "alu_formal_pass": alu_formal_pass_path.exists(),
+            "instruction_step_formal_pass": step_formal_pass_path.exists(),
         },
         "artifact_paths": {
             "simulation_json": str(simulation_path),
@@ -208,6 +210,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "source_tnet_refinement_json": str(refinement_path),
             "tnet_rtl_refinement_json": str(rtl_refinement_path),
             "testcpu_alu_formal_pass": str(alu_formal_pass_path),
+            "testcpu_step_formal_pass": str(step_formal_pass_path),
         },
     }
 
@@ -268,6 +271,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- source/TNet differential refinement: `{refinement.get('status')}` ({refinement.get('cases')} cases, seed `{refinement.get('seed')}`)",
         f"- TNet/request-edge RTL refinement: `{rtl_refinement.get('status')}`",
         f"- arithmetic RTL formal proof: `{rtl_refinement.get('alu_formal_pass')}`",
+        f"- instruction-step RTL formal proof: `{rtl_refinement.get('instruction_step_formal_pass')}`",
         "",
         "## Artifact Paths",
         "",

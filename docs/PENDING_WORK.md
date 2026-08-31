@@ -32,7 +32,7 @@ alegação correspondente.
 | ID | Pri. | Tipo | Pendência | Critério de conclusão |
 |---|---|---|---|---|
 | COMP-01 | P0 | Prova | Provar que lowering fonte → TNet preserva a semântica. **Em andamento:** referência fonte independente cobre o núcleo linear/finito e 200 pipelines aleatórios diferenciais publicam seed/cobertura; fork/route/merge têm testes determinísticos. Falta prova mecanizada indutiva. | Prova de refinamento para o núcleo e testes diferenciais automatizados. |
-| COMP-02 | P0 | Prova | Provar TNet → RTL, não apenas comparar observáveis em simulação. **Em andamento:** ALU RTL compartilhada pelo datapath possui prova composicional SymbiYosys para todos os opcodes aritméticos; faltam componentes stateful, handshake e composição global. | Equivalência formal ou prova composicional dos componentes gerados. |
+| COMP-02 | P0 | Prova | Provar TNet → RTL, não apenas comparar observáveis em simulação. **Em andamento:** ALU, seleção de efeitos RegFile/memória e handshake usados pelo datapath possuem provas composicionais SymbiYosys para todos os valores; um relatório liga essas provas à checagem RTL da fixture. Faltam arrays, sequências arbitrárias, controle e composição global. | Equivalência formal ou prova composicional dos componentes gerados. |
 | COMP-03 | P1 | Código | Substituir shells/bridges comportamentais por RTL assíncrono completo. **Em andamento:** interfaces e layout de 59 bits alimentam um datapath request-edge com RegFile/ALU/memória; simulação RTL aritmética e load/store passa e o top sintetiza para 1.969 células genéricas. Ainda faltam controle de PC/flush no RTL e implementação delay-robust. | Todos os componentes usados no caminho principal sintetizáveis e exercitados no RTL real. |
 | COMP-04 | P1 | Código | Adicionar fuzzing, geração aleatória de grafos/programas e testes de mutação. **Concluído no escopo MVP:** 200 programas aritméticos, 50 de memória, 50 de controle e 50 grafos acíclicos map/buffer são determinísticos e diferenciais; seed/cobertura é publicada e três mutantes semânticos são detectados. | Bugs injetados são detectados e cobertura é reportada. |
 | COMP-05 | P1 | Prova | Garantir alinhamento entre obrigação, SVA, simulador, relatório e origem. **Concluído no escopo atual:** `traceability.json` audita cada obrigação entre origem funcional, nó/semântica, relatório, SVA, trace do simulador e categoria formal; a suíte exige alinhamento total no TestCPU. | Teste automático de rastreabilidade para toda obrigação. |
@@ -42,12 +42,12 @@ alegação correspondente.
 | ID | Pri. | Tipo | Pendência | Critério de conclusão |
 |---|---|---|---|---|
 | FORM-01 | P0 | Código | Fixar e validar versões compatíveis de Yosys, SymbiYosys e solver. **Concluído:** `docker/eda/Dockerfile` fixa OSS CAD Suite `2026-08-30`; a reprodução no container executou formal local sem assertions falhas. | Container/manifesto reproduzível; incompatibilidade detectada antes do run e formal não classificado como falha de propriedade. |
-| FORM-02 | P0 | Prova | Construir modelo formal de referência do TestCPU. | Modelo independente conectado ao estado de pipeline, RegFile e memória. |
-| FORM-03 | P0 | Prova | Provar refinamento instrução a instrução do TestCPU. | Prova indutiva para ISA suportada, incluindo estado final. |
+| FORM-02 | P0 | Prova | Construir modelo formal de referência do TestCPU. **Em andamento:** harness independente define o resultado de cada opcode aritmético/memória e prova a seleção de efeitos do componente usado pelo núcleo; faltam PC, pipeline e arrays completos. | Modelo independente conectado ao estado de pipeline, RegFile e memória. |
+| FORM-03 | P0 | Prova | Provar refinamento instrução a instrução do TestCPU. **Em andamento:** uma transição combinacional para MovImm/Add/AddImm/Sub/And/Or/Xor/Load/Store passa por indução para operandos arbitrários; falta indução do estado arquitetural sobre sequências. | Prova indutiva para ISA suportada, incluindo estado final. |
 | FORM-04 | P0 | Prova | Integrar memória, branches, jumps e flush/rollback na prova. | Uma prova coerente cobre PC, tokens cancelados e estado arquitetural. |
 | FORM-05 | P1 | Prova | Provar liveness, ausência de deadlock e fairness sob hipóteses explícitas. | Hipóteses mínimas auditadas e propriedades bounded/indutivas passando. |
 | FORM-06 | P1 | Prova | Remover obrigações `report_only`/`unsupported` do claim escolhido. | `formal_completeness` compatível com a alegação publicada. |
-| FORM-07 | P1 | Código | Adicionar cobertura formal de memória, PC, flush e interfaces de serviço. | Harnesses não-placeholder com cobertura publicada. |
+| FORM-07 | P1 | Código | Adicionar cobertura formal de memória, PC, flush e interfaces de serviço. **Em andamento:** endereço/dado/enables de memória e handshake request/ack possuem harness não-placeholder; faltam arrays, PC e flush. | Harnesses não-placeholder com cobertura publicada. |
 
 ## D. Backend assíncrono e implementação física
 

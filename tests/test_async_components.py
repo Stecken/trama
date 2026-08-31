@@ -36,6 +36,10 @@ class AsyncComponentLibraryTests(unittest.TestCase):
 
         self.assertIn("TRAMA_COMPONENT_INSTANCE: fork_0_inst", top)
         self.assertIn("async_fork2 #", top)
+        self.assertIn("input wire [7:0] c0_ext_data", top)
+        self.assertIn("output wire [15:0] c5_ext_data", top)
+        self.assertIn("assign c0_data = c0_ext_data", top)
+        self.assertIn("assign c5_ext_data = c5_data", top)
 
     def test_join_node_emits_async_join_instance(self) -> None:
         graph = compile_example("alu.trama", entry="execute")

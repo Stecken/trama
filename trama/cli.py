@@ -30,6 +30,7 @@ from .synthesis import (
     write_post_synth_equivalence_json,
     write_synthesis_json,
 )
+from .synchronous_baseline import evaluate_synchronous_baseline, write_synchronous_baseline_json
 from .token_accounting import token_accounting_for_graph, write_token_accounting_json
 from .toolchain import discover_toolchain, render_toolchain_summary, write_toolchain_report
 
@@ -89,6 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--require-post-synth-sim", action="store_true", help="Fail if post-synthesis simulation cannot pass")
     parser.add_argument("--activity", action="store_true", help="Compute activity metrics from traced TNet simulation")
     parser.add_argument("--energy", action="store_true", help="Estimate abstract energy units from activity metrics")
+    parser.add_argument("--sync-baseline", action="store_true", help="Emit a synchronous TestCPU reference baseline")
     parser.add_argument("--energy-model", help="Path to a JSON file overriding default abstract energy weights")
     parser.add_argument("--vcd", help="Optional VCD file to parse for basic signal toggle activity")
     parser.add_argument("--trace", action="store_true", help="Include abstract simulation trace entries")
@@ -157,8 +159,9 @@ def main(argv: list[str] | None = None) -> int:
     synthesis_result = None
     activity_result = None
     energy_result = None
+    sync_baseline_result = None
 
-    if (args.activity or args.energy) and not args.simulate:
+    if (args.activity or args.energy or args.sync_baseline) and not args.simulate:
         print("activity/energy evaluation requires --simulate with an input fixture")
         return 1
 
@@ -172,6 +175,12 @@ def main(argv: list[str] | None = None) -> int:
             trace=args.trace or args.activity or args.energy,
         )
         report.simulation = simulation
+
+    if args.sync_baseline:
+        sync_baseline_result = evaluate_synchronous_baseline(
+            inputs, simulation.to_dict() if simulation is not None else None,
+            str(source_path), args.entry or graph.function,
+        )
 
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "tnet.json").write_text(emit_json(graph), encoding="utf-8")
@@ -195,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     if simulation is not None:
         (out_dir / "simulation.json").write_text(simulation.to_json(), encoding="utf-8")
+    if sync_baseline_result is not None:
+        write_synchronous_baseline_json(out_dir / "sync_baseline.json", sync_baseline_result)
 
     if args.activity or args.energy:
         try:

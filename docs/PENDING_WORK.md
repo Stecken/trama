@@ -64,7 +64,7 @@ alegação correspondente.
 
 | ID | Pri. | Tipo | Pendência | Critério de conclusão |
 |---|---|---|---|---|
-| EVAL-01 | P0 | Código | Criar baseline síncrona funcionalmente equivalente. | Mesmo workload, largura, tecnologia, biblioteca e qualidade de otimização. |
+| EVAL-01 | P0 | Código | Criar baseline síncrona funcionalmente equivalente. **Em andamento:** `--sync-baseline` produz uma referência single-issue executável e confere estado final; ainda faltam RTL, biblioteca e mapeamento equivalentes. | Mesmo workload, largura, tecnologia, biblioteca e qualidade de otimização. |
 | EVAL-02 | P0 | Experimento | Medir energia/potência reais ou pós-síntese calibradas. | VCD/SAIF, capacitâncias/biblioteca e metodologia publicados. |
 | EVAL-03 | P0 | Experimento | Comparar energia por evento, área, vazão, latência e potência. | Tabelas e intervalos para cargas esparsas, densas e em rajada. |
 | EVAL-04 | P1 | Experimento | Ampliar workloads e evitar conclusão baseada em fixtures pequenos. | Benchmark suite representativa, pública e com casos favoráveis/desfavoráveis. |

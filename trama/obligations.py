@@ -42,6 +42,11 @@ DOCUMENTED_SEMANTICS = {
     "testcpu.writeback.v1.9",
     "testcpu.load_store.v2.2",
     "testcpu.load_store_writeback.v2.2",
+    "delay.v1.0",
+    "scan.v1.0",
+    "reduce.v1.0",
+    "window.v1.0",
+    "route.v1.0",
 }
 
 SIMULATOR_SUPPORTED_SEMANTICS = {
@@ -74,6 +79,11 @@ SIMULATOR_SUPPORTED_SEMANTICS = {
     "testcpu.writeback.v1.9",
     "testcpu.load_store.v2.2",
     "testcpu.load_store_writeback.v2.2",
+    "delay.v1.0",
+    "scan.v1.0",
+    "reduce.v1.0",
+    "window.v1.0",
+    "route.v1.0",
 }
 
 

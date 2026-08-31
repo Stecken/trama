@@ -68,6 +68,8 @@ class NodeState:
     firing_count: int = 0
     storage: list[Token] = field(default_factory=list)
     merge_next: int = 0
+    initialized: bool = False
+    accumulator: Any = None
 
 
 @dataclass
@@ -560,6 +562,14 @@ def _try_fire_node(
         return _fire_filter(graph, state, node, predicates)
     if node.kind == "Buffer":
         return _fire_buffer(graph, state, node)
+    if node.kind == "Delay":
+        return _fire_delay(graph, state, node)
+    if node.kind == "Scan":
+        return _fire_scan(graph, state, node, functions)
+    if node.kind in {"Reduce", "Window"}:
+        return _fire_collect(graph, state, node, functions)
+    if node.kind == "Route":
+        return _fire_route(graph, state, node, predicates)
     if node.kind.startswith("Join"):
         return _fire_join(graph, state, node)
     if node.kind == "Fork":
@@ -764,6 +774,74 @@ def _fire_buffer(graph: Graph, state: SimulationState, node: Node) -> bool:
         return True
 
     return False
+
+
+def _fire_delay(graph: Graph, state: SimulationState, node: Node) -> bool:
+    node_state = state.nodes[node.id]
+    in_channel, out_channel = _single_in_out(graph, state, node)
+    if in_channel is None or out_channel is None or not out_channel.can_push():
+        return False
+    if not node_state.initialized:
+        out_channel.push(_new_token(state, copy.deepcopy(node.metadata.get("initial"))))
+        node_state.initialized = True
+        return True
+    if not in_channel.can_pop():
+        return False
+    out_channel.push(in_channel.pop())
+    return True
+
+
+def _fire_scan(graph: Graph, state: SimulationState, node: Node, functions: FunctionRegistry) -> bool:
+    node_state = state.nodes[node.id]
+    in_channel, out_channel = _single_in_out(graph, state, node)
+    if in_channel is None or out_channel is None or not in_channel.can_pop() or not out_channel.can_push():
+        return False
+    if not node_state.initialized:
+        node_state.accumulator = copy.deepcopy(node.metadata.get("initial"))
+        node_state.initialized = True
+    token = in_channel.pop()
+    node_state.accumulator = _eval_lambda(str(node.metadata.get("function")), (node_state.accumulator, token.value), functions)
+    out_channel.push(_new_token(state, copy.deepcopy(node_state.accumulator)))
+    return True
+
+
+def _fire_collect(graph: Graph, state: SimulationState, node: Node, functions: FunctionRegistry) -> bool:
+    node_state = state.nodes[node.id]
+    in_channel, out_channel = _single_in_out(graph, state, node)
+    if in_channel is None or out_channel is None:
+        return False
+    size = int(node.metadata.get("size", 0))
+    if len(node_state.storage) == size and out_channel.can_push():
+        values = [token.value for token in node_state.storage]
+        if node.kind == "Window":
+            result: Any = tuple(values)
+        else:
+            result = values[0]
+            for value in values[1:]:
+                result = _eval_lambda(str(node.metadata.get("function")), (result, value), functions)
+        node_state.storage.clear()
+        out_channel.push(_new_token(state, result))
+        return True
+    if len(node_state.storage) < size and in_channel.can_pop():
+        node_state.storage.append(in_channel.pop())
+        return True
+    return False
+
+
+def _fire_route(graph: Graph, state: SimulationState, node: Node, predicates: FunctionRegistry) -> bool:
+    inputs = _input_channels(graph, node)
+    if len(inputs) != 1:
+        return False
+    in_channel = state.channels[inputs[0].id]
+    if not in_channel.can_pop():
+        return False
+    token = in_channel.queue[0]
+    port = "true" if _eval_predicate(str(node.metadata.get("predicate")), token.value, predicates) else "false"
+    output = _channel_for_source_port(graph, state, node, port)
+    if output is None or not output.can_push():
+        return False
+    output.push(in_channel.pop())
+    return True
 
 
 def _fire_join(graph: Graph, state: SimulationState, node: Node) -> bool:
@@ -1344,6 +1422,10 @@ def _check_static_simulator_invariants(graph: Graph) -> None:
             raise SimulationError(
                 f"simulator invariant violation: buffer node {node.id} has non-positive depth"
             )
+        if node.kind in {"Reduce", "Window"} and int(node.metadata.get("size", 0)) <= 0:
+            raise SimulationError(
+                f"simulator invariant violation: {node.kind.lower()} node {node.id} has non-positive size"
+            )
         if node.kind == "Merge" and node.metadata.get("policy") not in {
             "PriorityLeft",
             "PriorityRight",
@@ -1380,6 +1462,8 @@ def _snapshot_node_state(
         "input_ports": {channel.id: channel.target.port for channel in input_channels},
         "output_ports": {channel.id: channel.source.port for channel in output_channels},
         "storage": list(state.nodes[node.id].storage),
+        "accumulator": copy.deepcopy(state.nodes[node.id].accumulator),
+        "initialized": state.nodes[node.id].initialized,
         "collected": list(state.outputs.get(node.id, [])),
         "services": copy.deepcopy(state.service_states),
     }
@@ -1420,6 +1504,19 @@ def _check_dynamic_simulator_invariants(
         depth = int(node.metadata.get("depth", 1))
         if len(after["storage"]) > depth:
             raise SimulationError(f"{message}: buffer occupancy exceeded depth")
+    if node.kind == "Delay":
+        if len(produced) != 1 or len(consumed) not in {0, 1}:
+            raise SimulationError(f"{message}: delay emits one initial or one accepted token")
+    if node.kind == "Scan" and (len(consumed) != 1 or len(produced) != 1):
+        raise SimulationError(f"{message}: scan must consume one and produce one")
+    if node.kind in {"Reduce", "Window"}:
+        size = int(node.metadata.get("size", 0))
+        if len(after["storage"]) > size:
+            raise SimulationError(f"{message}: collection exceeded declared size")
+        if not ((len(consumed) == 1 and not produced) or (not consumed and len(produced) == 1)):
+            raise SimulationError(f"{message}: collection must either accept or emit exactly once")
+    if node.kind == "Route" and (len(consumed) != 1 or len(produced) != 1):
+        raise SimulationError(f"{message}: route must consume one and produce on exactly one output")
     if node.kind.startswith("Join") and (len(consumed) != len(node.inputs) or len(produced) != 1):
         raise SimulationError(f"{message}: join must consume all inputs and produce one tuple")
     if node.kind == "Fork" and (len(consumed) != 1 or len(produced) != len(node.outputs)):

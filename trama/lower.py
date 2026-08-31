@@ -231,6 +231,26 @@ def _lower_statement(
         env[right_name] = right
         return
 
+    route_match = re.fullmatch(
+        r"let\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*=\s*route\s*\((.*)\)",
+        statement,
+        re.S,
+    )
+    if route_match:
+        left_name, right_name, args_text = route_match.groups()
+        args = split_top_level(args_text, ",")
+        if len(args) != 2:
+            raise LoweringError("route expects one stream and one predicate")
+        source = _lower_expression(builder, args[0], env)
+        node = builder.add_node(
+            "Route", inputs=["in"], outputs=["true", "false"],
+            metadata={"semantics": "route.v1.0", "predicate": _compact_expr(args[1])},
+        )
+        builder.connect(source, node.id, "in")
+        env[left_name] = Endpoint(node.id, "true", source.payload_type)
+        env[right_name] = Endpoint(node.id, "false", source.payload_type)
+        return
+
     let_match = re.fullmatch(r"let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)", statement, re.S)
     if let_match:
         name, expr = let_match.groups()
@@ -436,6 +456,31 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
         builder.connect(current, node.id, "in")
         return Endpoint(node.id, "out", current.payload_type)
 
+    if name == "delay":
+        initial = _parse_named_literal(args, "init")
+        node = builder.add_node("Delay", inputs=["in"], outputs=["out"], metadata={"initial": initial, "semantics": "delay.v1.0"})
+        builder.connect(current, node.id, "in")
+        return Endpoint(node.id, "out", current.payload_type)
+
+    if name == "scan":
+        initial = _parse_named_literal(args, "init")
+        function_ref = _parse_named_expression(args, "fn")
+        node = builder.add_node("Scan", inputs=["in"], outputs=["out"], metadata={"initial": initial, "function": _compact_expr(function_ref), "semantics": "scan.v1.0"})
+        builder.connect(current, node.id, "in")
+        return Endpoint(node.id, "out", current.payload_type)
+
+    if name in {"reduce", "window"}:
+        size = int(_parse_named_literal(args, "size"))
+        if size <= 0:
+            raise LoweringError(f"{name} size must be positive")
+        metadata: dict[str, object] = {"size": size, "semantics": f"{name}.v1.0"}
+        if name == "reduce":
+            metadata["function"] = _compact_expr(_parse_named_expression(args, "fn"))
+        node = builder.add_node(name.title(), inputs=["in"], outputs=["out"], metadata=metadata)
+        builder.connect(current, node.id, "in")
+        output_type = current.payload_type if name == "reduce" else "(" + ", ".join([current.payload_type] * size) + ")"
+        return Endpoint(node.id, "out", output_type)
+
     if name == "map_effect":
         effect_ref = args[0] if args else "<missing>"
         call_metadata, response_type = _parse_effect_service_call(
@@ -495,6 +540,27 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
         return _lower_execute_alu(builder, current)
 
     raise LoweringError(f"unsupported pipeline operator: {name}")
+
+
+def _parse_named_expression(args: list[str], name: str) -> str:
+    prefix = f"{name}="
+    for arg in args:
+        compact = arg.strip()
+        if compact.startswith(prefix):
+            return compact[len(prefix):].strip()
+    raise LoweringError(f"missing required {name}= argument")
+
+
+def _parse_named_literal(args: list[str], name: str) -> object:
+    raw = _parse_named_expression(args, name)
+    if raw == "true":
+        return True
+    if raw == "false":
+        return False
+    try:
+        return int(raw, 0)
+    except ValueError as exc:
+        raise LoweringError(f"{name} must be an integer or boolean literal") from exc
 
 
 def _lower_decode(builder: GraphBuilder, current: Endpoint) -> Endpoint:

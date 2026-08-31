@@ -150,6 +150,42 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
             "downstream channel capacity is not rewritten to the buffer depth",
         ),
     ),
+    "delay.v1.0": OperatorSemantics(
+        id="delay.v1.0", operator="delay", inputs_outputs="Stream<A> plus init A -> Stream<A>",
+        token_consumption="Emits init once, then consumes one token per firing.", token_production="Produces init once and then one output per input.",
+        ordering="The initial token precedes all input tokens; input order is preserved.", backpressure="Emission waits for downstream capacity.",
+        capacity="One explicit initial token; no unbounded hidden storage.", safety=("initial emitted exactly once", "input order preserved", "no input duplication"),
+        liveness="With downstream acceptance, init and each available input eventually emit.", obligations=("DELAY_INITIAL_ONCE", "DELAY_PRESERVES_ORDER", "DELAY_BACKPRESSURE"),
+        lowering_tests=("one Delay node", "literal init metadata", "one input and one output"),
+    ),
+    "scan.v1.0": OperatorSemantics(
+        id="scan.v1.0", operator="scan", inputs_outputs="Stream<A> plus state S and pure (S,A)->S -> Stream<S>",
+        token_consumption="Consumes one input per state transition.", token_production="Produces the updated state once per input.", ordering="State transitions follow input order.",
+        backpressure="Does not consume while output is blocked.", capacity="One finite state value.", safety=("one output per input", "ordered state update", "pure transition"),
+        liveness="Available input progresses when downstream accepts.", obligations=("SCAN_ONE_TO_ONE", "SCAN_STATE_ORDERED", "SCAN_FUNCTION_PURITY"),
+        lowering_tests=("one Scan node", "literal init and function metadata"),
+    ),
+    "reduce.v1.0": OperatorSemantics(
+        id="reduce.v1.0", operator="reduce", inputs_outputs="Stream<A> plus size N and pure (A,A)->A -> Stream<A>",
+        token_consumption="Consumes exactly N tokens per complete non-overlapping group.", token_production="Produces one reduction per complete group.", ordering="Reduction is left-associated in input order.",
+        backpressure="A complete group waits for downstream capacity.", capacity="Stores at most N tokens; N is positive.", safety=("bounded group", "one output per complete group", "ordered reduction"),
+        liveness="Every complete group emits when downstream accepts.", obligations=("REDUCE_SIZE_POSITIVE", "REDUCE_GROUP_BOUNDED", "REDUCE_ONE_PER_GROUP"),
+        lowering_tests=("one Reduce node", "positive size and function metadata"),
+    ),
+    "window.v1.0": OperatorSemantics(
+        id="window.v1.0", operator="window", inputs_outputs="Stream<A> plus size N -> Stream<Tuple<A...>>",
+        token_consumption="Consumes N tokens per complete non-overlapping window.", token_production="Produces one ordered tuple per complete window.", ordering="Tuple fields preserve input order.",
+        backpressure="A complete window waits for downstream capacity.", capacity="Stores at most N tokens; N is positive.", safety=("bounded window", "one tuple per complete window", "tuple order preserved"),
+        liveness="Every complete window emits when downstream accepts.", obligations=("WINDOW_SIZE_POSITIVE", "WINDOW_BOUNDED", "WINDOW_ORDERED"),
+        lowering_tests=("one Window node", "positive size metadata"),
+    ),
+    "route.v1.0": OperatorSemantics(
+        id="route.v1.0", operator="route", inputs_outputs="Stream<A> plus pure predicate -> (Stream<A>, Stream<A>)",
+        token_consumption="Consumes one input only when its selected output accepts.", token_production="Produces exactly one token on exactly one branch.", ordering="Preserves order independently per branch.",
+        backpressure="Only the selected output backpressures the input.", capacity="No hidden unbounded storage.", safety=("exclusive branch", "no duplication", "no discard", "pure predicate"),
+        liveness="Input progresses when its selected branch accepts.", obligations=("ROUTE_EXCLUSIVE", "ROUTE_PRESERVES_BRANCH_ORDER", "ROUTE_PREDICATE_PURITY"),
+        lowering_tests=("one Route node", "two outputs and predicate metadata"),
+    ),
     "join.v0.1": OperatorSemantics(
         id="join.v0.1",
         operator="zip/join",
@@ -907,6 +943,31 @@ def _default_formal_reason(formal_status: str, severity: str) -> str:
 
 
 OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
+    "delay.v1.0": (
+        _spec("delay.v1.0", "DELAY_INITIAL_ONCE", "safety", "delay emits its initial token exactly once", "delay_initial_once"),
+        _spec("delay.v1.0", "DELAY_PRESERVES_ORDER", "safety", "delay preserves input order after init", "delay_preserves_order"),
+        _spec("delay.v1.0", "DELAY_BACKPRESSURE", "boundedness", "delay respects downstream capacity", "delay_backpressure"),
+    ),
+    "scan.v1.0": (
+        _spec("scan.v1.0", "SCAN_ONE_TO_ONE", "safety", "scan emits one updated state per input", "scan_one_to_one"),
+        _spec("scan.v1.0", "SCAN_STATE_ORDERED", "safety", "scan updates state in input order", "scan_state_ordered"),
+        _spec("scan.v1.0", "SCAN_FUNCTION_PURITY", "assumption", "scan transition is pure", None, severity="assume"),
+    ),
+    "reduce.v1.0": (
+        _spec("reduce.v1.0", "REDUCE_SIZE_POSITIVE", "boundedness", "reduce size is positive", "reduce_size_positive"),
+        _spec("reduce.v1.0", "REDUCE_GROUP_BOUNDED", "boundedness", "reduce storage never exceeds size", "reduce_group_bounded"),
+        _spec("reduce.v1.0", "REDUCE_ONE_PER_GROUP", "safety", "reduce emits once per complete group", "reduce_one_per_group"),
+    ),
+    "window.v1.0": (
+        _spec("window.v1.0", "WINDOW_SIZE_POSITIVE", "boundedness", "window size is positive", "window_size_positive"),
+        _spec("window.v1.0", "WINDOW_BOUNDED", "boundedness", "window storage never exceeds size", "window_bounded"),
+        _spec("window.v1.0", "WINDOW_ORDERED", "safety", "window tuple preserves input order", "window_ordered"),
+    ),
+    "route.v1.0": (
+        _spec("route.v1.0", "ROUTE_EXCLUSIVE", "safety", "route emits on exactly one selected branch", "route_exclusive"),
+        _spec("route.v1.0", "ROUTE_PRESERVES_BRANCH_ORDER", "safety", "route preserves order within each branch", "route_preserves_branch_order"),
+        _spec("route.v1.0", "ROUTE_PREDICATE_PURITY", "assumption", "route predicate is pure", None, severity="assume"),
+    ),
     "map.v0.1": (
         _spec("map.v0.1", "MAP_CONSUMES_ONE", "safety", "each map firing consumes exactly one input token", "map_consumes_one"),
         _spec("map.v0.1", "MAP_PRODUCES_ONE", "safety", "each accepted input token produces exactly one output token", "map_produces_one"),

@@ -24,7 +24,7 @@ alegação correspondente.
 | SEM-02 | P0 | Prova | Provar preservação de tipos e segurança da disciplina linear. **Em andamento:** conservação de raízes é enumerada para map/filter/fork/drop/join/merge/serviço; falta prova de preservação de tipos e indução sobre grafos arbitrários. | Prova para o núcleo suportado, incluindo fork, drop, merge e filter. |
 | SEM-03 | P1 | Prova | Definir e provar condições de determinismo e ordem observável. **Em andamento:** políticas de merge e estado Fair são explícitos, política ausente é rejeitada e um contraexemplo observável é executável; falta teorema composicional. | Teorema com políticas de merge/arbitragem e exemplos de contraexemplo. |
 | LANG-01 | P1 | Código | Completar typechecking de efeitos, protocolos/sessões e capacidades além do MVP. | Casos positivos/negativos e rejeição soundness testados. |
-| LANG-02 | P1 | Código | Definir feedback, delay, scan, reduce, window, route e recursão limitada. | Semântica, lowering, invariantes e testes para cada operador. |
+| LANG-02 | P1 | Código | Definir feedback, delay, scan, reduce, window, route e recursão limitada. **Em andamento:** delay/scan/reduce/window/route possuem semântica versionada, lowering, simulador, invariantes e testes positivos/negativos; faltam feedback e recursão limitada. | Semântica, lowering, invariantes e testes para cada operador. |
 | LANG-03 | P2 | Código | Melhorar diagnósticos, inferência e cobertura da linguagem-fonte. | Suite de erros estáveis e exemplos maiores compilando. |
 
 ## B. Compilador e refinamento

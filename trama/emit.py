@@ -1320,6 +1320,8 @@ def emit_systemverilog(graph: Graph) -> str:
             f"  output wire {channel.id}_ext_req",
             f"  input wire {channel.id}_ext_ack",
         ])
+    if _is_testcpu_graph(graph):
+        port_lines.append("  input wire reset_n")
     module_decl = f"module {module_name};"
     if port_lines:
         module_decl = f"module {module_name}(\n" + ",\n".join(port_lines) + "\n);"
@@ -1355,6 +1357,26 @@ def emit_systemverilog(graph: Graph) -> str:
         ])
     if external_inputs or external_outputs:
         lines.append("")
+
+    if _is_testcpu_graph(graph) and len(external_inputs) == 1 and len(external_outputs) == 1:
+        input_channel = external_inputs[0]
+        output_channel = external_outputs[0]
+        if _channel_width(graph, input_channel) == 59 and _channel_width(graph, output_channel) == 32:
+            lines.extend([
+                "  // Request-edge TestCPU datapath prototype; not yet a delay-robust physical implementation.",
+                "  wire [31:0] testcpu_debug_r1, testcpu_debug_r2, testcpu_debug_r3;",
+                "  testcpu_request_core testcpu_request_core_inst (",
+                "    .reset_n(reset_n),",
+                f"    .instr_data({input_channel.id}_data),",
+                f"    .instr_req({input_channel.id}_req),",
+                f"    .instr_ack({input_channel.id}_ack),",
+                f"    .ack_data({output_channel.id}_data),",
+                f"    .ack_req({output_channel.id}_req),",
+                f"    .ack_ack({output_channel.id}_ack),",
+                "    .debug_r1(testcpu_debug_r1), .debug_r2(testcpu_debug_r2), .debug_r3(testcpu_debug_r3)",
+                "  );",
+                "",
+            ])
 
     component_nodes = [
         (node, component_instance_for_node(node))

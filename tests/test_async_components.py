@@ -106,8 +106,16 @@ class AsyncComponentLibraryTests(unittest.TestCase):
             templates = (out_dir / "component_testbenches.sv").read_text(encoding="utf-8")
             self.assertIn("module async_buffer", bundle)
             self.assertIn("module async_merge2_priority", bundle)
+            self.assertIn("module testcpu_request_core", bundle)
             self.assertIn("module tb_async_buffer_template", templates)
             self.assertIn("module tb_async_merge2_priority_template", templates)
+
+    def test_testcpu_emits_request_edge_datapath(self) -> None:
+        graph = compile_example("testcpu.trama", entry="testcpu")
+        top = emit_systemverilog(graph)
+        self.assertIn("input wire [58:0] c0_ext_data", top)
+        self.assertIn("input wire reset_n", top)
+        self.assertIn("testcpu_request_core testcpu_request_core_inst", top)
 
     def test_generated_hdl_compiles_when_simulator_is_available(self) -> None:
         if discover_hdl_simulator() is None:

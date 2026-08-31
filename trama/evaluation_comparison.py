@@ -15,6 +15,7 @@ def build_testcpu_comparison(build_dir: Path) -> dict[str, Any]:
     baseline_stats = _read_json(build_dir / "testcpu_baseline" / "sync_baseline_stats.json")
     async_synthesis = _read_json(build_dir / "testcpu_synth" / "asic" / "reports" / "synthesis.json")
     sync_vcd = parse_vcd_activity(build_dir / "testcpu_baseline" / "sync_baseline.vcd")
+    async_vcd = parse_vcd_activity(build_dir / "testcpu" / "testcpu_request.vcd")
 
     async_cells = int((async_synthesis.get("area_stat_summary") or {}).get("cells") or 0)
     sync_cells = int(baseline_stats.get("cells") or 0)
@@ -45,6 +46,7 @@ def build_testcpu_comparison(build_dir: Path) -> dict[str, Any]:
             "abstract_channel_transactions": activity.get("total_channel_transactions"),
             "abstract_energy_units": energy.get("estimated_total_energy_units"),
             "synthesis_cells": async_cells,
+            "rtl_vcd_total_toggles": async_vcd.get("total_toggles"),
             "activity_kind": "abstract_event_counts",
         },
         "synchronous": {
@@ -58,7 +60,7 @@ def build_testcpu_comparison(build_dir: Path) -> dict[str, Any]:
         "claim": {
             "functional_prototype_supported": valid["functional"],
             "better_than_current_methods_supported": all(valid.values()),
-            "reason": "functional equivalence is supported, but the asynchronous top currently synthesizes to zero cells and no common-library timing/power reports exist",
+            "reason": "functional RTL simulation and nonzero generic synthesis are supported, but no common-library timing/power reports exist and request-edge control is not yet delay-robust",
         },
         "non_comparable_metrics": [
             "abstract TNet energy units versus RTL VCD toggles",

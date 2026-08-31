@@ -39,6 +39,8 @@ run_step "TestCPU simulation" \
     --simulate examples/testcpu.inputs.json \
     -o build/testcpu
 
+run_step "TestCPU request-edge RTL" bash scripts/run_testcpu_request_rtl.sh build/testcpu
+
 run_step "TestCPU activity and energy" \
   python3 -m trama examples/testcpu.trama \
     --simulate examples/testcpu.inputs.json \

@@ -19,11 +19,13 @@ class EvaluationComparisonTests(unittest.TestCase):
             self._write(build / "testcpu_baseline" / "sync_baseline_stats.json", {"cells": 100})
             self._write(build / "testcpu_synth" / "asic" / "reports" / "synthesis.json", {"area_stat_summary": {"cells": 0}})
             (build / "testcpu_baseline" / "sync_baseline.vcd").write_text("$var wire 1 ! clk $end\n0!\n1!\n", encoding="utf-8")
+            (build / "testcpu" / "testcpu_request.vcd").write_text("$var wire 1 ! req $end\n0!\n1!\n", encoding="utf-8")
             result = build_testcpu_comparison(build)
             self.assertTrue(result["metric_validity"]["functional"])
             self.assertFalse(result["metric_validity"]["area"])
             self.assertFalse(result["claim"]["better_than_current_methods_supported"])
             self.assertEqual(result["synchronous"]["vcd_total_toggles"], 1)
+            self.assertEqual(result["trama"]["rtl_vcd_total_toggles"], 1)
 
     def test_writes_json_and_markdown(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -135,6 +135,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "sync_baseline_json": str(baseline_path),
             "sync_baseline_stats_json": str(baseline_stats_path),
             "sync_baseline_vcd": str(build_dir / "testcpu_baseline" / "sync_baseline.vcd"),
+            "testcpu_request_vcd": str(build_dir / "testcpu" / "testcpu_request.vcd"),
+            "testcpu_request_tb": str(build_dir / "testcpu" / "testcpu_request_tb.sv"),
             "equivalence_json": str(equivalence_path),
             "synthesis_json": str(synthesis_path),
             "formal_json": str(formal_path),

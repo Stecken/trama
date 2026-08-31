@@ -33,7 +33,7 @@ alegação correspondente.
 |---|---|---|---|---|
 | COMP-01 | P0 | Prova | Provar que lowering fonte → TNet preserva a semântica. | Prova de refinamento para o núcleo e testes diferenciais automatizados. |
 | COMP-02 | P0 | Prova | Provar TNet → RTL, não apenas comparar observáveis em simulação. | Equivalência formal ou prova composicional dos componentes gerados. |
-| COMP-03 | P1 | Código | Substituir shells/bridges comportamentais por RTL assíncrono completo. **Em andamento:** interfaces de handshake são portas observáveis e layouts TestCPU de 59 bits têm round-trip executável; merge sintetiza para lógica real, mas decode/execute/serviços TestCPU ainda não possuem datapath RTL e o top continua com zero células. | Todos os componentes usados no caminho principal sintetizáveis e exercitados no RTL real. |
+| COMP-03 | P1 | Código | Substituir shells/bridges comportamentais por RTL assíncrono completo. **Em andamento:** interfaces e layout de 59 bits alimentam um datapath request-edge com RegFile/ALU/memória; simulação RTL aritmética e load/store passa e o top sintetiza para 1.969 células genéricas. Ainda faltam controle de PC/flush no RTL e implementação delay-robust. | Todos os componentes usados no caminho principal sintetizáveis e exercitados no RTL real. |
 | COMP-04 | P1 | Código | Adicionar fuzzing, geração aleatória de grafos/programas e testes de mutação. | Bugs injetados são detectados e cobertura é reportada. |
 | COMP-05 | P1 | Prova | Garantir alinhamento entre obrigação, SVA, simulador, relatório e origem. | Teste automático de rastreabilidade para toda obrigação. |
 
@@ -66,7 +66,7 @@ alegação correspondente.
 |---|---|---|---|---|
 | EVAL-01 | P0 | Código | Criar baseline síncrona funcionalmente equivalente. **Em andamento:** RTL single-issue cobre aritmética, memória e controle e passa os fixtures com VCD/netlist/stats; ainda falta mapear ambas as implementações na mesma biblioteca física. | Mesmo workload, largura, tecnologia, biblioteca e qualidade de otimização. |
 | EVAL-02 | P0 | Experimento | Medir energia/potência reais ou pós-síntese calibradas. | VCD/SAIF, capacitâncias/biblioteca e metodologia publicados. |
-| EVAL-03 | P0 | Experimento | Comparar energia por evento, área, vazão, latência e potência. **Em andamento:** matriz auditável rejeita métricas incompatíveis e registra que o RTL assíncrono atual sintetiza para zero células; faltam P&R/potência e workloads amplos. | Tabelas e intervalos para cargas esparsas, densas e em rajada. |
+| EVAL-03 | P0 | Experimento | Comparar energia por evento, área, vazão, latência e potência. **Em andamento:** matriz auditável consome VCD dos dois RTLs e rejeita métricas incompatíveis; faltam biblioteca comum, P&R/potência e workloads amplos. | Tabelas e intervalos para cargas esparsas, densas e em rajada. |
 | EVAL-04 | P1 | Experimento | Ampliar workloads e evitar conclusão baseada em fixtures pequenos. | Benchmark suite representativa, pública e com casos favoráveis/desfavoráveis. |
 | EVAL-05 | P1 | Experimento | Medir custo de buffers, arbitração, controle e compilação. | Breakdown que explique ganhos e perdas da abordagem. |
 | EVAL-06 | P1 | Experimento | Fazer análise de sensibilidade a capacidade, contenção, atraso e taxa de eventos. | Fronteiras onde TRAMA ganha, empata ou perde. |

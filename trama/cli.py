@@ -31,6 +31,7 @@ from .synthesis import (
     write_synthesis_json,
 )
 from .synchronous_baseline import evaluate_synchronous_baseline, emit_synchronous_testcpu_rtl, emit_synchronous_testcpu_tb, emit_synchronous_yosys_script, write_synchronous_baseline_json
+from .testcpu_rtl import emit_testcpu_request_testbench
 from .token_accounting import token_accounting_for_graph, write_token_accounting_json
 from .toolchain import discover_toolchain, render_toolchain_summary, write_toolchain_report
 
@@ -202,6 +203,10 @@ def main(argv: list[str] | None = None) -> int:
         emit_testbench(graph, normalize_tnet_observables(simulation)),
         encoding="utf-8",
     )
+    if simulation is not None and graph.function == "testcpu":
+        (out_dir / "testcpu_request_tb.sv").write_text(
+            emit_testcpu_request_testbench(inputs), encoding="utf-8"
+        )
     if simulation is not None:
         (out_dir / "simulation.json").write_text(simulation.to_json(), encoding="utf-8")
     if sync_baseline_result is not None:

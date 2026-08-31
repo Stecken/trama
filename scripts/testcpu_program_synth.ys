@@ -1,0 +1,7 @@
+read_verilog -sv build/testcpu_branch/async_components.sv
+hierarchy -check -top testcpu_program_core
+proc
+memory
+opt
+synth -top testcpu_program_core
+tee -o build/testcpu_branch/testcpu_program_synth_stats.json stat -json

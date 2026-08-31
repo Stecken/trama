@@ -30,6 +30,12 @@ ARTIFACTS = (
     "build/testcpu_step_formal/PASS",
     "build/testcpu_arch_state_formal/PASS",
     "build/testcpu_memory_formal/PASS",
+    "build/testcpu_control_formal/PASS",
+    "build/testcpu_branch/testcpu_program_result.json",
+    "build/testcpu_branch/testcpu_program.vcd",
+    "build/testcpu_flush/testcpu_program_result.json",
+    "build/testcpu_flush/testcpu_program.vcd",
+    "build/testcpu_branch/testcpu_program_synth_stats.json",
 )
 
 

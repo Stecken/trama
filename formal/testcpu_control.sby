@@ -1,0 +1,14 @@
+[options]
+mode prove
+depth 1
+
+[engines]
+smtbmc boolector
+
+[script]
+read -formal testcpu_control.sv testcpu_control_formal.sv
+prep -top testcpu_control_formal
+
+[files]
+trama/rtl/testcpu_control.sv
+formal/testcpu_control_formal.sv

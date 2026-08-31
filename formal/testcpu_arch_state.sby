@@ -6,11 +6,12 @@ depth 4
 smtbmc boolector
 
 [script]
-read -formal testcpu_alu.sv testcpu_step.sv testcpu_arch_state.sv testcpu_arch_state_formal.sv
+read -formal testcpu_alu.sv testcpu_step.sv testcpu_memory.sv testcpu_arch_state.sv testcpu_arch_state_formal.sv
 prep -top testcpu_arch_state_formal
 
 [files]
 trama/rtl/testcpu_alu.sv
 trama/rtl/testcpu_step.sv
+trama/rtl/testcpu_memory.sv
 trama/rtl/testcpu_arch_state.sv
 formal/testcpu_arch_state_formal.sv

@@ -41,6 +41,22 @@ run_step "TestCPU simulation" \
 
 run_step "TestCPU request-edge RTL" bash scripts/run_testcpu_request_rtl.sh build/testcpu
 
+run_step "TestCPU branch simulation" \
+  python3 -m trama examples/testcpu_branch.trama \
+    --simulate examples/testcpu_branch.inputs.json \
+    -o build/testcpu_branch
+
+run_step "TestCPU program-driven branch RTL" bash scripts/run_testcpu_program_rtl.sh build/testcpu_branch
+
+run_step "TestCPU program-driven synthesis" bash scripts/run_testcpu_program_synth.sh
+
+run_step "TestCPU flush simulation" \
+  python3 -m trama examples/testcpu_flush.trama \
+    --simulate examples/testcpu_flush.inputs.json \
+    -o build/testcpu_flush
+
+run_step "TestCPU program-driven flush RTL" bash scripts/run_testcpu_program_rtl.sh build/testcpu_flush
+
 run_step "TestCPU arithmetic RTL formal proof" bash scripts/run_testcpu_alu_formal.sh
 
 run_step "TestCPU instruction-step RTL formal proof" bash scripts/run_testcpu_step_formal.sh
@@ -48,6 +64,8 @@ run_step "TestCPU instruction-step RTL formal proof" bash scripts/run_testcpu_st
 run_step "TestCPU architectural-state refinement proof" bash scripts/run_testcpu_arch_state_formal.sh
 
 run_step "TestCPU memory transition proof" bash scripts/run_testcpu_memory_formal.sh
+
+run_step "TestCPU control/flush proof" bash scripts/run_testcpu_control_formal.sh
 
 run_step "TNet to request-edge RTL refinement" python3 scripts/check_tnet_rtl_refinement.py
 

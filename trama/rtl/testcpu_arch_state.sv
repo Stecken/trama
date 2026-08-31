@@ -13,7 +13,9 @@ module testcpu_arch_state(
   input  wire [7:0]  memory_probe_index,
   output wire [31:0] register_probe_data,
   output wire [31:0] memory_probe_data,
-  output wire [1023:0] register_state_flat
+  output wire [1023:0] register_state_flat,
+  output wire [31:0] rs1_data,
+  output wire [31:0] rs2_data
 );
   reg [31:0] regs [0:31];
   wire [31:0] address = regs[rs1] + imm;
@@ -40,6 +42,8 @@ module testcpu_arch_state(
   assign debug_r2 = regs[2];
   assign debug_r3 = regs[3];
   assign register_probe_data = regs[register_probe_index];
+  assign rs1_data = regs[rs1];
+  assign rs2_data = regs[rs2];
   generate
     for (state_index=0; state_index<32; state_index=state_index+1) begin: flatten_registers
       assign register_state_flat[state_index*32 +: 32] = regs[state_index];

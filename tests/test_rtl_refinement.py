@@ -28,6 +28,14 @@ class RTLRefinementTests(unittest.TestCase):
             (root / "testcpu_arch_state_formal" / "PASS").touch()
             (root / "testcpu_memory_formal").mkdir()
             (root / "testcpu_memory_formal" / "PASS").touch()
+            (root / "testcpu_control_formal").mkdir()
+            (root / "testcpu_control_formal" / "PASS").touch()
+            for fixture in ("testcpu_branch", "testcpu_flush"):
+                fixture_dir = root / fixture
+                fixture_dir.mkdir()
+                (fixture_dir / "testcpu_program_result.json").write_text(
+                    json.dumps({"status": "passed"}), encoding="utf-8"
+                )
             result = collect_tnet_rtl_refinement(tnet, formal)
             self.assertEqual(result["status"], "passed_bounded_compositional")
             self.assertTrue(all(result["obligations"].values()))

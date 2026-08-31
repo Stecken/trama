@@ -31,7 +31,7 @@ from .synthesis import (
     write_synthesis_json,
 )
 from .synchronous_baseline import evaluate_synchronous_baseline, emit_synchronous_fpga_wrapper, emit_synchronous_testcpu_rtl, emit_synchronous_testcpu_tb, emit_synchronous_yosys_script, write_synchronous_baseline_json
-from .testcpu_rtl import emit_testcpu_request_testbench
+from .testcpu_rtl import emit_testcpu_program_testbench, emit_testcpu_request_testbench
 from .token_accounting import token_accounting_for_graph, write_token_accounting_json
 from .traceability import build_traceability_matrix, write_traceability_matrix
 from .toolchain import discover_toolchain, render_toolchain_summary, write_toolchain_report
@@ -207,6 +207,9 @@ def main(argv: list[str] | None = None) -> int:
     if simulation is not None and graph.function == "testcpu":
         (out_dir / "testcpu_request_tb.sv").write_text(
             emit_testcpu_request_testbench(inputs), encoding="utf-8"
+        )
+        (out_dir / "testcpu_program_tb.sv").write_text(
+            emit_testcpu_program_testbench(inputs), encoding="utf-8"
         )
     if simulation is not None:
         (out_dir / "simulation.json").write_text(simulation.to_json(), encoding="utf-8")

@@ -33,6 +33,10 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     step_formal_pass_path = build_dir / "testcpu_step_formal" / "PASS"
     arch_state_formal_pass_path = build_dir / "testcpu_arch_state_formal" / "PASS"
     memory_formal_pass_path = build_dir / "testcpu_memory_formal" / "PASS"
+    control_formal_pass_path = build_dir / "testcpu_control_formal" / "PASS"
+    branch_program_path = build_dir / "testcpu_branch" / "testcpu_program_result.json"
+    flush_program_path = build_dir / "testcpu_flush" / "testcpu_program_result.json"
+    program_synth_path = build_dir / "testcpu_branch" / "testcpu_program_synth_stats.json"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
@@ -49,6 +53,10 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     refinement = read_json(refinement_path) or {}
     rtl_result = read_json(rtl_result_path) or {}
     rtl_refinement = read_json(rtl_refinement_path) or {}
+    branch_program = read_json(branch_program_path) or {}
+    flush_program = read_json(flush_program_path) or {}
+    program_synth = read_json(program_synth_path) or {}
+    program_synth_design = program_synth.get("design") or {}
     graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
     formal_completeness = formal.get("formal_completeness") or {}
@@ -186,6 +194,11 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "instruction_step_formal_pass": step_formal_pass_path.exists(),
             "architectural_state_formal_pass": arch_state_formal_pass_path.exists(),
             "memory_formal_pass": memory_formal_pass_path.exists(),
+            "control_formal_pass": control_formal_pass_path.exists(),
+            "branch_program_rtl_status": branch_program.get("status"),
+            "flush_program_rtl_status": flush_program.get("status"),
+            "program_synthesis_cells": program_synth_design.get("num_cells"),
+            "program_synthesis_wire_bits": program_synth_design.get("num_wire_bits"),
         },
         "artifact_paths": {
             "simulation_json": str(simulation_path),
@@ -217,6 +230,10 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "testcpu_step_formal_pass": str(step_formal_pass_path),
             "testcpu_arch_state_formal_pass": str(arch_state_formal_pass_path),
             "testcpu_memory_formal_pass": str(memory_formal_pass_path),
+            "testcpu_control_formal_pass": str(control_formal_pass_path),
+            "testcpu_branch_program_result": str(branch_program_path),
+            "testcpu_flush_program_result": str(flush_program_path),
+            "testcpu_program_synth_stats": str(program_synth_path),
         },
     }
 
@@ -280,6 +297,10 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- instruction-step RTL formal proof: `{rtl_refinement.get('instruction_step_formal_pass')}`",
         f"- architectural RegFile induction proof: `{rtl_refinement.get('architectural_state_formal_pass')}`",
         f"- architectural memory induction proof: `{rtl_refinement.get('memory_formal_pass')}`",
+        f"- control/flush formal proof: `{rtl_refinement.get('control_formal_pass')}`",
+        f"- program-driven branch RTL: `{rtl_refinement.get('branch_program_rtl_status')}`",
+        f"- program-driven flush RTL: `{rtl_refinement.get('flush_program_rtl_status')}`",
+        f"- program-driven generic synthesis cells: `{rtl_refinement.get('program_synthesis_cells')}`",
         "",
         "## Artifact Paths",
         "",

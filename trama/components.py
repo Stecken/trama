@@ -29,8 +29,10 @@ RTL_FILES = (
     "testcpu_step.sv",
     "testcpu_memory.sv",
     "testcpu_arch_state.sv",
+    "testcpu_control.sv",
     "testcpu_request_handshake.sv",
     "testcpu_request_core.sv",
+    "testcpu_program_core.sv",
 )
 
 COMPONENT_TYPES = (

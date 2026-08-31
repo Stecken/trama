@@ -114,6 +114,8 @@ run_step "TestCPU formal checks" \
 
 run_step "scoped formal completeness" python3 scripts/collect_scoped_formal_completeness.py
 
+run_step "benchmark/breakdown/sensitivity suite" python3 scripts/run_benchmark_suite.py
+
 run_step "TestCPU comparison matrix" python3 scripts/compare_testcpu.py
 
 run_step "reproduction manifest" python3 scripts/collect_reproduction_manifest.py

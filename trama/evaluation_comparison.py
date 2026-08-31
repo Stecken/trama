@@ -16,12 +16,14 @@ def build_testcpu_comparison(build_dir: Path) -> dict[str, Any]:
     async_synthesis = _read_json(build_dir / "testcpu_synth" / "asic" / "reports" / "synthesis.json")
     sync_vcd = parse_vcd_activity(build_dir / "testcpu_baseline" / "sync_baseline.vcd")
     async_vcd = parse_vcd_activity(build_dir / "testcpu" / "testcpu_request.vcd")
+    benchmarks = _read_json(build_dir / "benchmark_suite.json")
 
     async_cells = int((async_synthesis.get("area_stat_summary") or {}).get("cells") or 0)
     sync_cells = int(baseline_stats.get("cells") or 0)
     instruction_count = len(simulation.get("instruction_trace") or [])
     checks = {
         "same_workload": instruction_count > 0 and instruction_count == baseline.get("instruction_count"),
+        "broad_diagnostic_workloads_pass": benchmarks.get("status") == "passed_diagnostic",
         "architectural_state_match": bool(simulation.get("reference_match")) and bool(baseline.get("async_state_match")),
         "async_rtl_has_nonzero_cells": async_cells > 0,
         "synchronous_rtl_has_nonzero_cells": sync_cells > 0,
@@ -37,7 +39,12 @@ def build_testcpu_comparison(build_dir: Path) -> dict[str, Any]:
     }
     return {
         "status": "sufficient" if all(valid.values()) else "inconclusive_physical_comparison",
-        "workload": "TestCPU arithmetic fixture",
+        "workload": "TestCPU arithmetic fixture plus public abstract multi-workload diagnostic suite",
+        "benchmark_suite": {
+            "status": benchmarks.get("status"),
+            "case_count": len(benchmarks.get("cases") or {}),
+            "physical_superiority_supported": (benchmarks.get("boundary_analysis") or {}).get("physical_superiority_supported"),
+        },
         "checks": checks,
         "metric_validity": valid,
         "trama": {

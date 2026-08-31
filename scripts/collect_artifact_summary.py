@@ -40,6 +40,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     async_progress_pass_path = build_dir / "async_progress_formal" / "PASS"
     scoped_formal_path = build_dir / "scoped_formal_completeness.json"
     lowering_certificates_path = build_dir / "lowering_certificates.json"
+    benchmark_suite_path = build_dir / "benchmark_suite.json"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
@@ -62,6 +63,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     program_synth_design = program_synth.get("design") or {}
     scoped_formal = read_json(scoped_formal_path) or {}
     lowering_certificates = read_json(lowering_certificates_path) or {}
+    benchmark_suite = read_json(benchmark_suite_path) or {}
     graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
     formal_completeness = formal.get("formal_completeness") or {}
@@ -158,6 +160,9 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "area_valid": (comparison.get("metric_validity") or {}).get("area"),
             "energy_valid": (comparison.get("metric_validity") or {}).get("energy"),
             "better_than_current_methods_supported": (comparison.get("claim") or {}).get("better_than_current_methods_supported"),
+            "benchmark_status": benchmark_suite.get("status"),
+            "benchmark_cases": len(benchmark_suite.get("cases") or {}),
+            "physical_boundary_status": (benchmark_suite.get("boundary_analysis") or {}).get("status"),
         },
         "fuzzing": {
             "path": str(fuzz_path),
@@ -247,6 +252,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "async_progress_formal_pass": str(async_progress_pass_path),
             "scoped_formal_completeness": str(scoped_formal_path),
             "lowering_certificates_json": str(lowering_certificates_path),
+            "benchmark_suite_json": str(benchmark_suite_path),
         },
     }
 
@@ -302,6 +308,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- physical comparison status: `{comparison.get('status')}`",
         f"- functional comparison valid: `{comparison.get('functional_valid')}`",
         f"- better-than-current-methods supported: `{comparison.get('better_than_current_methods_supported')}`",
+        f"- benchmark suite: `{comparison.get('benchmark_status')}` ({comparison.get('benchmark_cases')} cases)",
         f"- differential fuzzing: `{fuzz.get('status')}` ({fuzz.get('cases')} cases, seed `{fuzz.get('seed')}`)",
         f"- semantic mutations detected: `{fuzz.get('mutations_detected')}/{fuzz.get('mutations_total')}`",
         f"- obligation traceability: `{traceability.get('status')}` ({traceability.get('aligned')}/{traceability.get('total')} aligned)",

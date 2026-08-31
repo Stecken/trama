@@ -39,6 +39,7 @@ ARTIFACTS = (
     "build/async_progress_formal/PASS",
     "build/scoped_formal_completeness.json",
     "build/lowering_certificates.json",
+    "build/benchmark_suite.json",
 )
 
 

@@ -68,8 +68,8 @@ def component_instance_for_node(node: Node) -> ComponentInstance | None:
     implementation = "structural"
     limitation = ""
     if component_type == "async_merge2_fair":
-        implementation = "behavioral"
-        limitation = "fair arbitration is represented by a deterministic behavioral shell in v1.1"
+        implementation = "request_edge_round_robin"
+        limitation = "round-robin state uses the acknowledgement transition as a local event clock; physical reset and delay robustness remain backend work"
 
     return ComponentInstance(
         node_id=node.id,

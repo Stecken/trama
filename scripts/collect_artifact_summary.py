@@ -37,6 +37,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     branch_program_path = build_dir / "testcpu_branch" / "testcpu_program_result.json"
     flush_program_path = build_dir / "testcpu_flush" / "testcpu_program_result.json"
     program_synth_path = build_dir / "testcpu_branch" / "testcpu_program_synth_stats.json"
+    async_progress_pass_path = build_dir / "async_progress_formal" / "PASS"
+    scoped_formal_path = build_dir / "scoped_formal_completeness.json"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
@@ -57,6 +59,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     flush_program = read_json(flush_program_path) or {}
     program_synth = read_json(program_synth_path) or {}
     program_synth_design = program_synth.get("design") or {}
+    scoped_formal = read_json(scoped_formal_path) or {}
     graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
     formal_completeness = formal.get("formal_completeness") or {}
@@ -134,6 +137,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "local_sby_results": local_sby_results,
             "all_runnable_local_sby_passed": bool(local_sby_results)
             and all(item.get("status") == "passed" for item in local_sby_results),
+            "scoped_completeness_status": scoped_formal.get("status"),
+            "scoped_completeness_claim": scoped_formal.get("claim"),
         },
         "graph_invariants": {
             "path": str(graph_invariants_path),
@@ -199,6 +204,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "flush_program_rtl_status": flush_program.get("status"),
             "program_synthesis_cells": program_synth_design.get("num_cells"),
             "program_synthesis_wire_bits": program_synth_design.get("num_wire_bits"),
+            "async_progress_formal_pass": async_progress_pass_path.exists(),
         },
         "artifact_paths": {
             "simulation_json": str(simulation_path),
@@ -234,6 +240,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "testcpu_branch_program_result": str(branch_program_path),
             "testcpu_flush_program_result": str(flush_program_path),
             "testcpu_program_synth_stats": str(program_synth_path),
+            "async_progress_formal_pass": str(async_progress_pass_path),
+            "scoped_formal_completeness": str(scoped_formal_path),
         },
     }
 
@@ -283,6 +291,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- formal completeness: `{formal.get('formal_completeness_status')}`",
         f"- formal proof claim: `{formal.get('formal_completeness_claim')}`",
         f"- all runnable local sby checks passed: `{formal.get('all_runnable_local_sby_passed')}`",
+        f"- scoped RTL formal completeness: `{formal.get('scoped_completeness_status')}`",
         f"- graph invariant status: `{graph_invariants.get('status')}`",
         f"- graph invariant checks: `{graph_invariants.get('passed_checks')}/{graph_invariants.get('total_checks')}` passed",
         f"- physical comparison status: `{comparison.get('status')}`",
@@ -301,6 +310,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- program-driven branch RTL: `{rtl_refinement.get('branch_program_rtl_status')}`",
         f"- program-driven flush RTL: `{rtl_refinement.get('flush_program_rtl_status')}`",
         f"- program-driven generic synthesis cells: `{rtl_refinement.get('program_synthesis_cells')}`",
+        f"- bounded async progress/fairness proof: `{rtl_refinement.get('async_progress_formal_pass')}`",
         "",
         "## Artifact Paths",
         "",

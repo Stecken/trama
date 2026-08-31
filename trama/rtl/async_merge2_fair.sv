@@ -9,13 +9,21 @@ module async_merge2_fair #(
   output wire             in1_ack,
   output wire [WIDTH-1:0] out_data,
   output wire             out_req,
-  input  wire             out_ack
+  input  wire             out_ack,
+  input  wire             arb_event
 );
-  // v1.1 behavioral shell: deterministic left-first choice records the Fair limitation.
-  assign out_data = in0_req ? in0_data : in1_data;
+  // The acknowledgement transition is the local arbitration event clock.
+  // Under four-phase handshaking, persistent contention alternates grants.
+  reg prefer1 = 1'b0;
+  wire select1 = in1_req && (!in0_req || prefer1);
+  assign out_data = select1 ? in1_data : in0_data;
   assign out_req = in0_req | in1_req;
-  assign in0_ack = out_ack & in0_req;
-  assign in1_ack = out_ack & !in0_req & in1_req;
+  assign in0_ack = out_ack & in0_req & !select1;
+  assign in1_ack = out_ack & in1_req & select1;
+
+  always @(posedge arb_event) begin
+    if (out_req) prefer1 <= !select1;
+  end
 endmodule
 
 `ifdef TRAMA_FORMAL

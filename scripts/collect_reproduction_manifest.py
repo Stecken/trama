@@ -36,6 +36,8 @@ ARTIFACTS = (
     "build/testcpu_flush/testcpu_program_result.json",
     "build/testcpu_flush/testcpu_program.vcd",
     "build/testcpu_branch/testcpu_program_synth_stats.json",
+    "build/async_progress_formal/PASS",
+    "build/scoped_formal_completeness.json",
 )
 
 

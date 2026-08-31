@@ -1574,7 +1574,8 @@ def _emit_component_instance(
                 f"    .in1_ack({in1.id}_ack),",
                 f"    .out_data({out.id}_data),",
                 f"    .out_req({out.id}_req),",
-                f"    .out_ack({out.id}_ack)",
+                f"    .out_ack({out.id}_ack)" + ("," if component == "async_merge2_fair" else ""),
+                *([f"    .arb_event({out.id}_ack)"] if component == "async_merge2_fair" else []),
                 "  );",
                 "",
             ]

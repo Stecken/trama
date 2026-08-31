@@ -1,0 +1,17 @@
+[options]
+mode prove
+depth 4
+
+[engines]
+smtbmc boolector
+
+[script]
+read -formal async_buffer.sv async_fork2.sv async_join2.sv async_merge2_fair.sv async_progress_formal.sv
+prep -top async_progress_formal
+
+[files]
+trama/rtl/async_buffer.sv
+trama/rtl/async_fork2.sv
+trama/rtl/async_join2.sv
+trama/rtl/async_merge2_fair.sv
+formal/async_progress_formal.sv

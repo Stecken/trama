@@ -67,6 +67,8 @@ run_step "TestCPU memory transition proof" bash scripts/run_testcpu_memory_forma
 
 run_step "TestCPU control/flush proof" bash scripts/run_testcpu_control_formal.sh
 
+run_step "bounded async progress/fairness proof" bash scripts/run_async_progress_formal.sh
+
 run_step "TNet to request-edge RTL refinement" python3 scripts/check_tnet_rtl_refinement.py
 
 run_step "TestCPU differential fuzzing" python3 scripts/fuzz_testcpu.py
@@ -107,6 +109,8 @@ run_step "TestCPU formal checks" \
     --formal \
     --formal-depth 10 \
     -o build/testcpu_formal
+
+run_step "scoped formal completeness" python3 scripts/collect_scoped_formal_completeness.py
 
 run_step "TestCPU comparison matrix" python3 scripts/compare_testcpu.py
 

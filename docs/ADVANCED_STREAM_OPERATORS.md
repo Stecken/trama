@@ -22,5 +22,8 @@ registry entries, generated SVA traceability, simulator checks, and positive
 and negative lowering tests.
 
 Feedback and bounded recursion are deliberately separate: they require an
-initial delay and a statically proven iteration bound, and are not implied by
-the acyclic operators above.
+initial state and a statically declared bound. `feedback(init=x, limit=N,
+fn=...)` performs at most `N` ordered state transitions and then applies
+backpressure. `iterate(count=N, fn=...)` is bounded recursion implemented by
+compile-time unrolling into exactly `N` pure Map nodes; counts outside `0..256`
+are rejected. Neither construct can create unbounded runtime recursion.

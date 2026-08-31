@@ -150,6 +150,13 @@ OPERATOR_SEMANTICS: dict[str, OperatorSemantics] = {
             "downstream channel capacity is not rewritten to the buffer depth",
         ),
     ),
+    "feedback.v1.0": OperatorSemantics(
+        id="feedback.v1.0", operator="feedback", inputs_outputs="Stream<A> plus initial state S, pure transition, and limit N -> Stream<S>",
+        token_consumption="Consumes one input per transition, at most N transitions.", token_production="Produces one updated state per accepted input.", ordering="State feedback follows input order.",
+        backpressure="Output blockage or exhausted limit blocks further input.", capacity="One state value and a positive compile-time transition bound.", safety=("bounded transitions", "one output per accepted input", "ordered state feedback"),
+        liveness="Within the bound, available input progresses when downstream accepts.", obligations=("FEEDBACK_LIMIT_POSITIVE", "FEEDBACK_TRANSITIONS_BOUNDED", "FEEDBACK_STATE_ORDERED"),
+        lowering_tests=("one Feedback node", "literal init", "positive limit", "pure function metadata"),
+    ),
     "delay.v1.0": OperatorSemantics(
         id="delay.v1.0", operator="delay", inputs_outputs="Stream<A> plus init A -> Stream<A>",
         token_consumption="Emits init once, then consumes one token per firing.", token_production="Produces init once and then one output per input.",
@@ -943,6 +950,11 @@ def _default_formal_reason(formal_status: str, severity: str) -> str:
 
 
 OBLIGATION_DETAILS: dict[str, tuple[ObligationSpec, ...]] = {
+    "feedback.v1.0": (
+        _spec("feedback.v1.0", "FEEDBACK_LIMIT_POSITIVE", "boundedness", "feedback transition limit is positive", "feedback_limit_positive"),
+        _spec("feedback.v1.0", "FEEDBACK_TRANSITIONS_BOUNDED", "boundedness", "feedback never exceeds its transition limit", "feedback_transitions_bounded"),
+        _spec("feedback.v1.0", "FEEDBACK_STATE_ORDERED", "safety", "feedback state updates follow input order", "feedback_state_ordered"),
+    ),
     "delay.v1.0": (
         _spec("delay.v1.0", "DELAY_INITIAL_ONCE", "safety", "delay emits its initial token exactly once", "delay_initial_once"),
         _spec("delay.v1.0", "DELAY_PRESERVES_ORDER", "safety", "delay preserves input order after init", "delay_preserves_order"),

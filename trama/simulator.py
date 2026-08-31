@@ -564,7 +564,7 @@ def _try_fire_node(
         return _fire_buffer(graph, state, node)
     if node.kind == "Delay":
         return _fire_delay(graph, state, node)
-    if node.kind == "Scan":
+    if node.kind in {"Scan", "Feedback"}:
         return _fire_scan(graph, state, node, functions)
     if node.kind in {"Reduce", "Window"}:
         return _fire_collect(graph, state, node, functions)
@@ -795,6 +795,8 @@ def _fire_scan(graph: Graph, state: SimulationState, node: Node, functions: Func
     node_state = state.nodes[node.id]
     in_channel, out_channel = _single_in_out(graph, state, node)
     if in_channel is None or out_channel is None or not in_channel.can_pop() or not out_channel.can_push():
+        return False
+    if node.kind == "Feedback" and state.nodes[node.id].firing_count >= int(node.metadata.get("limit", 0)):
         return False
     if not node_state.initialized:
         node_state.accumulator = copy.deepcopy(node.metadata.get("initial"))
@@ -1426,6 +1428,10 @@ def _check_static_simulator_invariants(graph: Graph) -> None:
             raise SimulationError(
                 f"simulator invariant violation: {node.kind.lower()} node {node.id} has non-positive size"
             )
+        if node.kind == "Feedback" and int(node.metadata.get("limit", 0)) <= 0:
+            raise SimulationError(
+                f"simulator invariant violation: feedback node {node.id} has non-positive limit"
+            )
         if node.kind == "Merge" and node.metadata.get("policy") not in {
             "PriorityLeft",
             "PriorityRight",
@@ -1507,7 +1513,7 @@ def _check_dynamic_simulator_invariants(
     if node.kind == "Delay":
         if len(produced) != 1 or len(consumed) not in {0, 1}:
             raise SimulationError(f"{message}: delay emits one initial or one accepted token")
-    if node.kind == "Scan" and (len(consumed) != 1 or len(produced) != 1):
+    if node.kind in {"Scan", "Feedback"} and (len(consumed) != 1 or len(produced) != 1):
         raise SimulationError(f"{message}: scan must consume one and produce one")
     if node.kind in {"Reduce", "Window"}:
         size = int(node.metadata.get("size", 0))

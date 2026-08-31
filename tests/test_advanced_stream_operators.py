@@ -47,3 +47,29 @@ class AdvancedStreamOperatorTests(unittest.TestCase):
             lower_program(parse_program("fn pipeline(input: Stream<UInt<8>>) -> Stream<UInt<8>> { input |> window(size=0) }"), entry="pipeline")
         with self.assertRaisesRegex(LoweringError, "missing required fn"):
             lower_program(parse_program("fn pipeline(input: Stream<UInt<8>>) -> Stream<UInt<8>> { input |> scan(init=0) }"), entry="pipeline")
+
+    def test_feedback_has_explicit_state_and_static_transition_limit(self) -> None:
+        source = "fn pipeline(input: Stream<UInt<32>>) -> Stream<UInt<32>> { input |> feedback(init=10, limit=3, fn=fn (state, value) => state + value) }"
+        graph, result = run(source, [1, 2, 3])
+        self.assertEqual(result.outputs["output"], [11, 13, 16])
+        node = next(node for node in graph.nodes if node.kind == "Feedback")
+        self.assertEqual(node.metadata["limit"], 3)
+
+    def test_feedback_refuses_unbounded_or_exhausted_execution(self) -> None:
+        with self.assertRaisesRegex(LoweringError, "positive"):
+            lower_program(parse_program("fn pipeline(input: Stream<UInt<8>>) -> Stream<UInt<8>> { input |> feedback(init=0, limit=0, fn=fn (s, x) => s + x) }"), entry="pipeline")
+        _, result = run("fn pipeline(input: Stream<UInt<32>>) -> Stream<UInt<32>> { input |> feedback(init=0, limit=2, fn=fn (s, x) => s + x) }", [1, 2, 3])
+        self.assertTrue(result.stuck)
+        self.assertEqual(result.outputs["output"], [1, 3])
+
+    def test_bounded_iteration_is_compile_time_unrolled(self) -> None:
+        source = "fn pipeline(input: Stream<UInt<32>>) -> Stream<UInt<32>> { input |> iterate(count=4, fn=fn x => x + 2) }"
+        graph, result = run(source, [1, 10])
+        maps = [node for node in graph.nodes if node.kind == "Map"]
+        self.assertEqual(result.outputs["output"], [9, 18])
+        self.assertEqual(len(maps), 4)
+        self.assertTrue(all(node.metadata["bounded_recursion"] for node in maps))
+
+    def test_iteration_bound_is_enforced(self) -> None:
+        with self.assertRaisesRegex(LoweringError, "0..256"):
+            lower_program(parse_program("fn pipeline(input: Stream<UInt<8>>) -> Stream<UInt<8>> { input |> iterate(count=257, fn=fn x => x) }"), entry="pipeline")

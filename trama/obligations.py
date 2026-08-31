@@ -47,6 +47,7 @@ DOCUMENTED_SEMANTICS = {
     "reduce.v1.0",
     "window.v1.0",
     "route.v1.0",
+    "feedback.v1.0",
 }
 
 SIMULATOR_SUPPORTED_SEMANTICS = {
@@ -84,6 +85,7 @@ SIMULATOR_SUPPORTED_SEMANTICS = {
     "reduce.v1.0",
     "window.v1.0",
     "route.v1.0",
+    "feedback.v1.0",
 }
 
 

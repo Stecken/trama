@@ -469,6 +469,27 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
         builder.connect(current, node.id, "in")
         return Endpoint(node.id, "out", current.payload_type)
 
+    if name == "feedback":
+        initial = _parse_named_literal(args, "init")
+        limit = int(_parse_named_literal(args, "limit"))
+        if limit <= 0:
+            raise LoweringError("feedback limit must be positive")
+        function_ref = _parse_named_expression(args, "fn")
+        node = builder.add_node("Feedback", inputs=["in"], outputs=["out"], metadata={"initial": initial, "limit": limit, "function": _compact_expr(function_ref), "semantics": "feedback.v1.0"})
+        builder.connect(current, node.id, "in")
+        return Endpoint(node.id, "out", current.payload_type)
+
+    if name == "iterate":
+        count = int(_parse_named_literal(args, "count"))
+        if count < 0 or count > 256:
+            raise LoweringError("iterate count must be in 0..256")
+        function_ref = _parse_named_expression(args, "fn")
+        for iteration in range(count):
+            node = builder.add_node("Map", inputs=["in"], outputs=["out"], metadata={"function": _compact_expr(function_ref), "semantics": "map.v0.1", "bounded_recursion": True, "iteration": iteration, "iteration_count": count})
+            builder.connect(current, node.id, "in")
+            current = Endpoint(node.id, "out", current.payload_type)
+        return current
+
     if name in {"reduce", "window"}:
         size = int(_parse_named_literal(args, "size"))
         if size <= 0:

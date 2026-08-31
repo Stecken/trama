@@ -209,14 +209,73 @@ def discover_toolchain(
     if wsl_tool_probes:
         wsl["tool_probes"] = wsl_tool_probes
     selected = _effective_backend(requested_backend, wsl)
+    formal_compatibility = probe_formal_compatibility(tools, timeout=timeout)
     return {
         "version": __version__,
         "metadata": runtime_metadata(selected, include_tools=False),
         "requested_backend": requested_backend,
         "selected_backend": selected,
         "tools": tools,
+        "formal_compatibility": formal_compatibility,
         "wsl": wsl,
     }
+
+
+def probe_formal_compatibility(
+    tools: dict[str, Any],
+    timeout: int = 5,
+) -> dict[str, Any]:
+    """Check that the installed SBY/Yosys pair supports the generated flow."""
+    sby = tools.get("sby", {})
+    yosys = tools.get("yosys", {})
+    result: dict[str, Any] = {
+        "status": "not_applicable",
+        "required_yosys_commands": [
+            "hierarchy -smtcheck",
+            "write_jny",
+            "write_rtlil",
+        ],
+        "missing_commands": [],
+        "reason": "",
+    }
+    if not sby.get("available") or not yosys.get("available"):
+        result["status"] = "missing_tool"
+        result["reason"] = "both sby and yosys are required"
+        return result
+    yosys_path = yosys.get("path")
+    if not yosys_path:
+        result["status"] = "missing_tool"
+        result["reason"] = "Yosys path is unavailable"
+        return result
+    try:
+        completed = subprocess.run(
+            [yosys_path, "-Q", "-p", "help hierarchy; help write_jny; help write_rtlil"],
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        result["status"] = "probe_failed"
+        result["reason"] = str(exc)
+        return result
+    transcript = f"{completed.stdout}\n{completed.stderr}"
+    missing = []
+    if "hierarchy -smtcheck" not in transcript:
+        missing.append("hierarchy -smtcheck")
+    for command in ("write_jny", "write_rtlil"):
+        if command not in transcript or f"No such command or cell type: {command}" in transcript:
+            missing.append(command)
+    result["missing_commands"] = missing
+    if missing:
+        result["status"] = "incompatible"
+        result["reason"] = (
+            "installed Yosys lacks commands emitted by the installed SymbiYosys; "
+            "use a matched OSS CAD Suite or pinned tool versions"
+        )
+    else:
+        result["status"] = "compatible"
+    return result
 
 
 def resolve_tool(
@@ -314,6 +373,18 @@ def render_toolchain_summary(report: dict[str, Any]) -> str:
             )
         else:
             lines.append(f"    {name}: no hint={info.get('install_hint')}")
+    compatibility = report.get("formal_compatibility")
+    if compatibility:
+        lines.append(
+            "  formal compatibility: "
+            f"{compatibility.get('status')}"
+            + (f" ({compatibility.get('reason')})" if compatibility.get("reason") else "")
+        )
+        if compatibility.get("missing_commands"):
+            lines.append(
+                "    missing Yosys commands: "
+                + ", ".join(compatibility["missing_commands"])
+            )
     return "\n".join(lines) + "\n"
 
 

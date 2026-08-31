@@ -12,6 +12,7 @@ from trama.toolchain import (
     detect_wsl,
     eda_runtime_env,
     parse_wsl_list,
+    probe_formal_compatibility,
     resolve_tool,
     selected_backend,
     windows_to_wsl_path,
@@ -19,6 +20,45 @@ from trama.toolchain import (
 
 
 class ToolchainTests(unittest.TestCase):
+    def test_formal_compatibility_detects_old_yosys(self) -> None:
+        completed = type(
+            "Completed",
+            (),
+            {
+                "returncode": 0,
+                "stdout": "No such command or cell type: write_jny\nNo such command or cell type: write_rtlil\n",
+                "stderr": "",
+            },
+        )()
+        tools = {
+            "sby": {"available": True},
+            "yosys": {"available": True, "path": "/usr/bin/yosys"},
+        }
+        with patch("subprocess.run", return_value=completed):
+            result = probe_formal_compatibility(tools)
+
+        self.assertEqual(result["status"], "incompatible")
+        self.assertIn("write_jny", result["missing_commands"])
+
+    def test_formal_compatibility_accepts_required_commands(self) -> None:
+        completed = type(
+            "Completed",
+            (),
+            {
+                "returncode": 0,
+                "stdout": "hierarchy -smtcheck\nwrite_jny\nwrite_rtlil\n",
+                "stderr": "",
+            },
+        )()
+        tools = {
+            "sby": {"available": True},
+            "yosys": {"available": True, "path": "/usr/bin/yosys"},
+        }
+        with patch("subprocess.run", return_value=completed):
+            result = probe_formal_compatibility(tools)
+
+        self.assertEqual(result["status"], "compatible")
+
     def test_parse_wsl_list_detects_default_distribution(self) -> None:
         text = """
           NAME      STATE           VERSION

@@ -1,0 +1,97 @@
+# TRAMA — Catálogo de trabalho pendente
+
+Este documento separa o que já funciona no protótipo do que ainda é necessário
+para sustentar alegações mais fortes. Um item só pode ser marcado como concluído
+quando possuir implementação, teste e evidência reproduzível compatíveis com a
+alegação correspondente.
+
+## Legenda
+
+- **P0**: bloqueia uma alegação central ou a reprodução confiável.
+- **P1**: necessário para uma avaliação científica convincente.
+- **P2**: expansão de escopo ou melhoria posterior.
+- **Código**: falta implementar comportamento ou ferramenta.
+- **Prova**: o comportamento existe, mas ainda não está demonstrado para todos
+  os casos da alegação.
+- **Experimento**: falta medir contra uma referência externa ou física.
+- **Documentação**: falta especificar limites, hipóteses ou procedimento.
+
+## A. Fundamentos e linguagem
+
+| ID | Pri. | Tipo | Pendência | Critério de conclusão |
+|---|---|---|---|---|
+| SEM-01 | P0 | Prova | Definir formalmente a semântica operacional/denotacional de tokens, canais, buffers, efeitos e serviços. | Especificação matemática executável e teoremas ou invariantes derivados dela. |
+| SEM-02 | P0 | Prova | Provar preservação de tipos e segurança da disciplina linear. | Prova para o núcleo suportado, incluindo fork, drop, merge e filter. |
+| SEM-03 | P1 | Prova | Definir e provar condições de determinismo e ordem observável. | Teorema com políticas de merge/arbitragem e exemplos de contraexemplo. |
+| LANG-01 | P1 | Código | Completar typechecking de efeitos, protocolos/sessões e capacidades além do MVP. | Casos positivos/negativos e rejeição soundness testados. |
+| LANG-02 | P1 | Código | Definir feedback, delay, scan, reduce, window, route e recursão limitada. | Semântica, lowering, invariantes e testes para cada operador. |
+| LANG-03 | P2 | Código | Melhorar diagnósticos, inferência e cobertura da linguagem-fonte. | Suite de erros estáveis e exemplos maiores compilando. |
+
+## B. Compilador e refinamento
+
+| ID | Pri. | Tipo | Pendência | Critério de conclusão |
+|---|---|---|---|---|
+| COMP-01 | P0 | Prova | Provar que lowering fonte → TNet preserva a semântica. | Prova de refinamento para o núcleo e testes diferenciais automatizados. |
+| COMP-02 | P0 | Prova | Provar TNet → RTL, não apenas comparar observáveis em simulação. | Equivalência formal ou prova composicional dos componentes gerados. |
+| COMP-03 | P1 | Código | Substituir shells/bridges comportamentais por RTL assíncrono completo. | Todos os componentes usados no caminho principal sintetizáveis e exercitados no RTL real. |
+| COMP-04 | P1 | Código | Adicionar fuzzing, geração aleatória de grafos/programas e testes de mutação. | Bugs injetados são detectados e cobertura é reportada. |
+| COMP-05 | P1 | Prova | Garantir alinhamento entre obrigação, SVA, simulador, relatório e origem. | Teste automático de rastreabilidade para toda obrigação. |
+
+## C. Verificação formal
+
+| ID | Pri. | Tipo | Pendência | Critério de conclusão |
+|---|---|---|---|---|
+| FORM-01 | P0 | Código | Fixar e validar versões compatíveis de Yosys, SymbiYosys e solver. **Em andamento:** o doctor agora detecta a incompatibilidade SBY/Yosys antes do run. | Container/manifesto reproduzível; incompatibilidade detectada antes do run e formal não classificado como falha de propriedade. |
+| FORM-02 | P0 | Prova | Construir modelo formal de referência do TestCPU. | Modelo independente conectado ao estado de pipeline, RegFile e memória. |
+| FORM-03 | P0 | Prova | Provar refinamento instrução a instrução do TestCPU. | Prova indutiva para ISA suportada, incluindo estado final. |
+| FORM-04 | P0 | Prova | Integrar memória, branches, jumps e flush/rollback na prova. | Uma prova coerente cobre PC, tokens cancelados e estado arquitetural. |
+| FORM-05 | P1 | Prova | Provar liveness, ausência de deadlock e fairness sob hipóteses explícitas. | Hipóteses mínimas auditadas e propriedades bounded/indutivas passando. |
+| FORM-06 | P1 | Prova | Remover obrigações `report_only`/`unsupported` do claim escolhido. | `formal_completeness` compatível com a alegação publicada. |
+| FORM-07 | P1 | Código | Adicionar cobertura formal de memória, PC, flush e interfaces de serviço. | Harnesses não-placeholder com cobertura publicada. |
+
+## D. Backend assíncrono e implementação física
+
+| ID | Pri. | Tipo | Pendência | Critério de conclusão |
+|---|---|---|---|---|
+| PHY-01 | P0 | Prova | Formalizar o protocolo bundled-data e seus atrasos permitidos. | Hipóteses de atraso e estabilidade de dados verificadas por componente. |
+| PHY-02 | P0 | Experimento | Validar metastabilidade, reset e sincronização nas interfaces reais. | Análise específica de implementação e casos de reset/retomada. |
+| PHY-03 | P0 | Código | Gerar constraints assíncronas reais e delay matching. | Constraints derivadas do backend e verificadas pela ferramenta física. |
+| PHY-04 | P1 | Experimento | Executar gate-level, place-and-route e pós-layout simulation. | Equivalência e violações reportadas para uma tecnologia definida. |
+| PHY-05 | P1 | Experimento | Avaliar DRC/LVS/timing e, posteriormente, protótipo físico. | Relatórios completos; silicon claim somente após medição real. |
+| PHY-06 | P2 | Código | Integrar OpenLane/OpenROAD de ponta a ponta. | Fluxo automatizado reproduzível com artefatos e falhas honestas. |
+
+## E. Energia, desempenho e comparação
+
+| ID | Pri. | Tipo | Pendência | Critério de conclusão |
+|---|---|---|---|---|
+| EVAL-01 | P0 | Código | Criar baseline síncrona funcionalmente equivalente. | Mesmo workload, largura, tecnologia, biblioteca e qualidade de otimização. |
+| EVAL-02 | P0 | Experimento | Medir energia/potência reais ou pós-síntese calibradas. | VCD/SAIF, capacitâncias/biblioteca e metodologia publicados. |
+| EVAL-03 | P0 | Experimento | Comparar energia por evento, área, vazão, latência e potência. | Tabelas e intervalos para cargas esparsas, densas e em rajada. |
+| EVAL-04 | P1 | Experimento | Ampliar workloads e evitar conclusão baseada em fixtures pequenos. | Benchmark suite representativa, pública e com casos favoráveis/desfavoráveis. |
+| EVAL-05 | P1 | Experimento | Medir custo de buffers, arbitração, controle e compilação. | Breakdown que explique ganhos e perdas da abordagem. |
+| EVAL-06 | P1 | Experimento | Fazer análise de sensibilidade a capacidade, contenção, atraso e taxa de eventos. | Fronteiras onde TRAMA ganha, empata ou perde. |
+| EVAL-07 | P1 | Documentação | Definir antes os critérios de “melhor que métodos atuais”. | Hipóteses, métricas, baseline e limiares registrados antes da medição. |
+
+## F. Reprodutibilidade e publicação
+
+| ID | Pri. | Tipo | Pendência | Critério de conclusão |
+|---|---|---|---|---|
+| REPRO-01 | P0 | Código | Fazer a reprodução completa passar em ambiente fixado. | Testes, simulação, HDL, síntese e formal com versões registradas. |
+| REPRO-02 | P1 | Código | Separar claramente falha de ferramenta, falha de prova e resultado incompleto. | Classificação testada e sem falso `passed`. |
+| REPRO-03 | P1 | Documentação | Publicar comandos, hashes, versões, seeds, artefatos e limitações. | Terceiro reproduz os números sem conhecimento interno do projeto. |
+| REPRO-04 | P1 | Documentação | Consolidar especificação, artigo e README para não contradizer versões. | Uma matriz de claims aponta para evidência e limitações atuais. |
+
+## Ordem de execução
+
+1. FORM-01 e REPRO-01: tornar a verificação reproduzível.
+2. EVAL-01 e EVAL-07: congelar a comparação científica.
+3. SEM-01, SEM-02, COMP-01 e COMP-02: estabelecer os teoremas centrais.
+4. FORM-02 a FORM-04: fechar a prova end-to-end do TestCPU.
+5. PHY-01 a PHY-04: validar o backend físico.
+6. EVAL-02 a EVAL-06: medir vantagem, limites e regressões.
+7. Expandir LANG, PHY-06 e demais itens P2 conforme os resultados.
+
+Até os itens P0 das seções C, D e E serem concluídos, a alegação máxima
+defensável permanece: **protótipo executável com checagens estruturais,
+simulação de referência, equivalência observável, síntese preliminar e provas
+locais bounded**.

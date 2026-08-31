@@ -75,6 +75,10 @@ class ArtifactReleaseTests(unittest.TestCase):
                 json.dumps({"status": "parsed", "cells": 6247, "wire_bits": 6526}), encoding="utf-8"
             )
             (build / "testcpu_baseline" / "sync_baseline.vcd").write_text("$enddefinitions $end\n", encoding="utf-8")
+            (build / "testcpu_comparison.json").write_text(
+                json.dumps({"status": "inconclusive_physical_comparison", "metric_validity": {"functional": True, "area": False, "energy": False}, "claim": {"better_than_current_methods_supported": False}}),
+                encoding="utf-8",
+            )
             (build / "testcpu_hdl" / "equivalence.json").write_text(
                 json.dumps({"status": "passed", "match": True}),
                 encoding="utf-8",
@@ -125,6 +129,7 @@ class ArtifactReleaseTests(unittest.TestCase):
             self.assertEqual(summary["energy"]["estimated_total_energy_units"], 85.6)
             self.assertTrue(summary["synchronous_baseline"]["async_state_match"])
             self.assertEqual(summary["synchronous_baseline"]["synthesis_cells"], 6247)
+            self.assertFalse(summary["comparison"]["better_than_current_methods_supported"])
             self.assertEqual(summary["hdl_equivalence"]["status"], "passed")
             self.assertEqual(summary["synthesis"]["status"], "synthesis_passed")
             self.assertEqual(summary["formal"]["failed_assertions_count"], 0)

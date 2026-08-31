@@ -55,8 +55,6 @@ run_step "TestCPU synchronous baseline" \
 run_step "TestCPU synchronous baseline EDA" \
   bash scripts/run_sync_baseline_eda.sh build/testcpu_baseline
 
-run_step "TestCPU comparison matrix" python3 scripts/compare_testcpu.py
-
 run_step "TestCPU HDL equivalence" \
   python3 -m trama examples/testcpu.trama \
     --simulate examples/testcpu.inputs.json \
@@ -75,6 +73,8 @@ run_step "TestCPU formal checks" \
     --formal \
     --formal-depth 10 \
     -o build/testcpu_formal
+
+run_step "TestCPU comparison matrix" python3 scripts/compare_testcpu.py
 
 run_step "collect artifact summary" python3 scripts/collect_artifact_summary.py
 

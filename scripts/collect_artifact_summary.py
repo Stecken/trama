@@ -22,6 +22,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     synthesis_path = build_dir / "testcpu_synth" / "asic" / "reports" / "synthesis.json"
     formal_path = build_dir / "testcpu_formal" / "formal.json"
     graph_invariants_path = build_dir / "testcpu" / "graph_invariants.json"
+    comparison_path = build_dir / "testcpu_comparison.json"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
@@ -31,6 +32,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     synthesis = read_json(synthesis_path) or {}
     formal = read_json(formal_path) or {}
     graph_invariants = read_json(graph_invariants_path) or {}
+    comparison = read_json(comparison_path) or {}
     graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
     formal_completeness = formal.get("formal_completeness") or {}
@@ -113,6 +115,15 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "passed_checks": graph_invariant_summary.get("passed"),
             "failed_checks": graph_invariant_summary.get("failed"),
         },
+        "comparison": {
+            "path": str(comparison_path),
+            "exists": comparison_path.exists(),
+            "status": comparison.get("status"),
+            "functional_valid": (comparison.get("metric_validity") or {}).get("functional"),
+            "area_valid": (comparison.get("metric_validity") or {}).get("area"),
+            "energy_valid": (comparison.get("metric_validity") or {}).get("energy"),
+            "better_than_current_methods_supported": (comparison.get("claim") or {}).get("better_than_current_methods_supported"),
+        },
         "artifact_paths": {
             "simulation_json": str(simulation_path),
             "testcpu_report": str(build_dir / "testcpu" / "report.txt"),
@@ -127,6 +138,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "equivalence_json": str(equivalence_path),
             "synthesis_json": str(synthesis_path),
             "formal_json": str(formal_path),
+            "comparison_json": str(comparison_path),
+            "comparison_markdown": str(build_dir / "testcpu_comparison.md"),
         },
     }
 
@@ -139,6 +152,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
     synthesis = summary["synthesis"]
     formal = summary["formal"]
     graph_invariants = summary["graph_invariants"]
+    comparison = summary["comparison"]
     lines = [
         "# TRAMA TestCPU Artifact Summary",
         "",
@@ -170,6 +184,9 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- all runnable local sby checks passed: `{formal.get('all_runnable_local_sby_passed')}`",
         f"- graph invariant status: `{graph_invariants.get('status')}`",
         f"- graph invariant checks: `{graph_invariants.get('passed_checks')}/{graph_invariants.get('total_checks')}` passed",
+        f"- physical comparison status: `{comparison.get('status')}`",
+        f"- functional comparison valid: `{comparison.get('functional_valid')}`",
+        f"- better-than-current-methods supported: `{comparison.get('better_than_current_methods_supported')}`",
         "",
         "## Artifact Paths",
         "",

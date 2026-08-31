@@ -20,9 +20,9 @@ alegação correspondente.
 
 | ID | Pri. | Tipo | Pendência | Critério de conclusão |
 |---|---|---|---|---|
-| SEM-01 | P0 | Prova | Definir formalmente a semântica operacional/denotacional de tokens, canais, buffers, efeitos e serviços. | Especificação matemática executável e teoremas ou invariantes derivados dela. |
-| SEM-02 | P0 | Prova | Provar preservação de tipos e segurança da disciplina linear. | Prova para o núcleo suportado, incluindo fork, drop, merge e filter. |
-| SEM-03 | P1 | Prova | Definir e provar condições de determinismo e ordem observável. | Teorema com políticas de merge/arbitragem e exemplos de contraexemplo. |
+| SEM-01 | P0 | Prova | Definir formalmente a semântica operacional/denotacional de tokens, canais, buffers, efeitos e serviços. **Em andamento:** `docs/OPERATIONAL_SEMANTICS.md` e `trama/core_semantics.py` definem regras pequenas executáveis e invariantes derivados; faltam buffers/canais completos e prova mecanizada não limitada. | Especificação matemática executável e teoremas ou invariantes derivados dela. |
+| SEM-02 | P0 | Prova | Provar preservação de tipos e segurança da disciplina linear. **Em andamento:** conservação de raízes é enumerada para map/filter/fork/drop/join/merge/serviço; falta prova de preservação de tipos e indução sobre grafos arbitrários. | Prova para o núcleo suportado, incluindo fork, drop, merge e filter. |
+| SEM-03 | P1 | Prova | Definir e provar condições de determinismo e ordem observável. **Em andamento:** políticas de merge e estado Fair são explícitos, política ausente é rejeitada e um contraexemplo observável é executável; falta teorema composicional. | Teorema com políticas de merge/arbitragem e exemplos de contraexemplo. |
 | LANG-01 | P1 | Código | Completar typechecking de efeitos, protocolos/sessões e capacidades além do MVP. | Casos positivos/negativos e rejeição soundness testados. |
 | LANG-02 | P1 | Código | Definir feedback, delay, scan, reduce, window, route e recursão limitada. | Semântica, lowering, invariantes e testes para cada operador. |
 | LANG-03 | P2 | Código | Melhorar diagnósticos, inferência e cobertura da linguagem-fonte. | Suite de erros estáveis e exemplos maiores compilando. |

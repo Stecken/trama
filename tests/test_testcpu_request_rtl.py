@@ -21,7 +21,7 @@ class TestCPURequestRTLTests(unittest.TestCase):
             self.assertIn("59'h", tb)
             self.assertIn("TESTCPU_REQUEST_RTL_PASS", tb)
             self.assertIn("instructions=%0d registers=%0d memory=%0d", tb)
-            self.assertIn("testcpu_request_core_inst.regs", tb)
+            self.assertIn("testcpu_request_core_inst.state.regs", tb)
 
     def test_load_store_testbench_checks_memory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -27,6 +27,7 @@ RTL_FILES = (
     "async_filter_shell.sv",
     "testcpu_alu.sv",
     "testcpu_step.sv",
+    "testcpu_arch_state.sv",
     "testcpu_request_handshake.sv",
     "testcpu_request_core.sv",
 )

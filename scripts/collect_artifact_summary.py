@@ -32,6 +32,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     alu_formal_pass_path = build_dir / "testcpu_alu_formal" / "PASS"
     step_formal_pass_path = build_dir / "testcpu_step_formal" / "PASS"
     arch_state_formal_pass_path = build_dir / "testcpu_arch_state_formal" / "PASS"
+    memory_formal_pass_path = build_dir / "testcpu_memory_formal" / "PASS"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
@@ -184,6 +185,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "alu_formal_pass": alu_formal_pass_path.exists(),
             "instruction_step_formal_pass": step_formal_pass_path.exists(),
             "architectural_state_formal_pass": arch_state_formal_pass_path.exists(),
+            "memory_formal_pass": memory_formal_pass_path.exists(),
         },
         "artifact_paths": {
             "simulation_json": str(simulation_path),
@@ -214,6 +216,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "testcpu_alu_formal_pass": str(alu_formal_pass_path),
             "testcpu_step_formal_pass": str(step_formal_pass_path),
             "testcpu_arch_state_formal_pass": str(arch_state_formal_pass_path),
+            "testcpu_memory_formal_pass": str(memory_formal_pass_path),
         },
     }
 
@@ -276,6 +279,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- arithmetic RTL formal proof: `{rtl_refinement.get('alu_formal_pass')}`",
         f"- instruction-step RTL formal proof: `{rtl_refinement.get('instruction_step_formal_pass')}`",
         f"- architectural RegFile induction proof: `{rtl_refinement.get('architectural_state_formal_pass')}`",
+        f"- architectural memory induction proof: `{rtl_refinement.get('memory_formal_pass')}`",
         "",
         "## Artifact Paths",
         "",

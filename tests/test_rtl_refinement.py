@@ -26,6 +26,8 @@ class RTLRefinementTests(unittest.TestCase):
             (root / "testcpu_step_formal" / "PASS").touch()
             (root / "testcpu_arch_state_formal").mkdir()
             (root / "testcpu_arch_state_formal" / "PASS").touch()
+            (root / "testcpu_memory_formal").mkdir()
+            (root / "testcpu_memory_formal" / "PASS").touch()
             result = collect_tnet_rtl_refinement(tnet, formal)
             self.assertEqual(result["status"], "passed_bounded_compositional")
             self.assertTrue(all(result["obligations"].values()))

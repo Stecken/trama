@@ -20,14 +20,14 @@ def emit_testcpu_request_testbench(fixture: dict[str, Any]) -> str:
     for reg, value in sorted(initial_regs.items(), key=lambda item: int(item[0])):
         lines.append(f"dut.testcpu_request_core_inst.state.regs[{int(reg)}]=32'h{int(value) & 0xFFFFFFFF:08x};")
     for address, value in sorted(initial_mem.items(), key=lambda item: int(item[0])):
-        lines.append(f"dut.testcpu_request_core_inst.state.dmem[{int(address) >> 2}]=32'h{int(value) & 0xFFFFFFFF:08x};")
+        lines.append(f"dut.testcpu_request_core_inst.state.memory.words[{int(address) >> 2}]=32'h{int(value) & 0xFFFFFFFF:08x};")
     for instruction in reference["executed_instructions"]:
         packed = pack_testcpu_instruction(instruction)
         lines.append(f"instr_data=59'h{packed:015x}; #1; instr_req=1; #1; if (!ack_req || ack_data !== 32'd1 || !instr_ack) $fatal(1, \"handshake\"); instr_req=0; #1;")
     for reg, value in reference["registers"].items():
         lines.append(f"if (dut.testcpu_request_core_inst.state.regs[{int(reg)}] !== 32'h{int(value) & 0xFFFFFFFF:08x}) $fatal(1, \"r{reg}\");")
     for address, value in reference["memory"].items():
-        lines.append(f"if (dut.testcpu_request_core_inst.state.dmem[{int(address) >> 2}] !== 32'h{int(value) & 0xFFFFFFFF:08x}) $fatal(1, \"mem[{address}]\");")
+        lines.append(f"if (dut.testcpu_request_core_inst.state.memory.words[{int(address) >> 2}] !== 32'h{int(value) & 0xFFFFFFFF:08x}) $fatal(1, \"mem[{address}]\");")
     lines.extend(
         [
             '$display("TESTCPU_REQUEST_RTL_PASS instructions=%0d registers=%0d memory=%0d", '

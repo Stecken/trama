@@ -47,6 +47,8 @@ run_step "TestCPU instruction-step RTL formal proof" bash scripts/run_testcpu_st
 
 run_step "TestCPU architectural-state refinement proof" bash scripts/run_testcpu_arch_state_formal.sh
 
+run_step "TestCPU memory transition proof" bash scripts/run_testcpu_memory_formal.sh
+
 run_step "TNet to request-edge RTL refinement" python3 scripts/check_tnet_rtl_refinement.py
 
 run_step "TestCPU differential fuzzing" python3 scripts/fuzz_testcpu.py

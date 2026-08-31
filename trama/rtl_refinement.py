@@ -20,6 +20,7 @@ def collect_tnet_rtl_refinement(
     alu_pass_path = alu_formal_dir / "PASS"
     step_pass_path = alu_formal_dir.parent / "testcpu_step_formal" / "PASS"
     arch_state_pass_path = alu_formal_dir.parent / "testcpu_arch_state_formal" / "PASS"
+    memory_pass_path = alu_formal_dir.parent / "testcpu_memory_formal" / "PASS"
     simulation = _read_json(simulation_path)
     rtl = _read_json(rtl_path)
     obligations = {
@@ -28,6 +29,7 @@ def collect_tnet_rtl_refinement(
         "arithmetic_datapath_formally_proved": alu_pass_path.exists(),
         "instruction_effects_and_handshake_formally_proved": step_pass_path.exists(),
         "arithmetic_instruction_sequences_inductively_proved": arch_state_pass_path.exists(),
+        "memory_transitions_inductively_proved": memory_pass_path.exists(),
     }
     return {
         "schema": 1,
@@ -42,14 +44,16 @@ def collect_tnet_rtl_refinement(
             "alu_symbiyosys_pass": str(alu_pass_path),
             "instruction_step_symbiyosys_pass": str(step_pass_path),
             "architectural_state_symbiyosys_pass": str(arch_state_pass_path),
+            "memory_symbiyosys_pass": str(memory_pass_path),
         },
         "formal_scope": {
             "opcodes": ["MovImm", "Add", "AddImm", "Sub", "And", "Or", "Xor", "Load", "Store"],
             "quantification": "all 32-bit operands and immediates; all 4-bit opcode values",
             "sequence_proof": "k-inductive equality of all 32 registers for arbitrary arithmetic instruction sequences",
+            "memory_proof": "k-inductive write/stability/read congruence for an arbitrary word across arbitrary write sequences",
         },
         "limitations": [
-            "memory effects are proved per transition, but arbitrary multi-step memory-array composition is not yet globally proved",
+            "register and memory components are individually inductive, but their arbitrary mixed-program composition is not yet a single global theorem",
             "the result does not prove arbitrary programs or delay robustness",
         ],
     }

@@ -1,0 +1,14 @@
+[options]
+mode prove
+depth 3
+
+[engines]
+smtbmc boolector
+
+[script]
+read -formal testcpu_memory.sv testcpu_memory_formal.sv
+prep -top testcpu_memory_formal
+
+[files]
+trama/rtl/testcpu_memory.sv
+formal/testcpu_memory_formal.sv

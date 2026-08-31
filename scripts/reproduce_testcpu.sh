@@ -80,6 +80,8 @@ run_step "TestCPU formal checks" \
 
 run_step "TestCPU comparison matrix" python3 scripts/compare_testcpu.py
 
+run_step "reproduction manifest" python3 scripts/collect_reproduction_manifest.py
+
 run_step "collect artifact summary" python3 scripts/collect_artifact_summary.py
 
 echo

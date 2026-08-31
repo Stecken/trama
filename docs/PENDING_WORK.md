@@ -76,10 +76,10 @@ alegação correspondente.
 
 | ID | Pri. | Tipo | Pendência | Critério de conclusão |
 |---|---|---|---|---|
-| REPRO-01 | P0 | Código | Fazer a reprodução completa passar em ambiente fixado. | Testes, simulação, HDL, síntese e formal com versões registradas. |
-| REPRO-02 | P1 | Código | Separar claramente falha de ferramenta, falha de prova e resultado incompleto. | Classificação testada e sem falso `passed`. |
-| REPRO-03 | P1 | Documentação | Publicar comandos, hashes, versões, seeds, artefatos e limitações. | Terceiro reproduz os números sem conhecimento interno do projeto. |
-| REPRO-04 | P1 | Documentação | Consolidar especificação, artigo e README para não contradizer versões. | Uma matriz de claims aponta para evidência e limitações atuais. |
+| REPRO-01 | P0 | Código | Fazer a reprodução completa passar em ambiente fixado. **Concluído:** script integral passa no ambiente local e no Docker EDA fixado. | Testes, simulação, HDL, síntese e formal com versões registradas. |
+| REPRO-02 | P1 | Código | Separar claramente falha de ferramenta, falha de prova e resultado incompleto. **Concluído:** estados ausente/incompatível/falha/incompleto/pass são testados e formal incompleto não vira pass. | Classificação testada e sem falso `passed`. |
+| REPRO-03 | P1 | Documentação | Publicar comandos, hashes, versões, seeds, artefatos e limitações. **Concluído no artefato:** Docker/comandos são publicados e `reproduction_manifest.json` registra commit, dirty state, hashes, ferramentas e seed. | Terceiro reproduz os números sem conhecimento interno do projeto. |
+| REPRO-04 | P1 | Documentação | Consolidar especificação, artigo e README para não contradizer versões. **Concluído:** `docs/CLAIMS_MATRIX.md` é a fronteira normativa e a avaliação deixou de alegar exclusão de recursos já implementados. | Uma matriz de claims aponta para evidência e limitações atuais. |
 
 ## Ordem de execução
 

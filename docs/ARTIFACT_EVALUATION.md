@@ -1,6 +1,6 @@
 # Artifact Evaluation
 
-This document explains how to reproduce the TRAMA v2.0 TestCPU artifact.
+This document explains how to reproduce the current TRAMA v2.11 TestCPU artifact.
 
 ## Required Environment
 
@@ -60,9 +60,10 @@ One-command reproduction:
 bash scripts/reproduce_testcpu.sh
 ```
 
-The script runs unit tests, compiles Python modules, builds the TestCPU
-simulation artifact, evaluates activity/energy, runs HDL equivalence, runs
-Yosys synthesis, runs formal checks, and writes a summary.
+The script runs unit tests, differential fuzzing, abstract simulation, real
+request-edge RTL and synchronous-baseline simulation, VCD collection, HDL
+equivalence, Yosys synthesis, formal checks, comparison gating, artifact hashes,
+and a summary.
 
 Manual commands:
 
@@ -109,18 +110,24 @@ python3 scripts/collect_artifact_summary.py
 Primary artifacts:
 
 - `build/testcpu/simulation.json`
+- `build/testcpu/testcpu_request.vcd`
+- `build/testcpu/traceability.json`
 - `build/testcpu/report.txt`
 - `build/testcpu/properties.sv`
 - `build/testcpu_energy/activity.json`
 - `build/testcpu_energy/energy.json`
 - `build/testcpu_baseline/sync_baseline.json`
+- `build/testcpu_baseline/sync_baseline.vcd`
+- `build/testcpu_fuzz.json`
+- `build/testcpu_comparison.json`
+- `build/reproduction_manifest.json`
 - `build/testcpu_hdl/equivalence.json`
 - `build/testcpu_synth/asic/reports/synthesis.json`
 - `build/testcpu_formal/formal.json`
 - `build/artifact_summary.json`
 - `build/artifact_summary.md`
 
-Expected headline results for the v2.0 artifact:
+Expected headline results for the current artifact:
 
 - TestCPU `reference_match=True`
 - HDL equivalence `match=True` when HDL simulation tools are available
@@ -130,14 +137,16 @@ Expected headline results for the v2.0 artifact:
 - all runnable local `.sby` checks pass when OSS CAD Suite is available
 - total energy `85.6` abstract units
 - energy per instruction `10.7` abstract units
+- differential fuzzing `status=passed`, fixed seed `20260830`
+- request-edge RTL and synchronous RTL testbenches print their respective PASS markers
+- physical comparison `inconclusive_physical_comparison`
 
 ## Known Limitations
 
 - TestCPU is not RISC-V and not a full CPU.
-- The frozen v2.0 artifact intentionally excludes load/store, branch/jump,
-  memory service, interrupts, exceptions, caches, rollback, flush, and
-  out-of-order execution. Later TRAMA versions may add features outside this
-  artifact baseline while keeping these reproduction commands valid.
+- The abstract/reference model supports load/store and branch/jump and records
+  flush traces. The request-edge RTL supports arithmetic and load/store, but PC,
+  branch, and flush control remain outside that RTL datapath.
 - HDL equivalence checks observable agreement for this artifact flow; it is not
   silicon signoff.
 - Yosys synthesis validates generated HDL acceptance; it is not a signoff ASIC
@@ -147,3 +156,4 @@ Expected headline results for the v2.0 artifact:
   `failed_assertions=[]`.
 - Energy is a weighted activity estimate in abstract units, not a calibrated
   joule-level power measurement.
+- See `docs/CLAIMS_MATRIX.md` for the normative claim boundary.

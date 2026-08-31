@@ -169,6 +169,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "comparison_markdown": str(build_dir / "testcpu_comparison.md"),
             "fuzz_json": str(fuzz_path),
             "traceability_json": str(traceability_path),
+            "reproduction_manifest_json": str(build_dir / "reproduction_manifest.json"),
         },
     }
 

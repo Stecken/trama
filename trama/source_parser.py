@@ -86,9 +86,12 @@ def parse_expression(text: str, filename: str = "<memory>") -> Expression:
     lambda_match = re.fullmatch(r"fn\s+(.+?)\s*=>\s*(.+)", raw, re.S)
     if lambda_match:
         params_text, body_text = lambda_match.groups()
+        normalized_params = params_text.strip()
+        if normalized_params.startswith("(") and normalized_params.endswith(")"):
+            normalized_params = normalized_params[1:-1]
         params = tuple(
-            part.strip().strip("()")
-            for part in split_top_level(params_text, ",")
+            part.strip()
+            for part in split_top_level(normalized_params, ",")
             if part.strip()
         )
         return LambdaExpr(

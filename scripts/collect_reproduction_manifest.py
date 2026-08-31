@@ -23,6 +23,7 @@ ARTIFACTS = (
     "build/testcpu_formal/formal.json",
     "build/testcpu_fuzz.json",
     "build/testcpu_comparison.json",
+    "build/source_tnet_refinement.json",
 )
 
 

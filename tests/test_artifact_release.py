@@ -127,6 +127,10 @@ class ArtifactReleaseTests(unittest.TestCase):
                 json.dumps({"status": "passed", "summary": {"total": 42, "aligned": 42, "misaligned": 0}}),
                 encoding="utf-8",
             )
+            (build / "source_tnet_refinement.json").write_text(
+                json.dumps({"status": "passed", "claim": "bounded_differential_source_to_tnet_for_pure_linear_core", "seed": 31, "cases": 30, "failures": []}),
+                encoding="utf-8",
+            )
 
             summary = module.collect_summary(build)
             json_path, md_path = module.write_summary(summary, build)
@@ -153,6 +157,7 @@ class ArtifactReleaseTests(unittest.TestCase):
             self.assertEqual(summary["graph_invariants"]["status"], "passed")
             self.assertEqual(summary["graph_invariants"]["passed_checks"], 10)
             self.assertEqual(summary["traceability"]["aligned"], 42)
+            self.assertEqual(summary["source_tnet_refinement"]["failures"], 0)
             self.assertIn("simulation_json", summary["artifact_paths"])
             self.assertIn("graph_invariants_json", summary["artifact_paths"])
 

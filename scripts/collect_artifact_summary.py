@@ -26,6 +26,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     comparison_path = build_dir / "testcpu_comparison.json"
     fuzz_path = build_dir / "testcpu_fuzz.json"
     traceability_path = build_dir / "testcpu" / "traceability.json"
+    refinement_path = build_dir / "source_tnet_refinement.json"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
@@ -39,6 +40,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     comparison = read_json(comparison_path) or {}
     fuzz = read_json(fuzz_path) or {}
     traceability = read_json(traceability_path) or {}
+    refinement = read_json(refinement_path) or {}
     graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
     formal_completeness = formal.get("formal_completeness") or {}
@@ -155,6 +157,15 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "aligned": (traceability.get("summary") or {}).get("aligned"),
             "misaligned": (traceability.get("summary") or {}).get("misaligned"),
         },
+        "source_tnet_refinement": {
+            "path": str(refinement_path),
+            "exists": refinement_path.exists(),
+            "status": refinement.get("status"),
+            "claim": refinement.get("claim"),
+            "seed": refinement.get("seed"),
+            "cases": refinement.get("cases"),
+            "failures": len(refinement.get("failures") or []),
+        },
         "artifact_paths": {
             "simulation_json": str(simulation_path),
             "testcpu_report": str(build_dir / "testcpu" / "report.txt"),
@@ -178,6 +189,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "fuzz_json": str(fuzz_path),
             "traceability_json": str(traceability_path),
             "reproduction_manifest_json": str(build_dir / "reproduction_manifest.json"),
+            "source_tnet_refinement_json": str(refinement_path),
         },
     }
 
@@ -193,6 +205,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
     comparison = summary["comparison"]
     fuzz = summary["fuzzing"]
     traceability = summary["traceability"]
+    refinement = summary["source_tnet_refinement"]
     lines = [
         "# TRAMA TestCPU Artifact Summary",
         "",
@@ -233,6 +246,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- differential fuzzing: `{fuzz.get('status')}` ({fuzz.get('cases')} cases, seed `{fuzz.get('seed')}`)",
         f"- semantic mutations detected: `{fuzz.get('mutations_detected')}/{fuzz.get('mutations_total')}`",
         f"- obligation traceability: `{traceability.get('status')}` ({traceability.get('aligned')}/{traceability.get('total')} aligned)",
+        f"- source/TNet differential refinement: `{refinement.get('status')}` ({refinement.get('cases')} cases, seed `{refinement.get('seed')}`)",
         "",
         "## Artifact Paths",
         "",

@@ -31,7 +31,7 @@ alegação correspondente.
 
 | ID | Pri. | Tipo | Pendência | Critério de conclusão |
 |---|---|---|---|---|
-| COMP-01 | P0 | Prova | Provar que lowering fonte → TNet preserva a semântica. | Prova de refinamento para o núcleo e testes diferenciais automatizados. |
+| COMP-01 | P0 | Prova | Provar que lowering fonte → TNet preserva a semântica. **Em andamento:** referência fonte independente cobre o núcleo linear/finito e 200 pipelines aleatórios diferenciais publicam seed/cobertura; fork/route/merge têm testes determinísticos. Falta prova mecanizada indutiva. | Prova de refinamento para o núcleo e testes diferenciais automatizados. |
 | COMP-02 | P0 | Prova | Provar TNet → RTL, não apenas comparar observáveis em simulação. | Equivalência formal ou prova composicional dos componentes gerados. |
 | COMP-03 | P1 | Código | Substituir shells/bridges comportamentais por RTL assíncrono completo. **Em andamento:** interfaces e layout de 59 bits alimentam um datapath request-edge com RegFile/ALU/memória; simulação RTL aritmética e load/store passa e o top sintetiza para 1.969 células genéricas. Ainda faltam controle de PC/flush no RTL e implementação delay-robust. | Todos os componentes usados no caminho principal sintetizáveis e exercitados no RTL real. |
 | COMP-04 | P1 | Código | Adicionar fuzzing, geração aleatória de grafos/programas e testes de mutação. **Concluído no escopo MVP:** 200 programas aritméticos, 50 de memória, 50 de controle e 50 grafos acíclicos map/buffer são determinísticos e diferenciais; seed/cobertura é publicada e três mutantes semânticos são detectados. | Bugs injetados são detectados e cobertura é reportada. |

@@ -11,6 +11,7 @@ from trama.cli import main
 from trama.formal import (
     collect_formal_properties,
     discover_formal_tools,
+    formal_toolchain_compatibility,
     formal_coverage_with_commit_metrics,
 )
 from trama.lower import lower_program
@@ -194,6 +195,9 @@ class CommitDisciplineFormalizationTests(unittest.TestCase):
             tools = discover_formal_tools()
         if "sby" not in tools:
             self.skipTest("no formal tool available")
+        compatibility = formal_toolchain_compatibility(tools)
+        if compatibility and compatibility["status"] == "incompatible":
+            self.skipTest("installed formal toolchain is incompatible")
 
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "commit_formal"

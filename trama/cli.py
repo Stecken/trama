@@ -339,6 +339,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.require_formal and formal_result.get("status") in {
             "skipped",
             "skipped_tool_missing",
+            "skipped_tool_incompatible",
             "failed",
             "incomplete",
             "inconclusive",

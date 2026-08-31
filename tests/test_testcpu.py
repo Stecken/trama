@@ -262,11 +262,11 @@ class TestCPUTests(unittest.TestCase):
             data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
             self.assertIn(
                 data["status"],
-                {"passed", "incomplete", "failed", "skipped_tool_missing", "inconclusive", "timeout"},
+                {"passed", "incomplete", "failed", "skipped_tool_missing", "skipped_tool_incompatible", "inconclusive", "timeout"},
             )
             if data["status"] == "failed":
                 self.assertTrue(data["failed_assertions"])
-            elif data["status"] != "skipped_tool_missing":
+            elif data["status"] not in {"skipped_tool_missing", "skipped_tool_incompatible"}:
                 self.assertEqual(data["failed_assertions"], [])
 
 

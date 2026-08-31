@@ -214,7 +214,7 @@ class TestCPULoadStoreTests(unittest.TestCase):
             data = json.loads((out_dir / "formal.json").read_text(encoding="utf-8"))
             self.assertIn(
                 data["status"],
-                {"passed", "incomplete", "failed", "skipped_tool_missing", "inconclusive", "timeout"},
+                {"passed", "incomplete", "failed", "skipped_tool_missing", "skipped_tool_incompatible", "inconclusive", "timeout"},
             )
             if data["status"] == "failed":
                 self.assertTrue(data["failed_assertions"])

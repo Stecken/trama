@@ -10,6 +10,7 @@ from trama.cli import main
 from trama.formal import (
     collect_formal_properties,
     discover_formal_tools,
+    formal_toolchain_compatibility,
     formal_coverage_metrics,
     parse_failed_assertions,
     parse_formal_status,
@@ -326,8 +327,12 @@ class FormalHarnessTests(unittest.TestCase):
             self.assertTrue((formal_dir / "merge2_safety.sv").exists())
 
     def test_real_formal_tool_attempts_tiny_component_check_when_available(self) -> None:
-        if "sby" not in discover_formal_tools():
+        tools = discover_formal_tools()
+        if "sby" not in tools:
             self.skipTest("no formal tool available")
+        compatibility = formal_toolchain_compatibility(tools)
+        if compatibility and compatibility["status"] == "incompatible":
+            self.skipTest("installed formal toolchain is incompatible")
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "fork"
             code = main(

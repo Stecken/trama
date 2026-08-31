@@ -12,6 +12,8 @@ coverage for buffer, fork, join, drop, and priority merge harnesses.
 - `not_requested`: no formal run was requested.
 - `skipped_tool_missing`: required formal tooling, usually SymbiYosys, was not
   available.
+- `skipped_tool_incompatible`: SymbiYosys and Yosys were found, but the Yosys
+  commands required by that SBY version are unavailable.
 - `attempted`: reserved for an in-progress or externally managed run.
 - `passed`: every runnable checked assertion passed and no graph obligation is
   still placeholder, report-only, or unsupported.
@@ -22,8 +24,8 @@ coverage for buffer, fork, join, drop, and priority merge harnesses.
   result.
 - `timeout`: the formal command exceeded `--formal-timeout`.
 
-`--formal` allows skipped missing-tool results. `--require-formal` turns
-`skipped_tool_missing`, `failed`, `incomplete`, `inconclusive`, and `timeout`
+`--formal` allows skipped tool results. `--require-formal` turns
+`skipped_tool_missing`, `skipped_tool_incompatible`, `failed`, `incomplete`, `inconclusive`, and `timeout`
 into a non-zero CLI exit.
 
 ## Tools

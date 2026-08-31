@@ -22,7 +22,13 @@ from .formal_metrics import (
 from .model import Graph, Node
 from .obligations import list_obligations_for_graph
 from .semantics import ObligationSpec, semantics_for_node
-from .toolchain import discover_toolchain, resolve_tool, run_eda_command, runtime_metadata
+from .toolchain import (
+    discover_toolchain,
+    probe_formal_compatibility,
+    resolve_tool,
+    run_eda_command,
+    runtime_metadata,
+)
 
 
 FORMAL_LIMITATIONS = [
@@ -132,6 +138,35 @@ def discover_formal_tools(eda_backend: str | None = None) -> dict[str, str]:
         if tool.available and tool.path:
             tools[name] = tool.path
     return tools
+
+
+def formal_toolchain_compatibility(
+    tools: dict[str, str],
+    eda_backend: str | None = None,
+) -> dict[str, Any] | None:
+    """Return a native SBY/Yosys compatibility result when it is trustworthy.
+
+    Unit tests and callers may intentionally supply replacement executables.
+    Do not probe those arbitrary paths; probe only the pair resolved from the
+    active environment. WSL probing remains the responsibility of `doctor`.
+    """
+    if "sby" not in tools or "yosys" not in tools:
+        return None
+    sby_info = resolve_tool("sby", backend=eda_backend, include_version=False)
+    yosys_info = resolve_tool("yosys", backend=eda_backend, include_version=False)
+    if (
+        sby_info.backend != "native"
+        or yosys_info.backend != "native"
+        or tools["sby"] != sby_info.path
+        or tools["yosys"] != yosys_info.path
+    ):
+        return None
+    return probe_formal_compatibility(
+        {
+            "sby": sby_info.to_dict(),
+            "yosys": yosys_info.to_dict(),
+        }
+    )
 
 
 def select_formal_tool(tools: dict[str, str], eda_backend: str | None = None) -> FormalTool | None:
@@ -324,6 +359,7 @@ def run_formal_checks(
     tools = discover_formal_tools(eda_backend)
     selected = select_formal_tool(tools, eda_backend)
     solver = _select_solver(tools)
+    compatibility = formal_toolchain_compatibility(tools, eda_backend)
     toolchain_context = (
         discover_toolchain(backend=eda_backend, include_versions=False)
         if eda_backend == "wsl"
@@ -423,10 +459,18 @@ def run_formal_checks(
         "limitations": FORMAL_LIMITATIONS,
         "metadata": runtime_metadata(eda_backend, include_tools=False),
         "toolchain_context": toolchain_context,
+        "formal_toolchain_compatibility": compatibility,
     }
 
-    if selected is None:
+    if selected is None or (compatibility and compatibility.get("status") == "incompatible"):
+        skipped_status = (
+            "skipped_tool_incompatible"
+            if compatibility and compatibility.get("status") == "incompatible"
+            else "skipped_tool_missing"
+        )
         missing_reason = "no SymbiYosys formal tool found"
+        if skipped_status == "skipped_tool_incompatible":
+            missing_reason = str(compatibility.get("reason"))
         if toolchain_context:
             wsl = toolchain_context.get("wsl", {})
             if wsl.get("host_wsl_confirmed_by_user") and not wsl.get("environment_can_access_wsl"):
@@ -437,22 +481,22 @@ def run_formal_checks(
         skipped_service_harnesses = _service_status_from_runs(
             artifacts.get("service_harnesses", []),
             [],
-            default_status="skipped_tool_missing",
+            default_status=skipped_status,
         )
         skipped_commit_harnesses = _commit_status_from_runs(
             artifacts.get("commit_harnesses", []),
             [],
-            default_status="skipped_tool_missing",
+            default_status=skipped_status,
         )
         skipped_pipeline_harnesses = _pipeline_status_from_runs(
             artifacts.get("pipeline_harnesses", []),
             [],
-            default_status="skipped_tool_missing",
+            default_status=skipped_status,
         )
         skipped_effect_harnesses = _effect_status_from_runs(
             artifacts.get("effect_harnesses", []),
             [],
-            default_status="skipped_tool_missing",
+            default_status=skipped_status,
         )
         skipped_coverage = formal_coverage_with_harness_metrics(
             formal_coverage_metrics(properties),
@@ -462,7 +506,7 @@ def run_formal_checks(
             skipped_effect_harnesses,
         )
         return base | {
-            "status": "skipped_tool_missing",
+            "status": skipped_status,
             "reason": missing_reason,
             "install_hint": "Use WSL Ubuntu or OSS CAD Suite and install SymbiYosys plus an SMT solver.",
             "skipped_properties": [
@@ -472,14 +516,14 @@ def run_formal_checks(
                 }
                 for path in generated_property_files
             ],
-            "primitive_status": _initial_primitive_status(graph, "skipped_tool_missing"),
+            "primitive_status": _initial_primitive_status(graph, skipped_status),
             "service_harnesses": skipped_service_harnesses,
             "commit_harnesses": skipped_commit_harnesses,
             "pipeline_harnesses": skipped_pipeline_harnesses,
             "effect_harnesses": skipped_effect_harnesses,
             "formal_coverage": skipped_coverage,
             "formal_completeness": formal_completeness_summary(
-                status="skipped_tool_missing",
+                status=skipped_status,
                 coverage=skipped_coverage,
                 failed_assertions=[],
             ),
@@ -490,7 +534,7 @@ def run_formal_checks(
                 unsupported_count=len(properties["unsupported"]),
                 failed=[],
                 commands=[],
-                status="skipped_tool_missing",
+                status=skipped_status,
                 coverage=skipped_coverage,
             ),
         }

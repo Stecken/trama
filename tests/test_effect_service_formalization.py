@@ -8,7 +8,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from trama.cli import main
-from trama.formal import collect_formal_properties, discover_formal_tools
+from trama.formal import (
+    collect_formal_properties,
+    discover_formal_tools,
+    formal_toolchain_compatibility,
+)
 from trama.formal_metrics import formal_coverage_with_effect_metrics
 from trama.lower import lower_program
 from trama.parser import parse_program
@@ -197,6 +201,9 @@ class EffectServiceFormalizationTests(unittest.TestCase):
             tools = discover_formal_tools()
         if "sby" not in tools:
             self.skipTest("no formal tool available")
+        compatibility = formal_toolchain_compatibility(tools)
+        if compatibility and compatibility["status"] == "incompatible":
+            self.skipTest("installed formal toolchain is incompatible")
 
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "testcpu_formal"

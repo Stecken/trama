@@ -80,7 +80,7 @@ class ArtifactReleaseTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (build / "testcpu_fuzz.json").write_text(
-                json.dumps({"status": "passed", "seed": 17, "cases": 25, "instruction_total": 100, "mutations_detected": 3, "mutations_total": 3}),
+                json.dumps({"status": "passed", "seed": 17, "cases": 25, "memory_cases": 6, "control_cases": 6, "graph_cases": 6, "instruction_total": 100, "mutations_detected": 3, "mutations_total": 3}),
                 encoding="utf-8",
             )
             (build / "testcpu_hdl" / "equivalence.json").write_text(

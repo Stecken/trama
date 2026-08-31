@@ -27,3 +27,19 @@ class FuzzingTests(unittest.TestCase):
         first = fuzz_testcpu(graph, seed=5, cases=5, max_instructions=4)
         second = fuzz_testcpu(graph, seed=5, cases=5, max_instructions=4)
         self.assertEqual(first, second)
+
+    def test_memory_and_control_fuzzing(self) -> None:
+        def compile_example(name: str):
+            return lower_program(parse_program((ROOT / "examples" / name).read_text(encoding="utf-8")), entry="testcpu")
+        result = fuzz_testcpu(
+            compile_example("testcpu.trama"), seed=23, cases=12, max_instructions=5,
+            memory_graph=compile_example("testcpu_load_store.trama"),
+            control_graph=compile_example("testcpu_branch.trama"),
+            graph_cases=4,
+        )
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["memory_cases"], 3)
+        self.assertEqual(result["control_cases"], 3)
+        self.assertEqual(result["graph_cases"], 4)
+        self.assertGreater(result["graph_stage_histogram"]["Map"], 0)
+        self.assertTrue({"Load", "Store", "Beq", "Bne", "Jump"}.intersection(result["covered_opcodes"]))

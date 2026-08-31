@@ -30,7 +30,7 @@ from .synthesis import (
     write_post_synth_equivalence_json,
     write_synthesis_json,
 )
-from .synchronous_baseline import evaluate_synchronous_baseline, write_synchronous_baseline_json
+from .synchronous_baseline import evaluate_synchronous_baseline, emit_synchronous_testcpu_rtl, emit_synchronous_testcpu_tb, emit_synchronous_yosys_script, write_synchronous_baseline_json
 from .token_accounting import token_accounting_for_graph, write_token_accounting_json
 from .toolchain import discover_toolchain, render_toolchain_summary, write_toolchain_report
 
@@ -206,6 +206,9 @@ def main(argv: list[str] | None = None) -> int:
         (out_dir / "simulation.json").write_text(simulation.to_json(), encoding="utf-8")
     if sync_baseline_result is not None:
         write_synchronous_baseline_json(out_dir / "sync_baseline.json", sync_baseline_result)
+        (out_dir / "sync_baseline.sv").write_text(emit_synchronous_testcpu_rtl(), encoding="utf-8")
+        (out_dir / "sync_baseline_tb.sv").write_text(emit_synchronous_testcpu_tb(inputs), encoding="utf-8")
+        (out_dir / "sync_baseline_synth.ys").write_text(emit_synchronous_yosys_script(), encoding="utf-8")
 
     if args.activity or args.energy:
         try:

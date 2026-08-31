@@ -25,3 +25,6 @@ class SynchronousBaselineTests(unittest.TestCase):
             self.assertEqual(result["kind"], "synchronous_single_issue_reference")
             self.assertEqual(result["cycles"], 8)
             self.assertTrue(result["async_state_match"])
+            self.assertIn("module trama_sync_testcpu", (out_dir / "sync_baseline.sv").read_text(encoding="utf-8"))
+            self.assertIn("SYNC_BASELINE_PASS", (out_dir / "sync_baseline_tb.sv").read_text(encoding="utf-8"))
+            self.assertIn("sync_baseline_stats.txt", (out_dir / "sync_baseline_synth.ys").read_text(encoding="utf-8"))

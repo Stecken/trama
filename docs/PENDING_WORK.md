@@ -64,13 +64,13 @@ alegação correspondente.
 
 | ID | Pri. | Tipo | Pendência | Critério de conclusão |
 |---|---|---|---|---|
-| EVAL-01 | P0 | Código | Criar baseline síncrona funcionalmente equivalente. **Em andamento:** referência e RTL aritmético single-issue passam em simulação e síntese, com VCD/netlist/stats; ainda faltam memória, controle e mapeamento na mesma biblioteca física. | Mesmo workload, largura, tecnologia, biblioteca e qualidade de otimização. |
+| EVAL-01 | P0 | Código | Criar baseline síncrona funcionalmente equivalente. **Em andamento:** RTL single-issue cobre aritmética, memória e controle e passa os fixtures com VCD/netlist/stats; ainda falta mapear ambas as implementações na mesma biblioteca física. | Mesmo workload, largura, tecnologia, biblioteca e qualidade de otimização. |
 | EVAL-02 | P0 | Experimento | Medir energia/potência reais ou pós-síntese calibradas. | VCD/SAIF, capacitâncias/biblioteca e metodologia publicados. |
-| EVAL-03 | P0 | Experimento | Comparar energia por evento, área, vazão, latência e potência. | Tabelas e intervalos para cargas esparsas, densas e em rajada. |
+| EVAL-03 | P0 | Experimento | Comparar energia por evento, área, vazão, latência e potência. **Em andamento:** matriz auditável rejeita métricas incompatíveis e registra que o RTL assíncrono atual sintetiza para zero células; faltam P&R/potência e workloads amplos. | Tabelas e intervalos para cargas esparsas, densas e em rajada. |
 | EVAL-04 | P1 | Experimento | Ampliar workloads e evitar conclusão baseada em fixtures pequenos. | Benchmark suite representativa, pública e com casos favoráveis/desfavoráveis. |
 | EVAL-05 | P1 | Experimento | Medir custo de buffers, arbitração, controle e compilação. | Breakdown que explique ganhos e perdas da abordagem. |
 | EVAL-06 | P1 | Experimento | Fazer análise de sensibilidade a capacidade, contenção, atraso e taxa de eventos. | Fronteiras onde TRAMA ganha, empata ou perde. |
-| EVAL-07 | P1 | Documentação | Definir antes os critérios de “melhor que métodos atuais”. | Hipóteses, métricas, baseline e limiares registrados antes da medição. |
+| EVAL-07 | P1 | Documentação | Definir antes os critérios de “melhor que métodos atuais”. **Concluído:** `docs/EVALUATION_PROTOCOL.md` fixa baseline, ambiente comum, métricas, guardrails e limiar de 10% antes das medições físicas. | Hipóteses, métricas, baseline e limiares registrados antes da medição. |
 
 ## F. Reprodutibilidade e publicação
 

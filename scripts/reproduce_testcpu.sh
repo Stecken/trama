@@ -55,6 +55,8 @@ run_step "TestCPU synchronous baseline" \
 run_step "TestCPU synchronous baseline EDA" \
   bash scripts/run_sync_baseline_eda.sh build/testcpu_baseline
 
+run_step "TestCPU comparison matrix" python3 scripts/compare_testcpu.py
+
 run_step "TestCPU HDL equivalence" \
   python3 -m trama examples/testcpu.trama \
     --simulate examples/testcpu.inputs.json \

@@ -206,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
         (out_dir / "simulation.json").write_text(simulation.to_json(), encoding="utf-8")
     if sync_baseline_result is not None:
         write_synchronous_baseline_json(out_dir / "sync_baseline.json", sync_baseline_result)
-        (out_dir / "sync_baseline.sv").write_text(emit_synchronous_testcpu_rtl(), encoding="utf-8")
+        (out_dir / "sync_baseline.sv").write_text(emit_synchronous_testcpu_rtl(inputs), encoding="utf-8")
         (out_dir / "sync_baseline_tb.sv").write_text(emit_synchronous_testcpu_tb(inputs), encoding="utf-8")
         (out_dir / "sync_baseline_synth.ys").write_text(emit_synchronous_yosys_script(), encoding="utf-8")
 

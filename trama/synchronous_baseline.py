@@ -10,7 +10,7 @@ from .toolchain import runtime_metadata
 
 
 BASELINE_LIMITATIONS = [
-    "generated arithmetic RTL accompanies this executable reference; memory/control extensions remain pending",
+    "generated RTL implements the supported TestCPU arithmetic, memory, and control-flow operations",
     "one architectural instruction per cycle; caches, stalls, and clock gating are not modeled",
     "functional and throughput comparability only; no calibrated area, power, or energy claim",
 ]
@@ -29,42 +29,93 @@ def write_synchronous_baseline_json(path: Path, result: dict[str, Any]) -> None:
     path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-SYNC_OPCODES = {"Nop": 0, "MovImm": 1, "Add": 2, "AddImm": 3, "Sub": 4, "And": 5, "Or": 6, "Xor": 7}
+SYNC_OPCODES = {
+    "Nop": 0,
+    "MovImm": 1,
+    "Add": 2,
+    "AddImm": 3,
+    "Sub": 4,
+    "And": 5,
+    "Or": 6,
+    "Xor": 7,
+    "Load": 8,
+    "Store": 9,
+    "Jump": 10,
+    "Beq": 11,
+    "Bne": 12,
+}
 
 
-def emit_synchronous_testcpu_rtl() -> str:
-    return """// Generated synchronous comparison baseline for TestCPU arithmetic.
+def emit_synchronous_testcpu_rtl(fixture: dict[str, Any]) -> str:
+    program = [normalize_testcpu_instruction(item) for item in fixture.get("instrs", [])]
+    rom_lines: list[str] = []
+    for index, instr in enumerate(program):
+        op = str(instr.get("op"))
+        if op not in SYNC_OPCODES:
+            raise ValueError(f"synchronous RTL baseline does not yet support {op}")
+        rs1 = instr.get("rs1", instr.get("base", 0))
+        rs2 = instr.get("rs2", instr.get("rs", 0))
+        imm = instr.get("imm", instr.get("offset", 0))
+        rom_lines.append(
+            f"      8'd{index}: begin instr_op=4'd{SYNC_OPCODES[op]}; instr_rd=5'd{int(instr.get('rd', 0))}; "
+            f"instr_rs1=5'd{int(rs1)}; instr_rs2=5'd{int(rs2)}; "
+            f"instr_imm=32'h{int(imm) & 0xFFFFFFFF:08x}; instr_target=8'd{int(instr.get('target', 0))}; end"
+        )
+    rom = "\n".join(rom_lines)
+    return f"""// Generated synchronous single-issue comparison baseline for TestCPU.
 module trama_sync_testcpu(
-  input logic clk, input logic reset_n, input logic instr_valid,
-  input logic [3:0] op, input logic [4:0] rd, rs1, rs2,
-  input logic [31:0] imm, output logic instr_ready, output logic ack_valid,
+  input logic clk, input logic reset_n, input logic start,
+  output logic done, output logic [31:0] cycle_count,
   output logic [31:0] debug_r1, debug_r2, debug_r3, debug_r4,
   output logic [31:0] debug_r5, debug_r6, debug_r7
 );
   logic [31:0] regs [0:31];
+  logic [31:0] dmem [0:255];
+  logic [3:0] instr_op;
+  logic [4:0] instr_rd, instr_rs1, instr_rs2;
+  logic [31:0] instr_imm;
+  logic [7:0] instr_target;
+  logic [7:0] pc;
+  logic running;
   integer i;
-  assign instr_ready = 1'b1;
+  localparam [7:0] PROGRAM_LEN = 8'd{len(program)};
   assign debug_r1=regs[1]; assign debug_r2=regs[2]; assign debug_r3=regs[3];
   assign debug_r4=regs[4]; assign debug_r5=regs[5]; assign debug_r6=regs[6]; assign debug_r7=regs[7];
+  always_comb begin
+    instr_op=0; instr_rd=0; instr_rs1=0; instr_rs2=0; instr_imm=0; instr_target=0;
+    case (pc)
+{rom}
+      default: begin end
+    endcase
+  end
   always_ff @(posedge clk) begin
     if (!reset_n) begin
       for (i=0; i<32; i=i+1) regs[i] <= 32'b0;
-      ack_valid <= 1'b0;
-    end else begin
-      ack_valid <= instr_valid;
-      if (instr_valid && rd != 0) begin
-        case (op)
-          4'd1: regs[rd] <= imm;
-          4'd2: regs[rd] <= regs[rs1] + regs[rs2];
-          4'd3: regs[rd] <= regs[rs1] + imm;
-          4'd4: regs[rd] <= regs[rs1] - regs[rs2];
-          4'd5: regs[rd] <= regs[rs1] & regs[rs2];
-          4'd6: regs[rd] <= regs[rs1] | regs[rs2];
-          4'd7: regs[rd] <= regs[rs1] ^ regs[rs2];
-          default: regs[rd] <= regs[rd];
+      pc <= 0; running <= 0; done <= 0; cycle_count <= 0;
+    end else if (start && !running) begin
+      pc <= 0; running <= 1; done <= 0; cycle_count <= 0;
+    end else if (running) begin
+      if (pc >= PROGRAM_LEN) begin
+        running <= 0; done <= 1;
+      end else begin
+        cycle_count <= cycle_count + 1;
+        regs[0] <= 0;
+        case (instr_op)
+          4'd1: begin if (instr_rd != 0) regs[instr_rd] <= instr_imm; pc <= pc + 1; end
+          4'd2: begin if (instr_rd != 0) regs[instr_rd] <= regs[instr_rs1] + regs[instr_rs2]; pc <= pc + 1; end
+          4'd3: begin if (instr_rd != 0) regs[instr_rd] <= regs[instr_rs1] + instr_imm; pc <= pc + 1; end
+          4'd4: begin if (instr_rd != 0) regs[instr_rd] <= regs[instr_rs1] - regs[instr_rs2]; pc <= pc + 1; end
+          4'd5: begin if (instr_rd != 0) regs[instr_rd] <= regs[instr_rs1] & regs[instr_rs2]; pc <= pc + 1; end
+          4'd6: begin if (instr_rd != 0) regs[instr_rd] <= regs[instr_rs1] | regs[instr_rs2]; pc <= pc + 1; end
+          4'd7: begin if (instr_rd != 0) regs[instr_rd] <= regs[instr_rs1] ^ regs[instr_rs2]; pc <= pc + 1; end
+          4'd8: begin if (instr_rd != 0) regs[instr_rd] <= dmem[(regs[instr_rs1] + instr_imm) >> 2]; pc <= pc + 1; end
+          4'd9: begin dmem[(regs[instr_rs1] + instr_imm) >> 2] <= regs[instr_rs2]; pc <= pc + 1; end
+          4'd10: pc <= instr_target;
+          4'd11: if (regs[instr_rs1] == regs[instr_rs2]) pc <= instr_target; else pc <= pc + 1;
+          4'd12: if (regs[instr_rs1] != regs[instr_rs2]) pc <= instr_target; else pc <= pc + 1;
+          default: pc <= pc + 1;
         endcase
       end
-      regs[0] <= 32'b0;
     end
   end
 endmodule
@@ -74,14 +125,31 @@ endmodule
 def emit_synchronous_testcpu_tb(fixture: dict[str, Any]) -> str:
     reference = execute_testcpu_fixture_state(fixture)
     program = [normalize_testcpu_instruction(item) for item in fixture.get("instrs", [])]
-    lines = ["module tb_trama_sync_testcpu;", "logic clk=0, reset_n=0, instr_valid; logic [3:0] op; logic [4:0] rd,rs1,rs2; logic [31:0] imm; logic ready,ack; logic [31:0] r1,r2,r3,r4,r5,r6,r7;", "trama_sync_testcpu dut(clk,reset_n,instr_valid,op,rd,rs1,rs2,imm,ready,ack,r1,r2,r3,r4,r5,r6,r7);", "always #5 clk=~clk;", "task send(input [3:0] t_op,input [4:0] t_rd,input [4:0] t_rs1,input [4:0] t_rs2,input [31:0] t_imm); begin @(negedge clk); op=t_op;rd=t_rd;rs1=t_rs1;rs2=t_rs2;imm=t_imm;instr_valid=1; @(negedge clk); instr_valid=0; end endtask", 'initial begin $dumpfile("sync_baseline.vcd"); $dumpvars(0,tb_trama_sync_testcpu); instr_valid=0;op=0;rd=0;rs1=0;rs2=0;imm=0; repeat(2) @(negedge clk); reset_n=1;']
-    for instr in program:
-        op = str(instr.get("op"))
-        if op not in SYNC_OPCODES:
-            raise ValueError(f"synchronous RTL baseline does not yet support {op}")
-        lines.append(f"send(4'd{SYNC_OPCODES[op]},5'd{int(instr.get('rd', 0))},5'd{int(instr.get('rs1', 0))},5'd{int(instr.get('rs2', 0))},32'd{int(instr.get('imm', 0)) & 0xFFFFFFFF});")
-    checks = " ".join(f"if (r{idx} !== 32'd{int(reference['registers'].get(str(idx), 0)) & 0xFFFFFFFF}) $fatal(1, \"r{idx}\");" for idx in range(1, 8))
-    lines.extend(["@(negedge clk);", checks, '$display("SYNC_BASELINE_PASS"); $finish; end', "endmodule", ""])
+    lines = [
+        "module tb_trama_sync_testcpu;",
+        "logic clk=0, reset_n=0, start=0; logic done; logic [31:0] cycles; logic [31:0] r1,r2,r3,r4,r5,r6,r7;",
+        "trama_sync_testcpu dut(clk,reset_n,start,done,cycles,r1,r2,r3,r4,r5,r6,r7);",
+        "always #5 clk=~clk;",
+        'initial begin $dumpfile("sync_baseline.vcd"); $dumpvars(0,tb_trama_sync_testcpu); repeat(2) @(negedge clk); reset_n=1;',
+    ]
+    services = fixture.get("services", {})
+    initial_regs = ((services.get("regs0") or {}).get("registers") or {})
+    initial_mem = ((services.get("mem0") or {}).get("memory", (services.get("mem0") or {}).get("words", {})) or {})
+    for reg, value in sorted(initial_regs.items(), key=lambda item: int(item[0])):
+        lines.append(f"dut.regs[{int(reg)}]=32'h{int(value) & 0xFFFFFFFF:08x};")
+    for address, value in sorted(initial_mem.items(), key=lambda item: int(item[0])):
+        lines.append(f"dut.dmem[{int(address) >> 2}]=32'h{int(value) & 0xFFFFFFFF:08x};")
+    lines.append("@(negedge clk); start=1; @(negedge clk); start=0; wait(done); @(negedge clk);")
+    for reg, value in reference["registers"].items():
+        lines.append(f"if (dut.regs[{int(reg)}] !== 32'h{int(value) & 0xFFFFFFFF:08x}) $fatal(1, \"r{reg}\");")
+    for address, value in reference["memory"].items():
+        lines.append(f"if (dut.dmem[{int(address) >> 2}] !== 32'h{int(value) & 0xFFFFFFFF:08x}) $fatal(1, \"mem[{address}]\");")
+    lines.extend([
+        f"if (cycles !== 32'd{int(reference['steps'])}) $fatal(1, \"cycles\");",
+        '$display("SYNC_BASELINE_PASS"); $finish; end',
+        "endmodule",
+        "",
+    ])
     return "\n".join(lines)
 
 

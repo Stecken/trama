@@ -38,6 +38,7 @@ ARTIFACTS = (
     "build/testcpu_branch/testcpu_program_synth_stats.json",
     "build/async_progress_formal/PASS",
     "build/scoped_formal_completeness.json",
+    "build/lowering_certificates.json",
 )
 
 

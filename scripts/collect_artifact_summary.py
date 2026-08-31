@@ -39,6 +39,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     program_synth_path = build_dir / "testcpu_branch" / "testcpu_program_synth_stats.json"
     async_progress_pass_path = build_dir / "async_progress_formal" / "PASS"
     scoped_formal_path = build_dir / "scoped_formal_completeness.json"
+    lowering_certificates_path = build_dir / "lowering_certificates.json"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
@@ -60,6 +61,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     program_synth = read_json(program_synth_path) or {}
     program_synth_design = program_synth.get("design") or {}
     scoped_formal = read_json(scoped_formal_path) or {}
+    lowering_certificates = read_json(lowering_certificates_path) or {}
     graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
     formal_completeness = formal.get("formal_completeness") or {}
@@ -186,6 +188,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "seed": refinement.get("seed"),
             "cases": refinement.get("cases"),
             "failures": len(refinement.get("failures") or []),
+            "certificate_status": lowering_certificates.get("status"),
+            "certificate_count": len(lowering_certificates.get("certificates") or {}),
         },
         "tnet_rtl_refinement": {
             "path": str(rtl_refinement_path),
@@ -242,6 +246,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "testcpu_program_synth_stats": str(program_synth_path),
             "async_progress_formal_pass": str(async_progress_pass_path),
             "scoped_formal_completeness": str(scoped_formal_path),
+            "lowering_certificates_json": str(lowering_certificates_path),
         },
     }
 
@@ -301,6 +306,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- semantic mutations detected: `{fuzz.get('mutations_detected')}/{fuzz.get('mutations_total')}`",
         f"- obligation traceability: `{traceability.get('status')}` ({traceability.get('aligned')}/{traceability.get('total')} aligned)",
         f"- source/TNet differential refinement: `{refinement.get('status')}` ({refinement.get('cases')} cases, seed `{refinement.get('seed')}`)",
+        f"- source/TNet structural certificates: `{refinement.get('certificate_status')}` ({refinement.get('certificate_count')} rulesets)",
         f"- TNet/request-edge RTL refinement: `{rtl_refinement.get('status')}`",
         f"- arithmetic RTL formal proof: `{rtl_refinement.get('alu_formal_pass')}`",
         f"- instruction-step RTL formal proof: `{rtl_refinement.get('instruction_step_formal_pass')}`",

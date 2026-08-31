@@ -75,6 +75,8 @@ run_step "TestCPU differential fuzzing" python3 scripts/fuzz_testcpu.py
 
 run_step "source to TNet differential refinement" python3 scripts/check_source_refinement.py
 
+run_step "source to TNet lowering certificates" python3 scripts/check_lowering_certificates.py
+
 run_step "TestCPU activity and energy" \
   python3 -m trama examples/testcpu.trama \
     --simulate examples/testcpu.inputs.json \

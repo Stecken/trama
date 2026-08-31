@@ -34,6 +34,16 @@ enumerate map, filter, drop, fork, pairwise join, all two-input merge policies,
 and ordered service transitions over a finite token domain. This is bounded
 executable evidence, not a machine-checked unbounded theorem.
 
+The executable model also derives a typing judgment for each transition:
+map changes `T` to its declared result `U`; filter/drop preserve or eliminate
+`T`; fork produces two explicitly owned `T` branches; join produces a tuple;
+merge requires equal alternatives; and a service maps its request type to its
+declared response type. `type_preservation_holds` checks that the runtime
+transition arity and the derived output types agree. The source typechecker
+additionally rejects implicit stream duplication, unused linear branches,
+binding shadowing, effect calls in pure `map`, invalid service arity, and writes
+that do not consume a committed input capability.
+
 Determinism is relative to arbitration policy and service-call order. With both
 merge inputs available, PriorityLeft returns the left observation and
 PriorityRight returns the right observation; the executable counterexample

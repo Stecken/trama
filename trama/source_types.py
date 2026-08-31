@@ -165,11 +165,13 @@ class SourceTypeChecker:
 
     def _check_stream_function(self, function: FunctionDecl) -> dict[str, str]:
         env: dict[str, str] = {}
+        self._stream_uses: dict[str, int] = {}
         service_env: dict[str, str] = {}
         for param in function.params:
             rendered = param.type_ref.render()
             if _is_stream_ref(param.type_ref):
                 env[param.name] = _stream_payload_ref(param.type_ref).render()
+                self._register_stream(param.name)
             elif rendered in {"Counter", "RegFile", "MemoryService"}:
                 service_env[param.name] = rendered
         if "regs0" in function.raw_body:
@@ -182,6 +184,13 @@ class SourceTypeChecker:
                 code="E_ENTRY_RETURN",
             )
         output_payload = self._infer_stream_expr(function.raw_body, env, service_env)
+        unused = sorted(name for name, count in self._stream_uses.items() if count == 0)
+        if unused:
+            self._error(
+                f"linear stream value is not consumed: {unused[0]}",
+                code="E_LINEAR_UNUSED",
+                hint="Return it, pass it to an operator, or consume it with drop(...).",
+            )
         expected = _stream_payload_ref(function.return_type).render()
         if not _compatible_stream_payload(output_payload, expected):
             self._error(
@@ -221,11 +230,32 @@ class SourceTypeChecker:
             payload = self._infer_pipeline(source_expr, env, service_env)
             env[left] = payload
             env[right] = payload
+            self._register_stream(left)
+            self._register_stream(right)
+            return
+        route_match = re.fullmatch(
+            r"let\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*=\s*route\s*\((.*)\)",
+            statement.strip(),
+            re.S,
+        )
+        if route_match:
+            left, right, args_text = route_match.groups()
+            args = split_top_level(args_text, ",")
+            if len(args) != 2:
+                self._error("route expects a stream and one predicate", code="E_ARITY")
+            payload = self._infer_pipeline(args[0], env, service_env)
+            if self._infer_predicate(args[1], payload) != "Bool":
+                self._error("route predicate must return Bool", code="E_FILTER_PREDICATE")
+            env[left] = payload
+            env[right] = payload
+            self._register_stream(left)
+            self._register_stream(right)
             return
         let_match = re.fullmatch(r"let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)", statement.strip(), re.S)
         if let_match:
             name, expr = let_match.groups()
             env[name] = self._infer_pipeline(expr, env, service_env)
+            self._register_stream(name)
             return
         call = parse_call(statement.strip())
         if call and call[0] == "drop":
@@ -257,6 +287,7 @@ class SourceTypeChecker:
     ) -> str:
         source = source.strip()
         if source in env:
+            self._consume_stream(source)
             return env[source]
         call = parse_call(source)
         if call is None:
@@ -265,11 +296,7 @@ class SourceTypeChecker:
         if name in {"zip", "join"}:
             if len(args) < 2:
                 self._error(f"{name} expects at least two streams", code="E_ARITY")
-            payloads = []
-            for arg in args:
-                if arg.strip() not in env:
-                    self._error(f"unknown stream {arg.strip()}", code="E_UNKNOWN_IDENTIFIER")
-                payloads.append(env[arg.strip()])
+            payloads = [self._infer_pipeline(arg, env, service_env) for arg in args]
             return "(" + ", ".join(payloads) + ")"
         if name == "merge":
             streams = [arg for arg in args if not arg.strip().startswith("policy")]
@@ -319,6 +346,35 @@ class SourceTypeChecker:
             depth = _parse_buffer_depth(args)
             if depth <= 0:
                 self._error("buffer depth must be positive", code="E_BUFFER_DEPTH")
+            return payload
+        if name == "delay":
+            if not any(arg.strip().startswith("init") for arg in args):
+                self._error("delay requires init=...", code="E_ARITY")
+            return payload
+        if name == "scan":
+            self._require_named_arguments(name, args, {"init", "fn"})
+            return payload
+        if name == "reduce":
+            self._require_named_arguments(name, args, {"size", "fn"})
+            if self._named_int(args, "size") <= 0:
+                self._error("reduce size must be positive", code="E_GROUP_SIZE")
+            return payload
+        if name == "window":
+            self._require_named_arguments(name, args, {"size"})
+            size = self._named_int(args, "size")
+            if size <= 0:
+                self._error("window size must be positive", code="E_GROUP_SIZE")
+            return "(" + ", ".join([payload] * size) + ")"
+        if name == "feedback":
+            self._require_named_arguments(name, args, {"init", "limit", "fn"})
+            if self._named_int(args, "limit") <= 0:
+                self._error("feedback limit must be positive", code="E_FEEDBACK_LIMIT")
+            return payload
+        if name == "iterate":
+            self._require_named_arguments(name, args, {"count", "fn"})
+            count = self._named_int(args, "count")
+            if count < 0 or count > 256:
+                self._error("iterate count must be between 0 and 256", code="E_ITERATE_COUNT")
             return payload
         if name == "map_effect":
             return self._infer_map_effect(args, payload, service_env)
@@ -376,6 +432,18 @@ class SourceTypeChecker:
                     code="E_ARITY",
                 )
             return function.return_type.render()
+        inline_lambda = re.fullmatch(r"fn\s+(.+?)\s*=>\s*(.+)", function_ref, re.S)
+        if inline_lambda:
+            _params, body = inline_lambda.groups()
+            if _contains_effectful_call(body):
+                self._error(
+                    "effectful service call is not allowed in map",
+                    code="E_PURE_EFFECT",
+                    hint="Use map_effect for service calls.",
+                )
+            if re.search(r"(==|!=|>=|<=|(?<![=])>(?![=])|<|&&|\|\|)", body):
+                return "Bool"
+            return payload
         self._error(f"unknown map function {function_ref}", code="E_UNKNOWN_IDENTIFIER")
 
     def _infer_predicate(self, predicate_ref: str, payload: str) -> str:
@@ -417,12 +485,20 @@ class SourceTypeChecker:
             self._error(f"unknown service {service_id}", code="E_SERVICE")
         service_type = service_env[service_id]
         if service_type == "Counter" and method == "inc":
+            if len(call_args) != 1:
+                self._error("Counter.inc expects one delta", code="E_ARITY")
             return "UInt<32>"
         if service_type == "RegFile" and method == "write":
+            if len(call_args) != 2:
+                self._error("RegFile.write expects register id and value", code="E_ARITY")
             if _unwrap(payload, "Committed") is None:
                 self._error("RegFile.write requires Committed<T>", code="E_COMMIT")
+            if call_args[1].strip() != param_name:
+                self._error("RegFile.write value must be the committed input token", code="E_EFFECT")
             return "Ack"
         if service_type == "RegFile" and method == "read":
+            if len(call_args) != 1:
+                self._error("RegFile.read expects one register id", code="E_ARITY")
             return "UInt<32>"
         if service_type == "MemoryService" and method == "read":
             if len(call_args) != 1:
@@ -442,6 +518,34 @@ class SourceTypeChecker:
                 self._error("MemoryService address must be 4-byte aligned", code="E_EFFECT")
             return "Ack"
         self._error(f"unsupported service method {service_type}.{method}", code="E_SERVICE")
+
+    def _register_stream(self, name: str) -> None:
+        if name in self._stream_uses:
+            self._error(f"linear stream binding cannot be shadowed: {name}", code="E_LINEAR_SHADOW")
+        self._stream_uses[name] = 0
+
+    def _consume_stream(self, name: str) -> None:
+        count = self._stream_uses.get(name, 0) + 1
+        self._stream_uses[name] = count
+        if count > 1:
+            self._error(
+                f"linear stream value consumed more than once: {name}",
+                code="E_LINEAR_USE_AFTER_MOVE",
+                hint="Use fork(...) for explicit duplication.",
+            )
+
+    def _require_named_arguments(self, operator: str, args: list[str], required: set[str]) -> None:
+        found = {arg.split("=", 1)[0].strip() for arg in args if "=" in arg}
+        missing = sorted(required - found)
+        if missing:
+            self._error(f"{operator} requires {missing[0]}=...", code="E_ARITY")
+
+    def _named_int(self, args: list[str], name: str) -> int:
+        for arg in args:
+            match = re.fullmatch(rf"\s*{re.escape(name)}\s*=\s*(-?\d+)\s*", arg)
+            if match:
+                return int(match.group(1))
+        self._error(f"{name} must be a compile-time integer", code="E_TYPE")
 
     def _require_known_type(self, type_ref: TypeRef) -> None:
         if type_ref.name == "UInt":

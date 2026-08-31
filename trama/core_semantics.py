@@ -43,6 +43,71 @@ class ChannelState:
         return self.tokens[0], ChannelState(self.capacity, self.tokens[1:])
 
 
+@dataclass(frozen=True)
+class OperatorTypeRule:
+    operator: str
+    consumed_types: tuple[str, ...]
+    produced_types: tuple[str, ...]
+
+
+def derive_type_rule(
+    transition: PrimitiveTransition,
+    consumed_types: tuple[str, ...],
+    *,
+    transformed_type: str | None = None,
+) -> OperatorTypeRule:
+    if len(consumed_types) != len(transition.consumed):
+        raise ValueError("one consumed type is required for every consumed token")
+    operator = transition.operator
+    if operator == "map":
+        if len(consumed_types) != 1 or transformed_type is None:
+            raise ValueError("map typing requires one input and a transformed type")
+        produced = (transformed_type,)
+    elif operator == "filter":
+        produced = consumed_types if transition.produced else ()
+    elif operator == "drop":
+        produced = ()
+    elif operator == "fork":
+        if len(consumed_types) != 1:
+            raise ValueError("fork typing requires one input")
+        produced = (consumed_types[0], consumed_types[0])
+    elif operator == "join":
+        if len(consumed_types) < 2:
+            raise ValueError("join typing requires at least two inputs")
+        produced = ("(" + ", ".join(consumed_types) + ")",)
+    elif operator == "merge":
+        if len(set(consumed_types)) != 1:
+            raise ValueError("merge typing requires equal input types")
+        produced = (consumed_types[0],)
+    elif operator == "service":
+        if len(consumed_types) != 1 or transformed_type is None:
+            raise ValueError("service typing requires a declared response type")
+        produced = (transformed_type,)
+    else:
+        raise ValueError(f"no executable type rule for {operator}")
+    if len(produced) != len(transition.produced):
+        raise ValueError("type rule output arity does not match semantic transition")
+    return OperatorTypeRule(operator, consumed_types, produced)
+
+
+def type_preservation_holds(
+    transition: PrimitiveTransition,
+    consumed_types: tuple[str, ...],
+    produced_types: tuple[str, ...],
+    *,
+    transformed_type: str | None = None,
+) -> bool:
+    try:
+        rule = derive_type_rule(
+            transition,
+            consumed_types,
+            transformed_type=transformed_type,
+        )
+    except ValueError:
+        return False
+    return rule.produced_types == produced_types
+
+
 def map_step(token: SemanticToken, function: Callable[[Any], Any]) -> PrimitiveTransition:
     return PrimitiveTransition("map", (token,), (SemanticToken(token.token_id, function(token.value), token.roots),))
 

@@ -38,6 +38,7 @@ class ArtifactReleaseTests(unittest.TestCase):
             build = Path(tmp)
             (build / "testcpu").mkdir(parents=True)
             (build / "testcpu_energy").mkdir(parents=True)
+            (build / "testcpu_baseline").mkdir(parents=True)
             (build / "testcpu_hdl").mkdir(parents=True)
             (build / "testcpu_synth" / "asic" / "reports").mkdir(parents=True)
             (build / "testcpu_formal").mkdir(parents=True)
@@ -64,6 +65,10 @@ class ArtifactReleaseTests(unittest.TestCase):
                         "commit_energy_units": 6.4,
                     }
                 ),
+                encoding="utf-8",
+            )
+            (build / "testcpu_baseline" / "sync_baseline.json").write_text(
+                json.dumps({"kind": "synchronous_single_issue_reference", "cycles": 8, "cycles_per_instruction": 1.0, "async_state_match": True}),
                 encoding="utf-8",
             )
             (build / "testcpu_hdl" / "equivalence.json").write_text(
@@ -114,6 +119,7 @@ class ArtifactReleaseTests(unittest.TestCase):
             self.assertTrue(md_path.exists())
             self.assertTrue(summary["simulation"]["reference_match"])
             self.assertEqual(summary["energy"]["estimated_total_energy_units"], 85.6)
+            self.assertTrue(summary["synchronous_baseline"]["async_state_match"])
             self.assertEqual(summary["hdl_equivalence"]["status"], "passed")
             self.assertEqual(summary["synthesis"]["status"], "synthesis_passed")
             self.assertEqual(summary["formal"]["failed_assertions_count"], 0)

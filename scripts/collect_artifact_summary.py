@@ -16,6 +16,7 @@ def read_json(path: Path) -> dict[str, Any] | None:
 def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     simulation_path = build_dir / "testcpu" / "simulation.json"
     energy_path = build_dir / "testcpu_energy" / "energy.json"
+    baseline_path = build_dir / "testcpu_baseline" / "sync_baseline.json"
     equivalence_path = build_dir / "testcpu_hdl" / "equivalence.json"
     synthesis_path = build_dir / "testcpu_synth" / "asic" / "reports" / "synthesis.json"
     formal_path = build_dir / "testcpu_formal" / "formal.json"
@@ -23,6 +24,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
+    baseline = read_json(baseline_path) or {}
     equivalence = read_json(equivalence_path) or {}
     synthesis = read_json(synthesis_path) or {}
     formal = read_json(formal_path) or {}
@@ -59,6 +61,14 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "regfile_read_energy_units": energy.get("regfile_read_energy_units"),
             "regfile_write_energy_units": energy.get("regfile_write_energy_units"),
             "commit_energy_units": energy.get("commit_energy_units"),
+        },
+        "synchronous_baseline": {
+            "path": str(baseline_path),
+            "exists": baseline_path.exists(),
+            "kind": baseline.get("kind"),
+            "cycles": baseline.get("cycles"),
+            "cycles_per_instruction": baseline.get("cycles_per_instruction"),
+            "async_state_match": baseline.get("async_state_match"),
         },
         "hdl_equivalence": {
             "path": str(equivalence_path),
@@ -106,6 +116,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "graph_invariants_md": str(build_dir / "testcpu" / "graph_invariants.md"),
             "activity_json": str(build_dir / "testcpu_energy" / "activity.json"),
             "energy_json": str(energy_path),
+            "sync_baseline_json": str(baseline_path),
             "equivalence_json": str(equivalence_path),
             "synthesis_json": str(synthesis_path),
             "formal_json": str(formal_path),
@@ -116,6 +127,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
 def render_markdown(summary: dict[str, Any]) -> str:
     simulation = summary["simulation"]
     energy = summary["energy"]
+    baseline = summary["synchronous_baseline"]
     hdl = summary["hdl_equivalence"]
     synthesis = summary["synthesis"]
     formal = summary["formal"]
@@ -129,6 +141,9 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- reference registers: `{simulation.get('reference_registers')}`",
         f"- total energy: `{energy.get('estimated_total_energy_units')}` abstract units",
         f"- energy per instruction: `{energy.get('energy_per_instruction')}` abstract units",
+        f"- synchronous baseline cycles: `{baseline.get('cycles')}`",
+        f"- synchronous baseline CPI: `{baseline.get('cycles_per_instruction')}`",
+        f"- synchronous baseline/async state match: `{baseline.get('async_state_match')}`",
         f"- HDL equivalence status: `{hdl.get('status')}`",
         f"- HDL equivalence match: `{hdl.get('match')}`",
         f"- synthesis status: `{synthesis.get('status')}`",

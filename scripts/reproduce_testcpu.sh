@@ -46,6 +46,12 @@ run_step "TestCPU activity and energy" \
     --energy \
     -o build/testcpu_energy
 
+run_step "TestCPU synchronous baseline" \
+  python3 -m trama examples/testcpu.trama \
+    --simulate examples/testcpu.inputs.json \
+    --sync-baseline \
+    -o build/testcpu_baseline
+
 run_step "TestCPU HDL equivalence" \
   python3 -m trama examples/testcpu.trama \
     --simulate examples/testcpu.inputs.json \

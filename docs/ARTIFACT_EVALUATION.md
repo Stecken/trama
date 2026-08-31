@@ -82,6 +82,11 @@ python3 -m trama examples/testcpu.trama \
 
 python3 -m trama examples/testcpu.trama \
   --simulate examples/testcpu.inputs.json \
+  --sync-baseline \
+  -o build/testcpu_baseline
+
+python3 -m trama examples/testcpu.trama \
+  --simulate examples/testcpu.inputs.json \
   --hdl-sim \
   --equivalence \
   -o build/testcpu_hdl
@@ -108,6 +113,7 @@ Primary artifacts:
 - `build/testcpu/properties.sv`
 - `build/testcpu_energy/activity.json`
 - `build/testcpu_energy/energy.json`
+- `build/testcpu_baseline/sync_baseline.json`
 - `build/testcpu_hdl/equivalence.json`
 - `build/testcpu_synth/asic/reports/synthesis.json`
 - `build/testcpu_formal/formal.json`

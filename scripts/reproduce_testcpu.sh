@@ -41,6 +41,10 @@ run_step "TestCPU simulation" \
 
 run_step "TestCPU request-edge RTL" bash scripts/run_testcpu_request_rtl.sh build/testcpu
 
+run_step "TestCPU arithmetic RTL formal proof" bash scripts/run_testcpu_alu_formal.sh
+
+run_step "TNet to request-edge RTL refinement" python3 scripts/check_tnet_rtl_refinement.py
+
 run_step "TestCPU differential fuzzing" python3 scripts/fuzz_testcpu.py
 
 run_step "source to TNet differential refinement" python3 scripts/check_source_refinement.py

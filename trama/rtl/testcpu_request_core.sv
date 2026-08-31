@@ -17,7 +17,11 @@ module testcpu_request_core(
   wire [31:0] imm = instr_data[50:19];
   reg [31:0] regs [0:31];
   reg [31:0] dmem [0:255];
+  wire [31:0] alu_result;
+  wire alu_write_enable;
   integer i;
+
+  testcpu_alu alu(op, regs[rs1], regs[rs2], imm, alu_result, alu_write_enable);
 
   assign ack_data = 32'd1;
   assign ack_req = instr_req;
@@ -33,16 +37,9 @@ module testcpu_request_core(
       for (i=0; i<32; i=i+1) regs[i] <= 32'b0;
     end else begin
       case (op)
-        4'd1: if (rd != 0) regs[rd] <= imm;
-        4'd2: if (rd != 0) regs[rd] <= regs[rs1] + regs[rs2];
-        4'd3: if (rd != 0) regs[rd] <= regs[rs1] + imm;
-        4'd4: if (rd != 0) regs[rd] <= regs[rs1] - regs[rs2];
-        4'd5: if (rd != 0) regs[rd] <= regs[rs1] & regs[rs2];
-        4'd6: if (rd != 0) regs[rd] <= regs[rs1] | regs[rs2];
-        4'd7: if (rd != 0) regs[rd] <= regs[rs1] ^ regs[rs2];
         4'd8: if (rd != 0) regs[rd] <= dmem[(regs[rs1] + imm) >> 2];
         4'd9: dmem[(regs[rs1] + imm) >> 2] <= regs[rs2];
-        default: begin end
+        default: if (alu_write_enable && rd != 0) regs[rd] <= alu_result;
       endcase
       regs[0] <= 32'b0;
     end

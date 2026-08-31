@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def collect_tnet_rtl_refinement(
+    tnet_dir: Path,
+    alu_formal_dir: Path,
+) -> dict[str, Any]:
+    simulation_path = tnet_dir / "simulation.json"
+    rtl_path = tnet_dir / "testcpu_request_result.json"
+    alu_pass_path = alu_formal_dir / "PASS"
+    simulation = _read_json(simulation_path)
+    rtl = _read_json(rtl_path)
+    obligations = {
+        "tnet_matches_architectural_reference": simulation.get("reference_match") is True,
+        "rtl_matches_fixture_observables": rtl.get("status") == "passed",
+        "arithmetic_datapath_formally_proved": alu_pass_path.exists(),
+    }
+    return {
+        "schema": 1,
+        "status": "passed_bounded_compositional" if all(obligations.values()) else "incomplete",
+        "claim": "bounded_compositional_tnet_to_request_edge_rtl_refinement",
+        "obligations": obligations,
+        "rtl_checks": rtl.get("checks", {}),
+        "evidence": {
+            "tnet_simulation": str(simulation_path),
+            "rtl_result": str(rtl_path),
+            "rtl_vcd": str(tnet_dir / "testcpu_request.vcd"),
+            "alu_symbiyosys_pass": str(alu_pass_path),
+        },
+        "formal_scope": {
+            "opcodes": ["MovImm", "Add", "AddImm", "Sub", "And", "Or", "Xor"],
+            "quantification": "all 32-bit operands and immediates; all 4-bit opcode values",
+        },
+        "limitations": [
+            "load/store state updates and handshake composition are fixture-checked but not yet globally proved",
+            "the result does not prove arbitrary programs or delay robustness",
+        ],
+    }

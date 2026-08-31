@@ -20,6 +20,7 @@ class TestCPURequestRTLTests(unittest.TestCase):
             tb = (out / "testcpu_request_tb.sv").read_text(encoding="utf-8")
             self.assertIn("59'h", tb)
             self.assertIn("TESTCPU_REQUEST_RTL_PASS", tb)
+            self.assertIn("instructions=%0d registers=%0d memory=%0d", tb)
             self.assertIn("testcpu_request_core_inst.regs", tb)
 
     def test_load_store_testbench_checks_memory(self) -> None:

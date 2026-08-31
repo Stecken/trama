@@ -1,0 +1,14 @@
+[options]
+mode prove
+depth 1
+
+[engines]
+smtbmc boolector
+
+[script]
+read -formal testcpu_alu.sv testcpu_alu_formal.sv
+prep -top testcpu_alu_formal
+
+[files]
+trama/rtl/testcpu_alu.sv
+formal/testcpu_alu_formal.sv

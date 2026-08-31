@@ -27,6 +27,9 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     fuzz_path = build_dir / "testcpu_fuzz.json"
     traceability_path = build_dir / "testcpu" / "traceability.json"
     refinement_path = build_dir / "source_tnet_refinement.json"
+    rtl_result_path = build_dir / "testcpu" / "testcpu_request_result.json"
+    rtl_refinement_path = build_dir / "tnet_rtl_refinement.json"
+    alu_formal_pass_path = build_dir / "testcpu_alu_formal" / "PASS"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
@@ -41,6 +44,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     fuzz = read_json(fuzz_path) or {}
     traceability = read_json(traceability_path) or {}
     refinement = read_json(refinement_path) or {}
+    rtl_result = read_json(rtl_result_path) or {}
+    rtl_refinement = read_json(rtl_refinement_path) or {}
     graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
     formal_completeness = formal.get("formal_completeness") or {}
@@ -166,6 +171,16 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "cases": refinement.get("cases"),
             "failures": len(refinement.get("failures") or []),
         },
+        "tnet_rtl_refinement": {
+            "path": str(rtl_refinement_path),
+            "exists": rtl_refinement_path.exists(),
+            "status": rtl_refinement.get("status"),
+            "claim": rtl_refinement.get("claim"),
+            "obligations": rtl_refinement.get("obligations", {}),
+            "rtl_status": rtl_result.get("status"),
+            "rtl_checks": rtl_result.get("checks", {}),
+            "alu_formal_pass": alu_formal_pass_path.exists(),
+        },
         "artifact_paths": {
             "simulation_json": str(simulation_path),
             "testcpu_report": str(build_dir / "testcpu" / "report.txt"),
@@ -181,6 +196,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "sync_baseline_fpga_bitstream": str(build_dir / "testcpu_baseline" / "sync_baseline_fpga.bin"),
             "testcpu_request_vcd": str(build_dir / "testcpu" / "testcpu_request.vcd"),
             "testcpu_request_tb": str(build_dir / "testcpu" / "testcpu_request_tb.sv"),
+            "testcpu_request_result_json": str(rtl_result_path),
             "equivalence_json": str(equivalence_path),
             "synthesis_json": str(synthesis_path),
             "formal_json": str(formal_path),
@@ -190,6 +206,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "traceability_json": str(traceability_path),
             "reproduction_manifest_json": str(build_dir / "reproduction_manifest.json"),
             "source_tnet_refinement_json": str(refinement_path),
+            "tnet_rtl_refinement_json": str(rtl_refinement_path),
+            "testcpu_alu_formal_pass": str(alu_formal_pass_path),
         },
     }
 
@@ -206,6 +224,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
     fuzz = summary["fuzzing"]
     traceability = summary["traceability"]
     refinement = summary["source_tnet_refinement"]
+    rtl_refinement = summary["tnet_rtl_refinement"]
     lines = [
         "# TRAMA TestCPU Artifact Summary",
         "",
@@ -247,6 +266,8 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- semantic mutations detected: `{fuzz.get('mutations_detected')}/{fuzz.get('mutations_total')}`",
         f"- obligation traceability: `{traceability.get('status')}` ({traceability.get('aligned')}/{traceability.get('total')} aligned)",
         f"- source/TNet differential refinement: `{refinement.get('status')}` ({refinement.get('cases')} cases, seed `{refinement.get('seed')}`)",
+        f"- TNet/request-edge RTL refinement: `{rtl_refinement.get('status')}`",
+        f"- arithmetic RTL formal proof: `{rtl_refinement.get('alu_formal_pass')}`",
         "",
         "## Artifact Paths",
         "",

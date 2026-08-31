@@ -28,5 +28,12 @@ def emit_testcpu_request_testbench(fixture: dict[str, Any]) -> str:
         lines.append(f"if (dut.testcpu_request_core_inst.regs[{int(reg)}] !== 32'h{int(value) & 0xFFFFFFFF:08x}) $fatal(1, \"r{reg}\");")
     for address, value in reference["memory"].items():
         lines.append(f"if (dut.testcpu_request_core_inst.dmem[{int(address) >> 2}] !== 32'h{int(value) & 0xFFFFFFFF:08x}) $fatal(1, \"mem[{address}]\");")
-    lines.extend(['$display("TESTCPU_REQUEST_RTL_PASS"); $finish; end', "endmodule", ""])
+    lines.extend(
+        [
+            '$display("TESTCPU_REQUEST_RTL_PASS instructions=%0d registers=%0d memory=%0d", '
+            f"{len(reference['executed_instructions'])}, {len(reference['registers'])}, {len(reference['memory'])}); $finish; end",
+            "endmodule",
+            "",
+        ]
+    )
     return "\n".join(lines)

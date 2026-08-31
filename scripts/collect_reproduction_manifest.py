@@ -11,6 +11,7 @@ from typing import Any
 ARTIFACTS = (
     "build/testcpu/simulation.json",
     "build/testcpu/testcpu_request.vcd",
+    "build/testcpu/testcpu_request_result.json",
     "build/testcpu/traceability.json",
     "build/testcpu_energy/activity.json",
     "build/testcpu_energy/energy.json",
@@ -24,6 +25,8 @@ ARTIFACTS = (
     "build/testcpu_fuzz.json",
     "build/testcpu_comparison.json",
     "build/source_tnet_refinement.json",
+    "build/tnet_rtl_refinement.json",
+    "build/testcpu_alu_formal/PASS",
 )
 
 

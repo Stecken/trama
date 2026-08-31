@@ -25,6 +25,7 @@ RTL_FILES = (
     "async_merge2_fair.sv",
     "async_map_shell.sv",
     "async_filter_shell.sv",
+    "testcpu_alu.sv",
     "testcpu_request_core.sv",
 )
 

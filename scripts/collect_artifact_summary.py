@@ -23,6 +23,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     formal_path = build_dir / "testcpu_formal" / "formal.json"
     graph_invariants_path = build_dir / "testcpu" / "graph_invariants.json"
     comparison_path = build_dir / "testcpu_comparison.json"
+    fuzz_path = build_dir / "testcpu_fuzz.json"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
@@ -33,6 +34,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     formal = read_json(formal_path) or {}
     graph_invariants = read_json(graph_invariants_path) or {}
     comparison = read_json(comparison_path) or {}
+    fuzz = read_json(fuzz_path) or {}
     graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
     formal_completeness = formal.get("formal_completeness") or {}
@@ -124,6 +126,16 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "energy_valid": (comparison.get("metric_validity") or {}).get("energy"),
             "better_than_current_methods_supported": (comparison.get("claim") or {}).get("better_than_current_methods_supported"),
         },
+        "fuzzing": {
+            "path": str(fuzz_path),
+            "exists": fuzz_path.exists(),
+            "status": fuzz.get("status"),
+            "seed": fuzz.get("seed"),
+            "cases": fuzz.get("cases"),
+            "instruction_total": fuzz.get("instruction_total"),
+            "mutations_detected": fuzz.get("mutations_detected"),
+            "mutations_total": fuzz.get("mutations_total"),
+        },
         "artifact_paths": {
             "simulation_json": str(simulation_path),
             "testcpu_report": str(build_dir / "testcpu" / "report.txt"),
@@ -142,6 +154,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "formal_json": str(formal_path),
             "comparison_json": str(comparison_path),
             "comparison_markdown": str(build_dir / "testcpu_comparison.md"),
+            "fuzz_json": str(fuzz_path),
         },
     }
 
@@ -155,6 +168,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
     formal = summary["formal"]
     graph_invariants = summary["graph_invariants"]
     comparison = summary["comparison"]
+    fuzz = summary["fuzzing"]
     lines = [
         "# TRAMA TestCPU Artifact Summary",
         "",
@@ -189,6 +203,8 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- physical comparison status: `{comparison.get('status')}`",
         f"- functional comparison valid: `{comparison.get('functional_valid')}`",
         f"- better-than-current-methods supported: `{comparison.get('better_than_current_methods_supported')}`",
+        f"- differential fuzzing: `{fuzz.get('status')}` ({fuzz.get('cases')} cases, seed `{fuzz.get('seed')}`)",
+        f"- semantic mutations detected: `{fuzz.get('mutations_detected')}/{fuzz.get('mutations_total')}`",
         "",
         "## Artifact Paths",
         "",

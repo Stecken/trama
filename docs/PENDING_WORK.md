@@ -34,7 +34,7 @@ alegação correspondente.
 | COMP-01 | P0 | Prova | Provar que lowering fonte → TNet preserva a semântica. | Prova de refinamento para o núcleo e testes diferenciais automatizados. |
 | COMP-02 | P0 | Prova | Provar TNet → RTL, não apenas comparar observáveis em simulação. | Equivalência formal ou prova composicional dos componentes gerados. |
 | COMP-03 | P1 | Código | Substituir shells/bridges comportamentais por RTL assíncrono completo. **Em andamento:** interfaces e layout de 59 bits alimentam um datapath request-edge com RegFile/ALU/memória; simulação RTL aritmética e load/store passa e o top sintetiza para 1.969 células genéricas. Ainda faltam controle de PC/flush no RTL e implementação delay-robust. | Todos os componentes usados no caminho principal sintetizáveis e exercitados no RTL real. |
-| COMP-04 | P1 | Código | Adicionar fuzzing, geração aleatória de grafos/programas e testes de mutação. | Bugs injetados são detectados e cobertura é reportada. |
+| COMP-04 | P1 | Código | Adicionar fuzzing, geração aleatória de grafos/programas e testes de mutação. **Em andamento:** 200 programas aritméticos determinísticos com round-trip/diferencial e três mutantes semânticos são reproduzidos com seed e cobertura; faltam topologias aleatórias, memória e controle. | Bugs injetados são detectados e cobertura é reportada. |
 | COMP-05 | P1 | Prova | Garantir alinhamento entre obrigação, SVA, simulador, relatório e origem. | Teste automático de rastreabilidade para toda obrigação. |
 
 ## C. Verificação formal

@@ -33,7 +33,7 @@ alegação correspondente.
 |---|---|---|---|---|
 | COMP-01 | P0 | Prova | Provar que lowering fonte → TNet preserva a semântica. | Prova de refinamento para o núcleo e testes diferenciais automatizados. |
 | COMP-02 | P0 | Prova | Provar TNet → RTL, não apenas comparar observáveis em simulação. | Equivalência formal ou prova composicional dos componentes gerados. |
-| COMP-03 | P1 | Código | Substituir shells/bridges comportamentais por RTL assíncrono completo. | Todos os componentes usados no caminho principal sintetizáveis e exercitados no RTL real. |
+| COMP-03 | P1 | Código | Substituir shells/bridges comportamentais por RTL assíncrono completo. **Em andamento:** interfaces de handshake são portas observáveis e layouts TestCPU de 59 bits têm round-trip executável; merge sintetiza para lógica real, mas decode/execute/serviços TestCPU ainda não possuem datapath RTL e o top continua com zero células. | Todos os componentes usados no caminho principal sintetizáveis e exercitados no RTL real. |
 | COMP-04 | P1 | Código | Adicionar fuzzing, geração aleatória de grafos/programas e testes de mutação. | Bugs injetados são detectados e cobertura é reportada. |
 | COMP-05 | P1 | Prova | Garantir alinhamento entre obrigação, SVA, simulador, relatório e origem. | Teste automático de rastreabilidade para toda obrigação. |
 

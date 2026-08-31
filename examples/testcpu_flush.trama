@@ -1,7 +1,7 @@
-type Instr = {}
-type DecodedInstr = {}
-type Operands = {}
-type ExecResult = {}
+type Instr = { op: UInt<4>, rd: UInt<5>, rs1: UInt<5>, rs2: UInt<5>, imm: SInt<32>, target: UInt<8> }
+type DecodedInstr = { op: UInt<4>, rd: UInt<5>, rs1: UInt<5>, rs2: UInt<5>, imm: SInt<32>, target: UInt<8> }
+type Operands = { op: UInt<4>, rd: UInt<5>, lhs: UInt<32>, rhs: UInt<32>, imm: SInt<32>, target: UInt<8> }
+type ExecResult = { rd: UInt<5>, value: UInt<32> }
 
 fn testcpu(instrs: Stream<Instr>) -> Stream<Ack> {
   instrs

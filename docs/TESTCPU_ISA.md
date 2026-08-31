@@ -16,6 +16,16 @@ operands from the committed `RegFile`, executes the ALU or memory operation,
 tags the result speculative, commits it in order, and writes the committed
 effect back to the RegFile or MemoryService.
 
+The RTL boundary has a canonical 59-bit packed representation. From least to
+most significant bit it contains `op[3:0]`, `rd[4:0]`, `rs1[4:0]`,
+`rs2[4:0]`, `imm[31:0]`, and `target[7:0]`. Load uses `rs1` as `base`; Store
+uses `rs1` as `base` and `rs2` as `rs`; its immediate is the offset. The opcode
+numbers are defined by `trama.testcpu_layout.TESTCPU_OPCODE`. Packing and
+unpacking are executable and every public TestCPU fixture is round-trip tested.
+The source records now carry this layout instead of zero-width placeholder
+records, but the generated asynchronous decode/execute datapath is still a
+pending backend step.
+
 ## Register Model
 
 TestCPU has 32 architectural registers, numbered `0..31`.

@@ -33,6 +33,7 @@ from .synthesis import (
 from .synchronous_baseline import evaluate_synchronous_baseline, emit_synchronous_testcpu_rtl, emit_synchronous_testcpu_tb, emit_synchronous_yosys_script, write_synchronous_baseline_json
 from .testcpu_rtl import emit_testcpu_request_testbench
 from .token_accounting import token_accounting_for_graph, write_token_accounting_json
+from .traceability import build_traceability_matrix, write_traceability_matrix
 from .toolchain import discover_toolchain, render_toolchain_summary, write_toolchain_report
 
 
@@ -331,7 +332,16 @@ def main(argv: list[str] | None = None) -> int:
                 post_synth_equivalence,
             )
 
-    (out_dir / "report.txt").write_text(emit_report(graph, report), encoding="utf-8")
+    report_text = emit_report(graph, report)
+    (out_dir / "report.txt").write_text(report_text, encoding="utf-8")
+    traceability = build_traceability_matrix(
+        graph,
+        report_text,
+        emit_sva(graph),
+        simulation.to_dict() if simulation is not None else None,
+        formal_result,
+    )
+    write_traceability_matrix(out_dir / "traceability.json", traceability)
 
     print(f"compiled {graph.name} -> {out_dir}")
     print(f"nodes: {len(graph.nodes)}, channels: {len(graph.channels)}")

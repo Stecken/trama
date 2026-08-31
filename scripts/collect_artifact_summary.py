@@ -24,6 +24,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     graph_invariants_path = build_dir / "testcpu" / "graph_invariants.json"
     comparison_path = build_dir / "testcpu_comparison.json"
     fuzz_path = build_dir / "testcpu_fuzz.json"
+    traceability_path = build_dir / "testcpu" / "traceability.json"
 
     simulation = read_json(simulation_path) or {}
     energy = read_json(energy_path) or {}
@@ -35,6 +36,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     graph_invariants = read_json(graph_invariants_path) or {}
     comparison = read_json(comparison_path) or {}
     fuzz = read_json(fuzz_path) or {}
+    traceability = read_json(traceability_path) or {}
     graph_invariant_summary = graph_invariants.get("summary") or {}
     formal_coverage = formal.get("formal_coverage") or {}
     formal_completeness = formal.get("formal_completeness") or {}
@@ -139,6 +141,14 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "mutations_detected": fuzz.get("mutations_detected"),
             "mutations_total": fuzz.get("mutations_total"),
         },
+        "traceability": {
+            "path": str(traceability_path),
+            "exists": traceability_path.exists(),
+            "status": traceability.get("status"),
+            "total": (traceability.get("summary") or {}).get("total"),
+            "aligned": (traceability.get("summary") or {}).get("aligned"),
+            "misaligned": (traceability.get("summary") or {}).get("misaligned"),
+        },
         "artifact_paths": {
             "simulation_json": str(simulation_path),
             "testcpu_report": str(build_dir / "testcpu" / "report.txt"),
@@ -158,6 +168,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "comparison_json": str(comparison_path),
             "comparison_markdown": str(build_dir / "testcpu_comparison.md"),
             "fuzz_json": str(fuzz_path),
+            "traceability_json": str(traceability_path),
         },
     }
 
@@ -172,6 +183,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
     graph_invariants = summary["graph_invariants"]
     comparison = summary["comparison"]
     fuzz = summary["fuzzing"]
+    traceability = summary["traceability"]
     lines = [
         "# TRAMA TestCPU Artifact Summary",
         "",
@@ -208,6 +220,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- better-than-current-methods supported: `{comparison.get('better_than_current_methods_supported')}`",
         f"- differential fuzzing: `{fuzz.get('status')}` ({fuzz.get('cases')} cases, seed `{fuzz.get('seed')}`)",
         f"- semantic mutations detected: `{fuzz.get('mutations_detected')}/{fuzz.get('mutations_total')}`",
+        f"- obligation traceability: `{traceability.get('status')}` ({traceability.get('aligned')}/{traceability.get('total')} aligned)",
         "",
         "## Artifact Paths",
         "",

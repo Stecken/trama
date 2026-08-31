@@ -123,6 +123,10 @@ class ArtifactReleaseTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
+            (build / "testcpu" / "traceability.json").write_text(
+                json.dumps({"status": "passed", "summary": {"total": 42, "aligned": 42, "misaligned": 0}}),
+                encoding="utf-8",
+            )
 
             summary = module.collect_summary(build)
             json_path, md_path = module.write_summary(summary, build)
@@ -148,6 +152,7 @@ class ArtifactReleaseTests(unittest.TestCase):
             self.assertTrue(summary["formal"]["all_runnable_local_sby_passed"])
             self.assertEqual(summary["graph_invariants"]["status"], "passed")
             self.assertEqual(summary["graph_invariants"]["passed_checks"], 10)
+            self.assertEqual(summary["traceability"]["aligned"], 42)
             self.assertIn("simulation_json", summary["artifact_paths"])
             self.assertIn("graph_invariants_json", summary["artifact_paths"])
 

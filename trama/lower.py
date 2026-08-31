@@ -121,6 +121,9 @@ def lower_program(program: Program, entry: str | None = None) -> Graph:
     )
     builder.connect(current, output_node.id, "in")
     graph = builder.graph()
+    for node in graph.nodes:
+        node.metadata.setdefault("source_file", program.filename)
+        node.metadata.setdefault("source_span", list(function.source_span))
     validate_effects_and_services(graph)
     validate_linear_stream_usage(graph)
     return graph

@@ -70,6 +70,12 @@ word becomes visible and when each output has room to accept a transfer.
 Physical arbitration of concurrent requests needs a characterized
 mutual-exclusion element.
 
+In the directed test, a fair merge reserves a lone right request. The left
+request arrives before the consumer acknowledges, and the right word is still
+transferred first. Scheduling a fresh TNet choice at acknowledgment would see
+both requests and choose the left word. A composition has to account for the
+earlier reservation and its downstream capacity.
+
 ## Executed evidence
 
 - `scripts/check_async_graph_refinement.py` generates reproducible graph and
@@ -94,6 +100,15 @@ mutual-exclusion element.
   and the return phase under all three policies. The environment follows the
   four-phase protocol after initial reset and changes only between settled
   observations.
+- `formal/async_merge_fifo.sby` composes a depth-one FIFO on each side of a
+  fair merge, with two input FIFOs and one output FIFO. PDR proves that every
+  output offer matches the oldest accepted word of its tagged input and that
+  at most three accepted words are outstanding. The harness covers saturation
+  and draining after transfers from both inputs. It checks one arbitrary
+  payload bit and the source tag. Request, acknowledgment, and selection are
+  independent of payload bits, so projecting a wider word onto any payload
+  bit and its tag preserves the handshake trace and would expose a mismatch
+  in that bit.
 - `formal/scalar_dataflow.sby` proves the generated scalar composition. The
   [OpenROAD workflow](tooling/OPENROAD_EDA.md) records extracted timing and
   layout checks for that circuit.

@@ -66,6 +66,8 @@ ARTIFACTS = (
     "build/async_elastic_stage_cover/PASS",
     "build/async_merge2_transaction_prove/PASS",
     "build/async_merge2_transaction_cover/PASS",
+    "build/async_merge_fifo_prove/PASS",
+    "build/async_merge_fifo_cover/PASS",
     "build/async_graph_refinement/report.json",
     "build/transactional_async/elastic.log",
     "build/transactional_async/handshake.log",

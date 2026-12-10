@@ -5,15 +5,24 @@ This is the normative boundary between implemented evidence and future claims.
 | Claim | Current evidence | Status | Missing evidence |
 |---|---|---|---|
 | Source/TNet prototype executes TestCPU | sequential reference, TNet simulation, differential fuzzing | supported | broader language/workloads |
-| Request-edge RTL matches arithmetic and load/store fixtures | real Icarus testbench, full register/memory checks, VCD | supported for listed fixtures | RTL PC/branch/flush control |
+| Request-edge RTL matches arithmetic and load/store fixtures | real Icarus testbench, full register/memory checks, VCD | supported for listed fixtures | global TNet pipeline refinement |
+| Program-driven RTL refines the packed TestCPU ISA at request edges | k-induction over PC, termination flag, redirects, 32 registers and both memories, plus a mixed-program VCD | supported under the [program-core assumptions](FORMAL_COMPLETENESS_PLAN.md#program-driven-rtl-induction) | composition with the TNet pipeline and its speculative tokens |
+| TNet and program-driven RTL agree at instruction retirement | exact PC, opcode, redirects and register/memory write comparison in three fixtures, with TNet fetch-ID evidence for canceled tokens | supported for the branch, flush and mixed fixtures | proof for arbitrary TNet pipelines and hardware speculation |
+| TestCPU TNet commits in fetch order and never commits a canceled fetch | induction over the executed commit-window rules, with arbitrary identity and redirect inputs | supported for every reachable state of the TestCPU simulator's single-issue pipeline | compositional ISA equivalence and hardware speculation |
 | Synchronous baseline is functionally equivalent | internal PC, branches, memory, state checks, VCD and synthesis | supported for public fixtures | independent external baseline review |
-| Generated RTL is synthesizable | Yosys reports nonzero generic cells for both TestCPU implementations | preliminary | common technology mapping and P&R |
+| Generated scalar dataflow refines its TNet transaction semantics | exhaustive byte-level TNet regression and formal data and handshake assertions for filter, fork, maps and join | supported for the published graph | arbitrary graph topologies and the other operators |
+| Generated deterministic asynchronous graphs preserve completed output traces | compositional sequence argument, actual RTL and Yosys netlist observations, and event-model proof for an elastic stage | supported for the [stated operators and assumptions](ASYNC_BACKEND_REFINEMENT.md) | scheduling and capacity refinement, shared services and the full TestCPU |
+| Generated and hand-written RTL can be routed | bundled-data scalar circuit and TestCPU request core have GDS, extracted interconnect and routed netlists | supported for these layouts | remaining generated operators and physical constraints |
 | Local bounded protocol properties hold | pinned Docker formal runs local harnesses with no failed assertions | supported locally/bounded | end-to-end refinement and liveness |
 | Full TestCPU correctness is proven | report-only obligations remain | not supported | FORM-02 through FORM-07 |
-| Physical asynchronous timing/metastability is safe | no signoff reports | not supported | PHY-01 through PHY-05 |
-| TRAMA uses less energy or is better than current methods | comparison matrix rejects incompatible metrics | not supported | common-library timing/power, benchmark suite, statistics |
+| Bundled-data timing holds for the routed scalar circuit | extracted Nangate45 STA, SDF simulation over 256 words, and separate Sky130HD DRC/LVS | supported for the tested circuit and corners | general asynchronous timing and metastability |
+| Gated issue affects energy in a matched implementation | OpenSTA Liberty and VCD power with routed Nangate45 parasitics and three issue rates | estimated for the paired issue mechanisms | full programmable CPU comparison, calibration and statistics |
+| TRAMA uses less energy or is better than current methods | comparison matrix rejects incompatible metrics | not supported | full matched CPU study and evaluation protocol guardrails |
 | Silicon-ready or production-ready | no tapeout or physical prototype | not supported | full physical validation and measured hardware |
 
 The machine-readable verdict is `build/testcpu_comparison.json`. If it says
 `inconclusive_physical_comparison`, no cell-count ratio, abstract energy ratio,
 or VCD-toggle ratio may be presented as superiority.
+
+The separately scoped [OpenROAD experiment](tooling/OPENROAD_EDA.md) produces
+`build/openroad/evidence.json`.

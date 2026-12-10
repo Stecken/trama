@@ -13,3 +13,9 @@ services:
       TMP: /tmp
       TEMP: /tmp
       TMPDIR: /tmp
+  physical:
+    image: openroad/orfs@sha256:c242a3ebec92678171c18912db989be5d3777c85bd842308c4f62dc114ab7782
+    working_dir: /workspace
+    volumes:
+      - .:/workspace:ro
+      - ./build/openroad:/work

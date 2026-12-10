@@ -1,0 +1,5 @@
+create_clock -name issue -period 50 [get_ports instr_req]
+set_input_delay -clock issue -max 4 [get_ports {instr_data[*] ack_ack reset_n}]
+set_input_delay -clock issue -min 1 [get_ports {instr_data[*] ack_ack reset_n}]
+set_output_delay -clock issue -max 4 [all_outputs]
+set_output_delay -clock issue -min 1 [all_outputs]

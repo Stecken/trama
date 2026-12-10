@@ -59,6 +59,16 @@ run_step "TestCPU flush simulation" \
 
 run_step "TestCPU program-driven flush RTL" bash scripts/run_testcpu_program_rtl.sh build/testcpu_flush
 
+run_step "TestCPU mixed pipeline simulation" \
+  python3 -m trama examples/testcpu_load_store.trama \
+    --simulate examples/testcpu_mixed.inputs.json \
+    --sync-baseline \
+    -o build/testcpu_mixed
+
+run_step "TestCPU program-driven mixed RTL" bash scripts/run_testcpu_program_rtl.sh build/testcpu_mixed
+
+run_step "TestCPU synchronous mixed RTL" bash scripts/run_sync_baseline_eda.sh build/testcpu_mixed
+
 run_step "TestCPU arithmetic RTL formal proof" bash scripts/run_testcpu_alu_formal.sh
 
 run_step "TestCPU instruction-step RTL formal proof" bash scripts/run_testcpu_step_formal.sh
@@ -69,9 +79,27 @@ run_step "TestCPU memory transition proof" bash scripts/run_testcpu_memory_forma
 
 run_step "TestCPU control/flush proof" bash scripts/run_testcpu_control_formal.sh
 
+run_step "TestCPU mixed-program proof and reachability" bash scripts/run_testcpu_program_formal.sh
+
+run_step "TestCPU TNet commit and cancellation induction" python3 scripts/check_testcpu_commit_induction.py
+
 run_step "bounded async progress/fairness proof" bash scripts/run_async_progress_formal.sh
 
+run_step "closed marked-graph liveness theorem" python3 scripts/check_marked_progress.py
+
+run_step "scalar dataflow compilation" python3 -m trama compile examples/scalar_dataflow.trama --entry scalar_dataflow -o build/scalar_dataflow
+
+run_step "scalar dataflow TNet/RTL refinement" sby -f -d build/scalar_dataflow_formal formal/scalar_dataflow.sby
+
 run_step "bundled-data protocol proof" bash scripts/run_bundled_data_formal.sh
+
+run_step "elastic stage event safety and reachability" \
+  sby -f --prefix build/async_elastic_stage formal/async_elastic_stage.sby
+
+run_step "async FIFO and handshake RTL" bash scripts/run_transactional_async_rtl.sh
+
+run_step "generated asynchronous RTL and synthesized graph equivalence" \
+  python3 scripts/check_async_graph_refinement.py
 
 run_step "TNet to request-edge RTL refinement" python3 scripts/check_tnet_rtl_refinement.py
 
@@ -97,11 +125,17 @@ run_step "TestCPU synchronous baseline" \
 run_step "TestCPU synchronous baseline EDA" \
   bash scripts/run_sync_baseline_eda.sh build/testcpu_baseline
 
-run_step "TestCPU HDL equivalence" \
+run_step "TestCPU synchronous FPGA mapped and routed equivalence" \
+  bash scripts/run_sync_baseline_fpga.sh build/testcpu_baseline
+
+run_step "TestCPU programmable FPGA fit measurement" python3 scripts/check_testcpu_program_fpga.py
+
+run_step "TestCPU programmable ECP5 route and mapped equivalence" bash scripts/run_testcpu_program_ecp5.sh
+
+run_step "TestCPU request-stream HDL equivalence" \
   python3 -m trama examples/testcpu.trama \
     --simulate examples/testcpu.inputs.json \
-    --hdl-sim \
-    --equivalence \
+    --require-hdl-sim \
     -o build/testcpu_hdl
 
 run_step "TestCPU Yosys synthesis" \

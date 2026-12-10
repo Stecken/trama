@@ -19,6 +19,11 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     baseline_path = build_dir / "testcpu_baseline" / "sync_baseline.json"
     baseline_stats_path = build_dir / "testcpu_baseline" / "sync_baseline_stats.json"
     baseline_fpga_path = build_dir / "testcpu_baseline" / "sync_baseline_fpga_report.json"
+    baseline_fpga_log = baseline_fpga_path.with_name("sync_baseline_fpga_equivalence.log")
+    baseline_fpga_vcd = baseline_fpga_path.with_name("sync_baseline_fpga_equivalence.vcd")
+    program_fpga_path = build_dir / "testcpu_program_fpga" / "fit.json"
+    program_ecp5_path = build_dir / "testcpu_program_ecp5" / "route.json"
+    program_ecp5_log = program_ecp5_path.with_name("gate_equivalence.log")
     equivalence_path = build_dir / "testcpu_hdl" / "equivalence.json"
     synthesis_path = build_dir / "testcpu_synth" / "asic" / "reports" / "synthesis.json"
     formal_path = build_dir / "testcpu_formal" / "formal.json"
@@ -29,6 +34,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     refinement_path = build_dir / "source_tnet_refinement.json"
     rtl_result_path = build_dir / "testcpu" / "testcpu_request_result.json"
     rtl_refinement_path = build_dir / "tnet_rtl_refinement.json"
+    tnet_commit_proof_path = build_dir / "testcpu_tnet_commit_proof.json"
     alu_formal_pass_path = build_dir / "testcpu_alu_formal" / "PASS"
     step_formal_pass_path = build_dir / "testcpu_step_formal" / "PASS"
     arch_state_formal_pass_path = build_dir / "testcpu_arch_state_formal" / "PASS"
@@ -50,6 +56,19 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     baseline = read_json(baseline_path) or {}
     baseline_stats = read_json(baseline_stats_path) or {}
     baseline_fpga = read_json(baseline_fpga_path) or {}
+    program_fpga = read_json(program_fpga_path) or {}
+    program_ecp5 = read_json(program_ecp5_path) or {}
+    ecp5_netlist = read_json(program_ecp5_path.with_name("core.json")) or {}
+    ecp5_cells = ecp5_netlist.get("modules", {}).get("testcpu_program_core", {}).get("cells", {})
+    ecp5_ram_names = [name for name, cell in ecp5_cells.items() if cell.get("type") == "TRELLIS_DPR16X4"]
+    ecp5_instruction_ram = sum(name.startswith("imem.") for name in ecp5_ram_names)
+    ecp5_data_ram = sum(name.startswith("state.memory.words.") for name in ecp5_ram_names)
+    baseline_fpga_equivalent = (
+        baseline_fpga_vcd.is_file() and baseline_fpga_vcd.stat().st_size > 0
+        and baseline_fpga_log.is_file()
+        and any(line.startswith("SYNC_BASELINE_FPGA_EQUIVALENCE_PASS ")
+                for line in baseline_fpga_log.read_text(encoding="utf-8").splitlines())
+    )
     equivalence = read_json(equivalence_path) or {}
     synthesis = read_json(synthesis_path) or {}
     formal = read_json(formal_path) or {}
@@ -60,6 +79,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
     refinement = read_json(refinement_path) or {}
     rtl_result = read_json(rtl_result_path) or {}
     rtl_refinement = read_json(rtl_refinement_path) or {}
+    tnet_commit_proof = read_json(tnet_commit_proof_path) or {}
     branch_program = read_json(branch_program_path) or {}
     flush_program = read_json(flush_program_path) or {}
     program_synth = read_json(program_synth_path) or {}
@@ -116,6 +136,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "fpga_logic_cells_used": ((baseline_fpga.get("utilization") or {}).get("ICESTORM_LC") or {}).get("used"),
             "fpga_logic_cells_available": ((baseline_fpga.get("utilization") or {}).get("ICESTORM_LC") or {}).get("available"),
             "fpga_fmax_mhz": next((item.get("achieved") for item in (baseline_fpga.get("fmax") or {}).values()), None),
+            "fpga_functional_equivalence": "passed" if baseline_fpga_equivalent else "missing_or_failed",
         },
         "hdl_equivalence": {
             "path": str(equivalence_path),
@@ -214,6 +235,8 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "architectural_state_formal_pass": arch_state_formal_pass_path.exists(),
             "memory_formal_pass": memory_formal_pass_path.exists(),
             "control_formal_pass": control_formal_pass_path.exists(),
+            "program_core_refinement": rtl_refinement.get("program_core_refinement", {}),
+            "pipeline_rtl_refinement": rtl_refinement.get("pipeline_rtl_refinement", {}),
             "branch_program_rtl_status": branch_program.get("status"),
             "flush_program_rtl_status": flush_program.get("status"),
             "program_synthesis_cells": program_synth_design.get("num_cells"),
@@ -221,7 +244,22 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "async_progress_formal_pass": async_progress_pass_path.exists(),
             "bundled_data_formal_pass": bundled_data_pass_path.exists(),
         },
+        "tnet_commit_proof": tnet_commit_proof,
         "physical_contracts": {
+            "program_fpga_fit": program_fpga,
+            "program_ecp5": {
+                "timing_mhz": program_ecp5.get("fmax", {}),
+                "utilization": program_ecp5.get("utilization", {}),
+                "distributed_ram_by_memory": {
+                    "instruction_memory": ecp5_instruction_ram,
+                    "data_memory": ecp5_data_ram,
+                    "unattributed": len(ecp5_ram_names) - ecp5_instruction_ram - ecp5_data_ram,
+                } if ecp5_cells else {},
+                "mapped_equivalence_passed": program_ecp5_log.is_file() and any(
+                    line.startswith("TESTCPU_ECP5_GATE_EQUIVALENCE_PASS ")
+                    for line in program_ecp5_log.read_text(encoding="utf-8").splitlines()
+                ),
+            },
             "bundled_data_formal_pass": bundled_data_pass_path.exists(),
             "reset_recovery_status": reset_recovery.get("status"),
             "reset_recovery_claim": reset_recovery.get("claim"),
@@ -242,6 +280,10 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "sync_baseline_vcd": str(build_dir / "testcpu_baseline" / "sync_baseline.vcd"),
             "sync_baseline_fpga_report": str(baseline_fpga_path),
             "sync_baseline_fpga_bitstream": str(build_dir / "testcpu_baseline" / "sync_baseline_fpga.bin"),
+            "sync_baseline_fpga_equivalence_vcd": str(baseline_fpga_vcd),
+            "testcpu_program_fpga_fit": str(program_fpga_path),
+            "testcpu_program_ecp5_route": str(program_ecp5_path),
+            "testcpu_program_ecp5_equivalence_vcd": str(program_ecp5_path.with_name("gate_equivalence.vcd")),
             "testcpu_request_vcd": str(build_dir / "testcpu" / "testcpu_request.vcd"),
             "testcpu_request_tb": str(build_dir / "testcpu" / "testcpu_request_tb.sv"),
             "testcpu_request_result_json": str(rtl_result_path),
@@ -255,6 +297,7 @@ def collect_summary(build_dir: Path = Path("build")) -> dict[str, Any]:
             "reproduction_manifest_json": str(build_dir / "reproduction_manifest.json"),
             "source_tnet_refinement_json": str(refinement_path),
             "tnet_rtl_refinement_json": str(rtl_refinement_path),
+            "testcpu_tnet_commit_proof_json": str(tnet_commit_proof_path),
             "testcpu_alu_formal_pass": str(alu_formal_pass_path),
             "testcpu_step_formal_pass": str(step_formal_pass_path),
             "testcpu_arch_state_formal_pass": str(arch_state_formal_pass_path),
@@ -287,7 +330,14 @@ def render_markdown(summary: dict[str, Any]) -> str:
     traceability = summary["traceability"]
     refinement = summary["source_tnet_refinement"]
     rtl_refinement = summary["tnet_rtl_refinement"]
+    program_proof = rtl_refinement["program_core_refinement"]
+    pipeline_comparison = rtl_refinement["pipeline_rtl_refinement"]
+    tnet_commit_proof = summary.get("tnet_commit_proof", {})
     physical = summary["physical_contracts"]
+    program_fit = physical.get("program_fpga_fit", {})
+    program_fpga_cells = program_fit.get("utilization", {}).get("ICESTORM_LC", {})
+    program_ecp5 = physical.get("program_ecp5", {})
+    ecp5_ram = program_ecp5.get("utilization", {}).get("TRELLIS_RAMW", {}).get("used")
     lines = [
         "# TRAMA TestCPU Artifact Summary",
         "",
@@ -305,6 +355,9 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- synchronous FPGA place/route: `{baseline.get('fpga_report_exists')}`",
         f"- synchronous FPGA logic cells: `{baseline.get('fpga_logic_cells_used')}/{baseline.get('fpga_logic_cells_available')}`",
         f"- synchronous FPGA achieved fmax: `{baseline.get('fpga_fmax_mhz')}` MHz",
+        f"- synchronous FPGA mapped/routed functional equivalence: `{baseline.get('fpga_functional_equivalence')}`",
+        f"- programmable FPGA fit: `{program_fit.get('status')}` ({program_fpga_cells.get('used')}/{program_fpga_cells.get('available')} logic cells)",
+        f"- programmable ECP5 mapped equivalence: `{program_ecp5.get('mapped_equivalence_passed')}` ({ecp5_ram} distributed RAM cells)",
         f"- HDL equivalence status: `{hdl.get('status')}`",
         f"- HDL equivalence match: `{hdl.get('match')}`",
         f"- synthesis status: `{synthesis.get('status')}`",
@@ -338,6 +391,9 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- architectural RegFile induction proof: `{rtl_refinement.get('architectural_state_formal_pass')}`",
         f"- architectural memory induction proof: `{rtl_refinement.get('memory_formal_pass')}`",
         f"- control/flush formal proof: `{rtl_refinement.get('control_formal_pass')}`",
+        f"- mixed-program RTL refinement and reachability: `{program_proof.get('status')}`",
+        f"- TNet/RTL retirement and prefetch cancellation: `{pipeline_comparison.get('status')}` ({len(pipeline_comparison.get('cases', {}))} fixtures)",
+        f"- TNet commit and cancellation induction: `{tnet_commit_proof.get('status')}` ({tnet_commit_proof.get('inductive_states_checked')} abstract states)",
         f"- program-driven branch RTL: `{rtl_refinement.get('branch_program_rtl_status')}`",
         f"- program-driven flush RTL: `{rtl_refinement.get('flush_program_rtl_status')}`",
         f"- program-driven generic synthesis cells: `{rtl_refinement.get('program_synthesis_cells')}`",

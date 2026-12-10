@@ -88,9 +88,10 @@ python3 -m trama examples/testcpu.trama \
 
 python3 -m trama examples/testcpu.trama \
   --simulate examples/testcpu.inputs.json \
-  --hdl-sim \
-  --equivalence \
+  --require-hdl-sim \
   -o build/testcpu_hdl
+
+python3 scripts/check_async_graph_refinement.py
 
 python3 -m trama examples/testcpu.trama \
   --asic-flow \

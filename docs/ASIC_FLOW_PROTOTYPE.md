@@ -1,5 +1,8 @@
 # TRAMA v1.2 ASIC Flow Prototype
 
+For the current routed flow with OpenROAD, see the
+[OpenROAD physical validation workflow](tooling/OPENROAD_EDA.md).
+
 TRAMA v1.2 adds a reproducible ASIC-flow packaging path for generated asynchronous HDL. The flow prototype gathers the generated top module, asynchronous component library, property monitors, testbench templates, constraints, and flow configuration into a single project directory suitable for synthesis experiments.
 
 This is not a tapeout claim. The v1.2 flow is a packaging and optional tool-invocation layer with explicit timing assumptions and honest pass/skip/fail reporting.

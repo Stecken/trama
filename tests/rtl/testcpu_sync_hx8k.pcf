@@ -1,0 +1,12 @@
+set_io clk A1
+set_io reset_n A10
+set_io start A11
+set_io done A15
+set_io checksum[0] A16
+set_io checksum[1] A2
+set_io checksum[2] A5
+set_io checksum[3] A6
+set_io checksum[4] A7
+set_io checksum[5] A9
+set_io checksum[6] B1
+set_io checksum[7] B10

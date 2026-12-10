@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.parse_yosys_stats import parse_stats
 from trama.cli import main
 
 
@@ -12,6 +13,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class SynchronousBaselineTests(unittest.TestCase):
+    def test_synthesis_stats_support_current_and_legacy_yosys_formats(self) -> None:
+        for stats in (
+            "  12 wires\n  32 wire bits\n  3 cells\n  3 $_DFFE_PP_\n",
+            "  Number of wires: 12\n  Number of wire bits: 32\n  Number of cells: 3\n  $_DFFE_PP_ 3\n",
+        ):
+            report = parse_stats(stats)
+            self.assertEqual(report["status"], "parsed")
+            self.assertEqual((report["wires"], report["wire_bits"], report["cells"]), (12, 32, 3))
+            self.assertEqual(report["cell_types"], {"$_DFFE_PP_": 3})
+        self.assertEqual(parse_stats("")["status"], "incomplete")
+
     def _compile_baseline(self, fixture: str) -> tuple[Path, tempfile.TemporaryDirectory[str]]:
         tmp = tempfile.TemporaryDirectory()
         out_dir = Path(tmp.name) / "baseline"

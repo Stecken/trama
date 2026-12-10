@@ -1,0 +1,5 @@
+create_clock -name source -period 50 [get_ports clk]
+set_input_delay -clock source -max 4 [get_ports {issue_enable instr_data[*] register_probe_index[*] memory_probe_index[*] reset_n}]
+set_input_delay -clock source -min 1 [get_ports {issue_enable instr_data[*] register_probe_index[*] memory_probe_index[*] reset_n}]
+set_output_delay -clock source -max 4 [all_outputs]
+set_output_delay -clock source -min 1 [all_outputs]

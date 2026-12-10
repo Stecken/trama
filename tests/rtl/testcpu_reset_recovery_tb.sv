@@ -9,8 +9,9 @@ module tb_testcpu_reset_recovery;
   wire [31:0] r1, r2, r3;
 
   testcpu_request_core dut(
-    reset_n, instr_data, instr_req, instr_ack,
-    ack_data, ack_req, ack_ack, r1, r2, r3
+    .reset_n(reset_n), .instr_data(instr_data), .instr_req(instr_req), .instr_ack(instr_ack),
+    .ack_data(ack_data), .ack_req(ack_req), .ack_ack(ack_ack),
+    .debug_r1(r1), .debug_r2(r2), .debug_r3(r3)
   );
 
   task issue_mov_r1;

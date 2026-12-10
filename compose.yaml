@@ -10,6 +10,9 @@ services:
     environment:
       TRAMA_EDA_BACKEND: native
       TRAMA_EDA_TMPDIR: /tmp
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /workspace
       TMP: /tmp
       TEMP: /tmp
       TMPDIR: /tmp

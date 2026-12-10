@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+from . import __version__
 from .activity import ActivityError, evaluate_activity, write_activity_json
 from .analysis import analyze_graph
 from .asic_flow import run_asic_flow, write_asic_flow_json
@@ -48,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
         compile_source_mode = True
         argv = argv[1:]
     parser = argparse.ArgumentParser(prog="trama", description="TRAMA prototype compiler")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("source", nargs="?", help="Path to a .trama source file")
     parser.add_argument("--entry", help="Entry function to compile")
     parser.add_argument("--doctor", action="store_true", help="Inspect the local EDA toolchain and exit")

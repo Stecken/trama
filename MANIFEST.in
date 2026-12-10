@@ -1,0 +1,8 @@
+include README.md SPEC.md CHANGELOG.md CONTRIBUTING.md compose.yaml
+recursive-include constraints *.sdc
+recursive-include docker Dockerfile
+recursive-include docs *.md
+recursive-include examples *.trama *.json
+recursive-include formal *.sv *.sby
+recursive-include scripts *.py *.sh *.tcl *.ys
+recursive-include tests *.py *.sv *.pcf

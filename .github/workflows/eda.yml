@@ -1,0 +1,27 @@
+name: EDA reproduction
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: docker compose build eda
+      - run: docker compose run --rm eda bash scripts/reproduce_testcpu.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trama-reproduction
+          path: |
+            build/artifact_summary.json
+            build/artifact_summary.md
+            build/reproduction_manifest.json
+            build/async_graph_refinement/report.json
+          if-no-files-found: error

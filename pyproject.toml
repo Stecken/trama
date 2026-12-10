@@ -1,15 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "trama"
-version = "2.11.0"
-description = "Prototype compiler for Typed Resource Asynchronous Mesh Architecture"
+dynamic = ["version"]
+description = "Research compiler and verification tooling for typed asynchronous token flow"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
 
 [project.scripts]
 trama = "trama.cli:main"
 
+[project.urls]
+Repository = "https://github.com/Stecken/trama"
+Issues = "https://github.com/Stecken/trama/issues"
+Changelog = "https://github.com/Stecken/trama/blob/main/CHANGELOG.md"
+
 [tool.setuptools]
 packages = ["trama"]
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = {attr = "trama.__version__"}
 
 [tool.setuptools.package-data]
 trama = ["rtl/*.sv"]

@@ -31,7 +31,10 @@ transaction is accepted.
 1. A scalar map gives one output for each input, with the same order and the
    declared result width. A filter admits the same subsequence as its predicate.
    Route sends each input to one destination according to the same predicate.
-   Drop contributes the empty sequence.
+   Drop contributes the empty sequence. Unsigned maps support expressions composed
+   of `+`, `-`, `*`, `&`, `|`, `^`, the input, and representable integer literals.
+   Induction over the expression gives the same low bits in TNet and RTL because
+   every supported operator preserves equality modulo the declared width.
 2. A fork sends one copy to each arm. Its acknowledgment advances once both
    consumers have advanced. It returns low once both acknowledge signals are
    low. A rendezvous raises request after all input words are present and
@@ -71,6 +74,7 @@ mutual-exclusion element.
 
 - `scripts/check_async_graph_refinement.py` generates reproducible graph and
   fixture cases. It requires both RTL and synthesized-netlist comparisons.
+  Its compound arithmetic and bitwise map case covers all 256 input words.
   The report and per-case transaction logs are in
   `build/async_graph_refinement`.
 - `scripts/run_transactional_async_rtl.sh` drives the elastic FIFO to capacity,

@@ -81,6 +81,12 @@ def workloads(rng: random.Random):
         "  input |> map(fn x => x) |> map(fn x => x >= 128) |> buffer(depth=2)\n}\n"
     ), {"input": words()}
 
+    yield "compound_unsigned_map", (
+        "fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> {\n"
+        "  input |> map(fn x => ((3 - x) * (x + 9)) ^ ((x & 193) | 18))\n"
+        "        |> buffer(depth=2) |> map(fn x => x * x + 1)\n}\n"
+    ), {"input": list(range(256))}
+
 
 def main() -> int:
     results = []

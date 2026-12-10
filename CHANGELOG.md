@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The asynchronous backend synthesizes compound arithmetic and bitwise
+  expressions in unsigned `map` operators with fixed-width results.
+
 ## [2.12.0] — 2026-12-10
 
 ### Added

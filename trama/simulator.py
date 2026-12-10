@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 from .diagnostics import TramaError
 from .model import Channel, Graph, Node
-from .scalar_uint import MAP_OPERATORS, parse_scalar_uint_operation, parse_scalar_uint_pair_operation
+from .scalar_uint import parse_scalar_uint_map, parse_scalar_uint_pair_operation
 from .reference import (
     ReferenceError,
     decode_instruction,
@@ -742,7 +742,7 @@ def _fire_map(
     function_ref = str(node.metadata.get("function", ""))
     operation = None
     if incoming.payload_type == outgoing.payload_type and function_ref not in functions and type(token.value) is int:
-        operation = parse_scalar_uint_operation(function_ref, incoming.payload_type, MAP_OPERATORS)
+        operation = parse_scalar_uint_map(function_ref, incoming.payload_type)
     value = operation.map_value(token.value) if operation is not None else _eval_map(function_ref, token.value, functions)
     out_channel.push(_new_token(state, value))
     return True

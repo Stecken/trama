@@ -56,11 +56,16 @@ produces the same sequence as TNet. This establishes functional trace equality
 for the deterministic fragment under the stated completion and timing contract.
 Buffer capacities and backpressure still affect which executions can complete.
 
-The priority and fair merge hardware holds its grant through acknowledgment
-return. A later request cannot replace the selected input. The directed RTL
-test exercises this case. A general merge proof needs a relation over permitted
-arrival and arbitration schedules. Physical arbitration of concurrent requests
-needs a characterized mutual-exclusion element.
+The local merge relation separates arbitration from transfer. The merge
+reserves one available input according to the TNet policy when its output
+transaction opens. The consumer's acknowledgment propagates to that input
+only. The reservation persists through return to zero, so a later request
+cannot replace it. For `Fair`, an accepted transfer gives the next preference
+to the other port. This relation matches TNet's selection rule at the point
+of reservation. A global proof must still establish when each channel's head
+word becomes visible and when each output has room to accept a transfer.
+Physical arbitration of concurrent requests needs a characterized
+mutual-exclusion element.
 
 ## Executed evidence
 
@@ -77,6 +82,14 @@ needs a characterized mutual-exclusion element.
   The harness gives transitions time to settle between arbitrary legal
   environment decisions. This proof models digital event order and excludes
   physical timing, analog metastability, and delay hazards.
+- `formal/async_merge2_transactional.sby` proves that the 8-bit event model of
+  the generated merge follows an independent reservation contract for
+  `PriorityLeft`, `PriorityRight`, and `Fair`, with arbitrary producer and
+  consumer stalls. ABC PDR proves request, acknowledgment, and payload equality
+  at settled observations. Boolector reaches a fresh tie, a late contender,
+  and the return phase under all three policies. The environment follows the
+  four-phase protocol after initial reset and changes only between settled
+  observations.
 - `formal/scalar_dataflow.sby` proves the generated scalar composition. The
   [OpenROAD workflow](tooling/OPENROAD_EDA.md) records extracted timing and
   layout checks for that circuit.

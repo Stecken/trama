@@ -19,5 +19,6 @@ module testcpu_control(
     endcase
     if (branch_taken) next_pc = target;
   end
-  assign flush = branch_taken && (target != current_pc + 1'b1);
+  wire [8:0] architectural_fallthrough = {1'b0, current_pc} + 9'd1;
+  assign flush = branch_taken && ({1'b0, target} != architectural_fallthrough);
 endmodule

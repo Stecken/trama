@@ -45,6 +45,7 @@ def emit_testcpu_program_testbench(fixture: dict[str, Any]) -> str:
     lines = [
         "module tb_testcpu_program_core;",
         f"reg reset_n=1; reg step_req=0; wire done; wire [7:0] debug_pc; wire [15:0] debug_flush_count; wire [31:0] debug_r1,debug_r2,debug_r3; localparam [8:0] PROGRAM_LENGTH={len(program)};",
+        "reg [7:0] retired_pc, store_word; reg [3:0] retired_op; reg [4:0] retired_rd; reg reg_write, mem_write;",
         "testcpu_program_core dut(reset_n,step_req,PROGRAM_LENGTH,1'b0,1'b0,8'b0,59'b0,done,debug_pc,debug_flush_count,debug_r1,debug_r2,debug_r3);",
         'initial begin $dumpfile("testcpu_program.vcd"); $dumpvars(0,tb_testcpu_program_core); reset_n=0; #2; reset_n=1;',
     ]
@@ -57,10 +58,21 @@ def emit_testcpu_program_testbench(fixture: dict[str, Any]) -> str:
         lines.append(f"dut.state.regs[{int(reg)}]=32'h{int(value) & 0xFFFFFFFF:08x};")
     for address, value in sorted(initial_mem.items(), key=lambda item: int(item[0])):
         lines.append(f"dut.state.memory.words[{int(address) >> 2}]=32'h{int(value) & 0xFFFFFFFF:08x};")
-    for _ in range(int(reference["steps"])):
-        lines.append('#1; $display("TESTCPU_PROGRAM_STEP pc=%0d op=%0d", debug_pc, dut.op); step_req=1; #1; step_req=0; #1;')
+    lines.extend([
+        f"repeat ({int(reference['steps'])}) begin",
+        '  #1; if (done) $fatal(1, "program halted early");',
+        "  retired_pc=debug_pc; retired_op=dut.op; retired_rd=dut.rd;",
+        "  reg_write=dut.state.register_write_enable; mem_write=dut.state.memory_write_enable;",
+        "  store_word=dut.state.memory_address[9:2]; step_req=1; #1;",
+        '  $display("TESTCPU_PROGRAM_STEP pc=%0d op=%0d next_pc=%0d redirects=%0d rw=%0d rd=%0d rv=%0d mw=%0d addr=%0d mv=%0d",',
+        "    retired_pc, retired_op, dut.pc, debug_flush_count, reg_write, retired_rd,",
+        "    reg_write ? dut.state.regs[retired_rd] : 32'd0, mem_write, {store_word, 2'b0},",
+        "    mem_write ? dut.state.memory.words[store_word] : 32'd0);",
+        "  step_req=0; #1;",
+        "end",
+    ])
     lines.append("if (!done) $fatal(1, \"program did not terminate\");")
-    lines.append(f"if (debug_pc !== 8'd{int(reference['final_pc'])}) $fatal(1, \"pc expected={int(reference['final_pc'])} actual=%0d\", debug_pc);")
+    lines.append(f"if (dut.pc !== 9'd{int(reference['final_pc'])}) $fatal(1, \"pc expected={int(reference['final_pc'])} actual=%0d\", dut.pc);")
     for reg, value in reference["registers"].items():
         lines.append(f"if (dut.state.regs[{int(reg)}] !== 32'h{int(value) & 0xFFFFFFFF:08x}) $fatal(1, \"r{reg}\");")
     for address, value in reference["memory"].items():
@@ -68,7 +80,7 @@ def emit_testcpu_program_testbench(fixture: dict[str, Any]) -> str:
     lines.extend(
         [
             '$display("TESTCPU_PROGRAM_RTL_PASS instructions=%0d final_pc=%0d flushes=%0d", '
-            f"{int(reference['steps'])}, debug_pc, debug_flush_count); $finish; end",
+            f"{int(reference['steps'])}, dut.pc, debug_flush_count); $finish; end",
             "endmodule",
             "",
         ]

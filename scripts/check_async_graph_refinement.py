@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import json
+import random
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from trama.cli import main as compile_trama
+
+
+SEED = 20261210
+ROOT = Path("build/async_graph_refinement")
+
+
+def workloads(rng: random.Random):
+    def words() -> list[int]:
+        return [0, 1, 127, 128, 255, *(rng.randrange(256) for _ in range(16))]
+
+    for index, depth in enumerate((1, 2, 3, 6)):
+        yield f"linear_{index}", (
+            f"fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> {{\n"
+            f"  input |> buffer(depth={depth}) |> map(fn x => x - {rng.randrange(1, 64)})\n"
+            f"        |> filter(fn x => x >= {rng.randrange(1, 64)})\n"
+            f"        |> map(fn x => x * {rng.randrange(2, 8)})\n}}\n"
+        ), {"input": words()}
+
+    for index, depth in enumerate((1, 2, 4, 5)):
+        yield f"routed_{index}", (
+            f"fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> {{\n"
+            f"  let (small, large) = route(input, fn x => x <= {rng.randrange(64, 192)})\n"
+            f"  drop(large)\n"
+            f"  small |> delay(init={rng.randrange(256)}) |> buffer(depth={depth})\n"
+            f"        |> map(fn x => x ^ {rng.randrange(256)})\n}}\n"
+        ), {"input": words()}
+
+    for index, depth in enumerate((1, 2, 4, 6)):
+        yield f"forked_{index}", (
+            f"fn trial(input: Stream<UInt<8>>) -> Stream<(UInt<8>, UInt<8>)> {{\n"
+            f"  let (a, b) = fork(input)\n"
+            f"  let left = a |> buffer(depth={depth}) |> map(fn x => x | {rng.randrange(256)})\n"
+            f"  let right = b |> buffer(depth={7 - depth}) |> map(fn x => x & {rng.randrange(256)})\n"
+            f"  zip(left, right)\n}}\n"
+        ), {"input": words()}
+
+    for arity in (2, 3, 4, 12):
+        names = [f"a{index}" for index in range(arity)]
+        params = ", ".join(f"{name}: Stream<UInt<8>>" for name in names)
+        fields = ", ".join("UInt<8>" for _ in names)
+        args = ", ".join(names)
+        yield f"joined_{arity}", (
+            f"fn trial({params}) -> Stream<({fields})> {{ zip({args}) }}\n"
+        ), {name: words() for name in names}
+
+    for indices, form in enumerate((
+        "scan(init=250, fn=fn (s, x) => s + x)",
+        "feedback(init=17, limit=21, fn=fn (s, x) => x - s)",
+        "reduce(size=3, fn=fn (s, x) => s * x)",
+    )):
+        yield f"stateful_{indices}", (
+            f"fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> {{\n"
+            f"  input |> {form} |> buffer(depth=2)\n}}\n"
+        ), {"input": words()}
+
+    for size in (1, 3):
+        fields = ", ".join("UInt<8>" for _ in range(size))
+        yield f"window_{size}", (
+            f"fn trial(input: Stream<UInt<8>>) -> Stream<({fields})> {{\n"
+            f"  input |> window(size={size})\n}}\n"
+        ), {"input": words()}
+
+    yield "counter_effect", (
+        "fn trial(input: Stream<UInt<32>>, count: Counter) -> Stream<UInt<32>> {\n"
+        "  input |> map_effect(fn x => count.inc(x)) |> buffer(depth=2)\n}\n"
+    ), {"input": [2, 0, 1, 0xFFFFFFFF], "services": {"count": {"initial": 0xFFFFFFFF}}}
+
+    yield "boolean_map", (
+        "fn trial(input: Stream<UInt<8>>) -> Stream<Bool> {\n"
+        "  input |> map(fn x => x) |> map(fn x => x >= 128) |> buffer(depth=2)\n}\n"
+    ), {"input": words()}
+
+
+def main() -> int:
+    results = []
+    for name, source, fixture in workloads(random.Random(SEED)):
+        directory = ROOT / name
+        directory.mkdir(parents=True, exist_ok=True)
+        source_path, fixture_path = directory / "trial.trama", directory / "inputs.json"
+        source_path.write_text(source, encoding="utf-8")
+        fixture_path.write_text(json.dumps(fixture) + "\n", encoding="utf-8")
+        status = compile_trama([
+            "compile", str(source_path), "--entry", "trial", "--simulate", str(fixture_path),
+            "--max-steps", "5000", "--require-hdl-sim", "--require-post-synth-sim", "-o", str(directory),
+        ])
+        results.append({"case": name, "passed": status == 0, "artifacts": str(directory)})
+    report = {"seed": SEED, "passed": all(case["passed"] for case in results), "cases": results}
+    path = ROOT / "report.json"
+    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"Async graph RTL and netlist comparison -> {path}")
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

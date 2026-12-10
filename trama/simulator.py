@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 from .diagnostics import TramaError
 from .model import Channel, Graph, Node
+from .scalar_uint import MAP_OPERATORS, parse_scalar_uint_operation, parse_scalar_uint_pair_operation
 from .reference import (
     ReferenceError,
     decode_instruction,
@@ -15,16 +16,18 @@ from .reference import (
     execute_operands,
     read_operands as reference_read_operands,
 )
+from .testcpu_commit import CommitWindow
 from .testcpu_reference import (
     CONTROL_FLOW_OPS,
     TestCPUReferenceError,
     decode_testcpu_instruction,
+    describe_testcpu_flush,
     execute_testcpu_fixture_state,
     execute_testcpu_operands,
     execute_testcpu_reference,
     execute_testcpu_reference_state,
-    normalize_testcpu_instruction,
     read_testcpu_operands,
+    testcpu_step_limit,
     write_testcpu_result,
 )
 
@@ -37,6 +40,8 @@ class SimulationError(TramaError):
 class Token:
     id: int
     value: Any
+    instruction_pc: int | None = None
+    instruction_sequence: int | None = None
 
 
 @dataclass
@@ -73,6 +78,15 @@ class NodeState:
 
 
 @dataclass
+class TestCPUProgram:
+    instructions: list[dict[str, Any]]
+    max_steps: int
+    pc: int = 0
+    fetch_pc: int = 0
+    commit_window: CommitWindow = field(default_factory=CommitWindow)
+
+
+@dataclass
 class SimulationState:
     channels: dict[str, ChannelState]
     nodes: dict[str, NodeState]
@@ -100,11 +114,9 @@ class SimulationState:
     flush_trace: list[dict[str, Any]]
     rollback_trace: list[dict[str, Any]]
     canceled_token_trace: list[dict[str, Any]]
-    architectural_state_safety: dict[str, Any]
-    reference_register_state: dict[str, dict[str, int]]
-    reference_memory_state: dict[str, dict[str, int]]
-    reference_final_pc: int | None
+    pipeline_canceled_token_trace: list[dict[str, Any]]
     next_token_id: int
+    program: TestCPUProgram | None = None
     step_count: int = 0
 
 
@@ -141,6 +153,7 @@ class SimulationResult:
     flush_trace: list[dict[str, Any]] = field(default_factory=list)
     rollback_trace: list[dict[str, Any]] = field(default_factory=list)
     canceled_token_trace: list[dict[str, Any]] = field(default_factory=list)
+    pipeline_canceled_token_trace: list[dict[str, Any]] = field(default_factory=list)
     architectural_state_safety: dict[str, Any] = field(default_factory=dict)
     final_pc: int | None = None
     reference_final_pc: int | None = None
@@ -186,6 +199,7 @@ class SimulationResult:
             "flush_trace": self.flush_trace,
             "rollback_trace": self.rollback_trace,
             "canceled_token_trace": self.canceled_token_trace,
+            "pipeline_canceled_token_trace": self.pipeline_canceled_token_trace,
             "architectural_state_safety": self.architectural_state_safety,
             "final_pc": self.final_pc,
             "reference_final_pc": self.reference_final_pc,
@@ -254,8 +268,20 @@ def simulate_tnet(
         stuck = False
     final_register_state = _final_register_state(state)
     final_memory_state = _final_memory_state(state)
-    reference_final_register_state = _reference_final_register_state(graph, state)
-    reference_final_memory_state = _reference_final_memory_state(graph, state)
+    reference_final_pc = None
+    if state.program is None:
+        reference_final_register_state = _reference_final_register_state(graph, state)
+        reference_final_memory_state = _reference_final_memory_state(graph, state)
+        reference_pc_trace = []
+    else:
+        try:
+            reference = execute_testcpu_fixture_state(inputs)
+        except TestCPUReferenceError as exc:
+            raise SimulationError(str(exc)) from exc
+        reference_final_register_state = {"regs0": reference["registers"]}
+        reference_final_memory_state = {"mem0": reference["memory"]} if "mem0" in final_memory_state else {}
+        reference_final_pc = reference["final_pc"]
+        reference_pc_trace = reference["pc_trace"]
     reference_match = None
     memory_reference_match = None
     pc_reference_match = None
@@ -265,8 +291,12 @@ def simulate_tnet(
     if reference_final_memory_state:
         memory_reference_match = final_memory_state == reference_final_memory_state
         reference_match = (reference_match is not False) and memory_reference_match
-    if state.reference_final_pc is not None:
-        pc_reference_match = True
+    if state.program is not None:
+        pc_reference_match = (
+            quiesced
+            and state.program.pc == reference_final_pc
+            and state.pc_trace == reference_pc_trace
+        )
         reference_match = (reference_match is not False) and pc_reference_match
     if not architectural_state_safety.get("arch_state_only_changes_after_commit", True):
         reference_match = False
@@ -318,9 +348,10 @@ def simulate_tnet(
         flush_trace=state.flush_trace,
         rollback_trace=state.rollback_trace,
         canceled_token_trace=state.canceled_token_trace,
+        pipeline_canceled_token_trace=state.pipeline_canceled_token_trace,
         architectural_state_safety=architectural_state_safety,
-        final_pc=state.reference_final_pc,
-        reference_final_pc=state.reference_final_pc,
+        final_pc=state.program.pc if state.program is not None else None,
+        reference_final_pc=reference_final_pc,
         pc_reference_match=pc_reference_match,
         reference_final_register_state=reference_final_register_state,
         reference_final_memory_state=reference_final_memory_state,
@@ -339,17 +370,19 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
     outputs: dict[str, list[Token]] = {}
     fixture_services = inputs.get("services", {})
     service_states: dict[str, Any] = {}
-    control_flow_reference = _testcpu_control_flow_reference(graph, inputs)
+    instructions = inputs.get("instrs")
+    program = None
+    if _is_testcpu_graph(graph) and isinstance(instructions, list):
+        try:
+            program = TestCPUProgram(copy.deepcopy(instructions), testcpu_step_limit(inputs.get("max_steps"), len(instructions)))
+        except TestCPUReferenceError as exc:
+            raise SimulationError(str(exc)) from exc
 
     for node in graph.nodes:
         if node.kind == "Input":
             raw_values = inputs.get(node.id, [])
-            if (
-                control_flow_reference is not None
-                and node.id == "instrs"
-                and isinstance(raw_values, list)
-            ):
-                raw_values = control_flow_reference.get("executed_instructions", raw_values)
+            if program is not None and node.id == "instrs":
+                raw_values = []
             tokens = []
             for value in raw_values:
                 tokens.append(Token(next_token_id, copy.deepcopy(value)))
@@ -385,7 +418,7 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
                 initial = 0
                 if isinstance(raw_config, dict):
                     initial = int(raw_config.get("initial", 0))
-                service_states[service_id] = initial
+                service_states[service_id] = initial & 0xFFFFFFFF if service_type == "Counter" else initial
     else:
         for service_id, service_type in graph.service_instances.items():
             if service_type == "RegFile":
@@ -421,53 +454,14 @@ def _initial_state(graph: Graph, inputs: dict[str, Any]) -> SimulationState:
         effective_address_trace=[],
         load_trace=[],
         store_trace=[],
-        pc_trace=(
-            copy.deepcopy(control_flow_reference.get("pc_trace", []))
-            if control_flow_reference is not None
-            else []
-        ),
-        branch_decision_trace=(
-            copy.deepcopy(control_flow_reference.get("branch_trace", []))
-            if control_flow_reference is not None
-            else []
-        ),
-        flush_trace=(
-            copy.deepcopy(control_flow_reference.get("flush_trace", []))
-            if control_flow_reference is not None
-            else []
-        ),
-        rollback_trace=(
-            copy.deepcopy(control_flow_reference.get("rollback_trace", []))
-            if control_flow_reference is not None
-            else []
-        ),
-        canceled_token_trace=(
-            copy.deepcopy(control_flow_reference.get("canceled_token_trace", []))
-            if control_flow_reference is not None
-            else []
-        ),
-        architectural_state_safety=(
-            copy.deepcopy(control_flow_reference.get("architectural_state_safety", {}))
-            if control_flow_reference is not None
-            else {}
-        ),
-        reference_register_state=(
-            {"regs0": copy.deepcopy(control_flow_reference["registers"])}
-            if control_flow_reference is not None
-            else {}
-        ),
-        reference_memory_state=(
-            {"mem0": copy.deepcopy(control_flow_reference["memory"])}
-            if control_flow_reference is not None
-            and graph.service_instances.get("mem0") == "MemoryService"
-            else {}
-        ),
-        reference_final_pc=(
-            int(control_flow_reference["final_pc"])
-            if control_flow_reference is not None
-            else None
-        ),
+        pc_trace=[],
+        branch_decision_trace=[],
+        flush_trace=[],
+        rollback_trace=[],
+        canceled_token_trace=[],
+        pipeline_canceled_token_trace=[],
         next_token_id=next_token_id,
+        program=program,
     )
 
 
@@ -494,6 +488,9 @@ def _fire_one_node(
                     state.regfile_call_trace.append(entry)
                     if node.metadata.get("method") == "write":
                         state.writeback_trace.append(entry)
+                        if state.program is not None and "fetch_id" in entry:
+                            consumed = _consumed_tokens(before, after)[0]["value"]
+                            _retire_testcpu_instruction(state, consumed["value"], step)
                 if node.metadata.get("service_type") == "MemoryService":
                     entry = _make_memory_call_entry(node, before, after, step)
                     state.memory_call_trace.append(entry)
@@ -584,11 +581,6 @@ def _try_fire_node(
 
 
 def _fire_input(graph: Graph, state: SimulationState, node: Node) -> bool:
-    offset = state.input_offsets.get(node.id, 0)
-    tokens = state.input_tokens.get(node.id, [])
-    if offset >= len(tokens):
-        return False
-
     outputs = _output_channels(graph, node)
     if len(outputs) != 1:
         return False
@@ -596,6 +588,27 @@ def _fire_input(graph: Graph, state: SimulationState, node: Node) -> bool:
     if not out.can_push():
         return False
 
+    program = state.program
+    if program is not None and node.id == "instrs":
+        if program.fetch_pc >= len(program.instructions):
+            return False
+        next_window = program.commit_window.fetch(state.next_token_id)
+        if next_window is None:
+            return False
+        out.push(_new_token(
+            state,
+            copy.deepcopy(program.instructions[program.fetch_pc]),
+            instruction_pc=program.fetch_pc,
+            instruction_sequence=len(state.pc_trace) + program.commit_window.occupancy,
+        ))
+        program.commit_window = next_window
+        program.fetch_pc += 1
+        return True
+
+    offset = state.input_offsets.get(node.id, 0)
+    tokens = state.input_tokens.get(node.id, [])
+    if offset >= len(tokens):
+        return False
     out.push(tokens[offset])
     state.input_offsets[node.id] = offset + 1
     return True
@@ -620,7 +633,13 @@ def _fire_decode(graph: Graph, state: SimulationState, node: Node) -> bool:
     if not in_channel.can_pop() or not out_channel.can_push():
         return False
 
-    token = in_channel.pop()
+    token = in_channel.queue[0]
+    if state.program is not None and token.instruction_sequence is not None:
+        if token.id != state.program.commit_window.head:
+            return False
+        if token.instruction_sequence >= state.program.max_steps:
+            raise SimulationError(f"max_steps reached before TestCPU program termination: {state.program.max_steps}")
+    in_channel.pop()
     try:
         if node.metadata.get("isa") == "TestCPU":
             decoded = decode_testcpu_instruction(token.value)
@@ -632,6 +651,8 @@ def _fire_decode(graph: Graph, state: SimulationState, node: Node) -> bool:
         decoded["canceled"] = True
         decoded["cancel_reason"] = token.value.get("cancel_reason", "input token was marked canceled")
     decoded["seq"] = token.id
+    if token.instruction_sequence is not None:
+        decoded.update(seq=token.instruction_sequence, pc=token.instruction_pc, fetch_id=token.id)
     decoded["instr"] = copy.deepcopy(token.value)
     out_channel.push(_new_token(state, decoded))
     return True
@@ -681,6 +702,20 @@ def _fire_execute_alu(graph: Graph, state: SimulationState, node: Node) -> bool:
         raise SimulationError(str(exc)) from exc
     result["seq"] = token.value.get("seq")
     result["op"] = token.value.get("op")
+    if "fetch_id" in token.value:
+        result.update(pc=token.value["pc"], fetch_id=token.value["fetch_id"])
+        if result["op"] in CONTROL_FLOW_OPS:
+            lhs = token.value.get("rs1_value")
+            rhs = token.value.get("rs2_value")
+            op = result["op"]
+            result["branch"] = {
+                "target": result["target"],
+                "taken": op == "Jump" or (op == "Beq" and lhs == rhs) or (op == "Bne" and lhs != rhs),
+                "rs1": token.value.get("rs1"),
+                "rs2": token.value.get("rs2"),
+                "rs1_value": lhs,
+                "rs2_value": rhs,
+            }
     if isinstance(token.value, dict) and token.value.get("canceled"):
         result["canceled"] = True
         result["cancel_reason"] = token.value.get("cancel_reason", "decoded token was marked canceled")
@@ -694,15 +729,21 @@ def _fire_map(
     node: Node,
     functions: FunctionRegistry,
 ) -> bool:
-    in_channel, out_channel = _single_in_out(graph, state, node)
-    if in_channel is None or out_channel is None:
+    inputs = _input_channels(graph, node)
+    outputs = _output_channels(graph, node)
+    if len(inputs) != 1 or len(outputs) != 1:
         return False
+    incoming, outgoing = inputs[0], outputs[0]
+    in_channel, out_channel = state.channels[incoming.id], state.channels[outgoing.id]
     if not in_channel.can_pop() or not out_channel.can_push():
         return False
 
     token = in_channel.pop()
     function_ref = str(node.metadata.get("function", ""))
-    value = _eval_map(function_ref, token.value, functions)
+    operation = None
+    if incoming.payload_type == outgoing.payload_type and function_ref not in functions and type(token.value) is int:
+        operation = parse_scalar_uint_operation(function_ref, incoming.payload_type, MAP_OPERATORS)
+    value = operation.map_value(token.value) if operation is not None else _eval_map(function_ref, token.value, functions)
     out_channel.push(_new_token(state, value))
     return True
 
@@ -730,6 +771,14 @@ def _fire_commit(graph: Graph, state: SimulationState, node: Node) -> bool:
     value = _unwrap_tagged_value(token.value, "speculative")
     if _is_canceled_value(value):
         raise SimulationError("canceled speculative value cannot commit")
+    if state.program is not None:
+        program = state.program
+        if not isinstance(value, dict) or value.get("pc") != program.pc or value.get("seq") != len(state.pc_trace):
+            raise SimulationError("TestCPU instruction reached commit out of program order")
+        next_window = program.commit_window.commit(value.get("fetch_id", -1))
+        if next_window is None:
+            raise SimulationError("TestCPU commit requires the oldest live fetch ID")
+        program.commit_window = next_window
     out_channel.push(_new_token(state, {"state": "committed", "value": value}))
     return True
 
@@ -793,8 +842,12 @@ def _fire_delay(graph: Graph, state: SimulationState, node: Node) -> bool:
 
 def _fire_scan(graph: Graph, state: SimulationState, node: Node, functions: FunctionRegistry) -> bool:
     node_state = state.nodes[node.id]
-    in_channel, out_channel = _single_in_out(graph, state, node)
-    if in_channel is None or out_channel is None or not in_channel.can_pop() or not out_channel.can_push():
+    inputs, outputs = _input_channels(graph, node), _output_channels(graph, node)
+    if len(inputs) != 1 or len(outputs) != 1:
+        return False
+    incoming, outgoing = inputs[0], outputs[0]
+    in_channel, out_channel = state.channels[incoming.id], state.channels[outgoing.id]
+    if not in_channel.can_pop() or not out_channel.can_push():
         return False
     if node.kind == "Feedback" and state.nodes[node.id].firing_count >= int(node.metadata.get("limit", 0)):
         return False
@@ -802,25 +855,42 @@ def _fire_scan(graph: Graph, state: SimulationState, node: Node, functions: Func
         node_state.accumulator = copy.deepcopy(node.metadata.get("initial"))
         node_state.initialized = True
     token = in_channel.pop()
-    node_state.accumulator = _eval_lambda(str(node.metadata.get("function")), (node_state.accumulator, token.value), functions)
+    function = str(node.metadata.get("function"))
+    operation = None
+    if incoming.payload_type == outgoing.payload_type:
+        operation = parse_scalar_uint_pair_operation(function, incoming.payload_type)
+    accumulator = node_state.accumulator
+    if operation is not None and type(accumulator) is int and type(token.value) is int:
+        node_state.accumulator = operation.apply(accumulator, token.value)
+    else:
+        node_state.accumulator = _eval_lambda(function, (accumulator, token.value), functions)
     out_channel.push(_new_token(state, copy.deepcopy(node_state.accumulator)))
     return True
 
 
 def _fire_collect(graph: Graph, state: SimulationState, node: Node, functions: FunctionRegistry) -> bool:
     node_state = state.nodes[node.id]
-    in_channel, out_channel = _single_in_out(graph, state, node)
-    if in_channel is None or out_channel is None:
+    inputs, outputs = _input_channels(graph, node), _output_channels(graph, node)
+    if len(inputs) != 1 or len(outputs) != 1:
         return False
+    incoming, outgoing = inputs[0], outputs[0]
+    in_channel, out_channel = state.channels[incoming.id], state.channels[outgoing.id]
     size = int(node.metadata.get("size", 0))
     if len(node_state.storage) == size and out_channel.can_push():
         values = [token.value for token in node_state.storage]
         if node.kind == "Window":
             result: Any = tuple(values)
         else:
+            function = str(node.metadata.get("function"))
+            operation = None
+            if incoming.payload_type == outgoing.payload_type:
+                operation = parse_scalar_uint_pair_operation(function, incoming.payload_type)
             result = values[0]
             for value in values[1:]:
-                result = _eval_lambda(str(node.metadata.get("function")), (result, value), functions)
+                if operation is not None and type(result) is int and type(value) is int:
+                    result = operation.apply(result, value)
+                else:
+                    result = _eval_lambda(function, (result, value), functions)
         node_state.storage.clear()
         out_channel.push(_new_token(state, result))
         return True
@@ -922,7 +992,7 @@ def _fire_service_call(graph: Graph, state: SimulationState, node: Node) -> bool
     token = in_channel.pop()
     if (service_type, method) == ("Counter", "inc"):
         delta = int(token.value)
-        updated = int(state.service_states[service_id]) + delta
+        updated = (int(state.service_states[service_id]) + delta) & 0xFFFFFFFF
         state.service_states[service_id] = updated
         out_channel.push(_new_token(state, updated))
         return True
@@ -934,6 +1004,8 @@ def _fire_service_call(graph: Graph, state: SimulationState, node: Node) -> bool
         if node.metadata.get("register_id_source") == "token.rd":
             if not isinstance(committed, dict):
                 raise SimulationError("RegFile.write expected committed ExecResult")
+            if state.program is not None and state.program.commit_window.retire(committed.get("fetch_id", -1), False) is None:
+                raise SimulationError("TestCPU writeback requires the committed fetch ID")
             if committed.get("op") == "Store":
                 if "mem0" not in state.service_states:
                     raise SimulationError("TestCPU Store requires mem0 MemoryService")
@@ -1113,8 +1185,13 @@ def _builtin_alu(x: int, y: int, op: str) -> int:
     raise SimulationError(f"unsupported ALU op: {op}")
 
 
-def _new_token(state: SimulationState, value: Any) -> Token:
-    token = Token(state.next_token_id, value)
+def _new_token(
+    state: SimulationState,
+    value: Any,
+    instruction_pc: int | None = None,
+    instruction_sequence: int | None = None,
+) -> Token:
+    token = Token(state.next_token_id, value, instruction_pc, instruction_sequence)
     state.next_token_id += 1
     return token
 
@@ -1239,8 +1316,6 @@ def _reference_final_register_state(
     graph: Graph,
     state: SimulationState,
 ) -> dict[str, dict[str, int]]:
-    if state.reference_register_state:
-        return copy.deepcopy(state.reference_register_state)
     if not any(node.kind == "ExecuteAlu" for node in graph.nodes):
         return {}
     if "instrs" not in state.input_tokens or "regs0" not in state.initial_service_states:
@@ -1269,8 +1344,6 @@ def _reference_final_memory_state(
     graph: Graph,
     state: SimulationState,
 ) -> dict[str, dict[str, int]]:
-    if state.reference_memory_state:
-        return copy.deepcopy(state.reference_memory_state)
     if not _is_testcpu_graph(graph):
         return {}
     if "instrs" not in state.input_tokens or "mem0" not in state.initial_service_states:
@@ -1305,52 +1378,91 @@ def _architectural_state_safety(state: SimulationState) -> dict[str, Any]:
     committed_rollbacks = sum(
         len(entry.get("committed_pcs") or []) for entry in state.rollback_trace
     )
+    commit_by_fetch = {
+        entry["value"]["fetch_id"]: entry["step"]
+        for entry in state.commit_trace
+        if isinstance(entry["value"], dict) and "fetch_id" in entry["value"]
+    }
+    for entry in state.pipeline_canceled_token_trace:
+        commit_step = commit_by_fetch.get(entry["fetch_id"])
+        if commit_step is not None:
+            if commit_step <= entry["step"]:
+                committed_rollbacks += 1
+            else:
+                canceled_token_commits += 1
     commit_steps = [int(entry.get("step", 0)) for entry in state.commit_trace]
-    writes_after_commit = True
-    for entry in state.writeback_trace:
-        step = int(entry.get("step", 0))
-        if not any(commit_step <= step for commit_step in commit_steps):
-            writes_after_commit = False
-            break
-    safety = {
+    writes_after_commit = all(
+        commit_by_fetch.get(entry.get("fetch_id"), entry["step"]) < entry["step"]
+        if state.program is not None
+        else any(commit_step <= entry["step"] for commit_step in commit_steps)
+        for entry in state.writeback_trace
+    )
+    return {
         "canceled_token_commits": canceled_token_commits,
         "committed_rollbacks": committed_rollbacks,
         "arch_state_only_changes_after_commit": writes_after_commit,
     }
-    safety.update(state.architectural_state_safety)
-    safety["canceled_token_commits"] = max(
-        int(safety.get("canceled_token_commits", 0)),
-        canceled_token_commits,
-    )
-    safety["committed_rollbacks"] = max(
-        int(safety.get("committed_rollbacks", 0)),
-        committed_rollbacks,
-    )
-    safety["arch_state_only_changes_after_commit"] = bool(
-        safety.get("arch_state_only_changes_after_commit", True)
-    ) and writes_after_commit
-    return safety
 
 
-def _testcpu_control_flow_reference(
-    graph: Graph,
-    inputs: dict[str, Any],
-) -> dict[str, Any] | None:
-    if not _is_testcpu_graph(graph):
-        return None
-    program = inputs.get("instrs")
-    if not isinstance(program, list):
-        return None
-    if not any(
-        isinstance(instr, dict)
-        and normalize_testcpu_instruction(instr).get("op") in CONTROL_FLOW_OPS
-        for instr in program
-    ):
-        return None
-    try:
-        return execute_testcpu_fixture_state(inputs)
-    except TestCPUReferenceError as exc:
-        raise SimulationError(str(exc)) from exc
+def _retire_testcpu_instruction(state: SimulationState, committed: dict[str, Any], step: int) -> None:
+    program = state.program
+    assert program is not None
+    pc = committed["pc"]
+    op = committed["op"]
+    branch = committed.get("branch")
+    fallthrough = pc + 1
+    next_pc = fallthrough
+    instruction_step = len(state.pc_trace) + 1
+    if branch is not None:
+        target = branch["target"]
+        if target > len(program.instructions):
+            raise SimulationError(f"branch target out of range 0..{len(program.instructions)}: {target}")
+        if branch["taken"]:
+            next_pc = target
+        state.branch_decision_trace.append({
+            "step": instruction_step, "pc": pc, "op": op, "next_pc": next_pc, **branch,
+        })
+    redirect = next_pc != fallthrough
+    retirement = program.commit_window.retire(committed["fetch_id"], redirect)
+    if retirement is None:
+        raise SimulationError("TestCPU retirement requires the committed fetch ID")
+    program.commit_window, canceled_id = retirement
+    if canceled_id is not None:
+        _cancel_testcpu_prefetch(state, pc, next_pc, canceled_id, step)
+    if redirect:
+        program.fetch_pc = next_pc
+        flush = describe_testcpu_flush(program.instructions, pc, next_pc, instruction_step, op)
+        if flush is not None:
+            event, rollback, canceled = flush
+            state.flush_trace.append(event)
+            state.rollback_trace.append(rollback)
+            state.canceled_token_trace.extend(canceled)
+    state.pc_trace.append({
+        "step": instruction_step,
+        "pc": pc,
+        "op": op,
+        "target": branch["target"] if branch is not None else None,
+        "taken": branch["taken"] if branch is not None else None,
+        "next_pc": next_pc,
+    })
+    program.pc = next_pc
+    state.input_offsets["instrs"] = instruction_step
+
+
+def _cancel_testcpu_prefetch(state: SimulationState, pc: int, target: int, canceled_id: int, step: int) -> None:
+    queues = [(channel.id, channel.queue) for channel in state.channels.values()]
+    queues.extend((node.id, node.storage) for node in state.nodes.values() if node.storage)
+    for location, queue in queues:
+        for index, token in enumerate(queue):
+            if token.id != canceled_id:
+                continue
+            queue.pop(index)
+            state.pipeline_canceled_token_trace.append({
+                "step": step, "fetch_id": token.id, "pc": token.instruction_pc,
+                "trigger_pc": pc, "target": target, "location": location,
+            })
+            return
+    raise SimulationError(f"TestCPU canceled fetch ID {canceled_id} was absent from the pipeline")
 
 
 def _is_testcpu_graph(graph: Graph) -> bool:
@@ -1404,6 +1516,8 @@ def _channel_for_source_port(
 
 
 def _is_quiesced(graph: Graph, state: SimulationState) -> bool:
+    if state.program is not None and state.program.pc < len(state.program.instructions):
+        return False
     inputs_done = all(
         state.input_offsets.get(node.id, 0) >= len(state.input_tokens.get(node.id, []))
         for node in graph.nodes
@@ -1542,7 +1656,7 @@ def _check_dynamic_simulator_invariants(
             after_state = int(after["services"].get(service_id, 0))
             delta = int(consumed[0]["value"])
             response = int(produced[0]["value"])
-            if after_state != before_state + delta:
+            if after_state != (before_state + delta) % (1 << 32):
                 raise SimulationError(f"{message}: counter state update does not match delta")
             if response != after_state:
                 raise SimulationError(f"{message}: counter response does not match updated state")
@@ -1652,12 +1766,15 @@ def _make_regfile_call_entry(
     before_registers = before["services"].get(service_id, {}).get("registers", {})
     after_registers = after["services"].get(service_id, {}).get("registers", {})
     value = None
+    provenance = {}
     reg_id = str(node.metadata.get("register_id", "0"))
     if node.metadata.get("method") == "write" and consumed:
         committed = _unwrap_tagged_value(consumed[0]["value"], "committed")
         if node.metadata.get("register_id_source") == "token.rd":
             reg_id = str(int(committed["rd"]))
             value = int(committed["value"])
+            if "fetch_id" in committed:
+                provenance = {key: committed[key] for key in ("fetch_id", "pc", "seq")}
         else:
             value = int(committed)
     elif node.metadata.get("method") == "read" and produced:
@@ -1672,6 +1789,7 @@ def _make_regfile_call_entry(
         "value": value,
         "state_before": before_registers.get(reg_id, 0),
         "state_after": after_registers.get(reg_id, 0),
+        **provenance,
     }
 
 

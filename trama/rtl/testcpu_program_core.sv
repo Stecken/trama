@@ -14,9 +14,11 @@ module testcpu_program_core(
   output wire [31:0] debug_r3
 );
   reg [58:0] imem [0:255];
-  reg [7:0] pc;
+  // Keep an architectural end position after the last encodable address.
+  // The public debug port keeps its 8-bit layout, with done marking the end.
+  reg [8:0] pc;
   reg [15:0] flush_count;
-  wire [58:0] instr_data = imem[pc];
+  wire [58:0] instr_data = imem[pc[7:0]];
   wire [3:0] op = instr_data[3:0];
   wire [4:0] rd = instr_data[8:4];
   wire [4:0] rs1 = instr_data[13:9];
@@ -30,17 +32,17 @@ module testcpu_program_core(
   wire branch_taken, flush;
 
   testcpu_arch_state state(
-    reset_n, step_req, op, rd, rs1, rs2, imm,
+    reset_n, step_req, !done, op, rd, rs1, rs2, imm,
     debug_r1, debug_r2, debug_r3,
     5'b0, 8'b0, unused_register_probe, unused_memory_probe,
     unused_register_state, rs1_data, rs2_data
   );
   testcpu_control control(
-    op, rs1_data, rs2_data, pc, target, next_pc, branch_taken, flush
+    op, rs1_data, rs2_data, pc[7:0], target, next_pc, branch_taken, flush
   );
 
-  assign done = {1'b0, pc} >= program_length;
-  assign debug_pc = pc;
+  assign done = pc >= program_length;
+  assign debug_pc = pc[7:0];
   assign debug_flush_count = flush_count;
 
   always @(posedge program_write_clock) begin
@@ -49,10 +51,10 @@ module testcpu_program_core(
 
   always @(posedge step_req or negedge reset_n) begin
     if (!reset_n) begin
-      pc <= 8'b0;
+      pc <= 9'b0;
       flush_count <= 16'b0;
     end else if (!done) begin
-      pc <= next_pc;
+      pc <= branch_taken ? {1'b0, next_pc} : pc + 9'd1;
       if (flush) flush_count <= flush_count + 1'b1;
     end
   end

@@ -1,0 +1,20 @@
+{
+  "instrs": [
+    {"op": "MovImm", "rd": 1, "imm": 7},
+    {"op": "Store", "rs": 1, "base": 0, "offset": 0},
+    {"op": "Load", "rd": 2, "base": 0, "offset": 0},
+    {"op": "Beq", "rs1": 1, "rs2": 2, "target": 6},
+    {"op": "Store", "rs": 0, "base": 0, "offset": 0},
+    {"op": "MovImm", "rd": 2, "imm": 88},
+    {"op": "AddImm", "rd": 2, "rs1": 2, "imm": 1},
+    {"op": "Store", "rs": 2, "base": 0, "offset": 4},
+    {"op": "Bne", "rs1": 1, "rs2": 2, "target": 10},
+    {"op": "Store", "rs": 0, "base": 0, "offset": 4}
+  ],
+  "services": {"mem0": {"memory": {"0": 11, "4": 22}}},
+  "flush_events": [
+    {"trigger_pc": 3, "cancel_pcs": [4, 5]},
+    {"trigger_pc": 8, "cancel_pcs": [9]}
+  ],
+  "max_steps": 16
+}

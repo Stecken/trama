@@ -114,7 +114,7 @@ def execute_testcpu_reference_state(
     executed_instructions: list[dict[str, Any]] = []
     pc = 0
     steps = 0
-    step_limit = _max_steps(max_steps, len(program))
+    step_limit = testcpu_step_limit(max_steps, len(program))
     control_flow = _program_uses_control_flow(program)
 
     while pc < len(program):
@@ -152,31 +152,12 @@ def execute_testcpu_reference_state(
             }
             branch_trace.append(branch_entry)
             if taken and next_pc != pc + 1:
-                canceled = _canceled_for_flush(program, pc, next_pc, steps + 1, op)
-                if canceled:
+                flush = describe_testcpu_flush(program, pc, next_pc, steps + 1, op)
+                if flush is not None:
+                    event, rollback, canceled = flush
+                    flush_trace.append(event)
+                    rollback_trace.append(rollback)
                     canceled_token_trace.extend(canceled)
-                    canceled_pcs = [entry["pc"] for entry in canceled]
-                    flush_trace.append(
-                        {
-                            "step": steps + 1,
-                            "trigger_pc": pc,
-                            "op": op,
-                            "target": next_pc,
-                            "boundary": "branch_taken",
-                            "canceled_pcs": canceled_pcs,
-                            "reason": f"taken {op} redirects PC from {pc + 1} to {next_pc}",
-                        }
-                    )
-                    rollback_trace.append(
-                        {
-                            "step": steps + 1,
-                            "trigger_pc": pc,
-                            "rolled_back": "speculative_wrong_path_tokens",
-                            "canceled_pcs": canceled_pcs,
-                            "committed_pcs": [],
-                            "architectural_state_unchanged": True,
-                        }
-                    )
         else:
             write_testcpu_result(registers, result)
         if result.get("op") == "Store":
@@ -485,29 +466,47 @@ def _attach_source_op(decoded: dict[str, Any], source_op: Any) -> dict[str, Any]
     return decoded
 
 
-def _canceled_for_flush(
+def describe_testcpu_flush(
     program: list[dict[str, Any]],
     pc: int,
     next_pc: int,
     step: int,
     op: str,
-) -> list[dict[str, Any]]:
-    if next_pc <= pc + 1:
-        return []
-    canceled: list[dict[str, Any]] = []
-    for cancel_pc in range(pc + 1, min(next_pc, len(program))):
-        canceled.append(
-            {
-                "step": step,
-                "pc": cancel_pc,
-                "instr": copy.deepcopy(program[cancel_pc]),
-                "trigger_pc": pc,
-                "trigger_op": op,
-                "state": "canceled",
-                "reason": "wrong-path token canceled by branch-generated flush",
-            }
-        )
-    return canceled
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]] | None:
+    """Describe the forward skip in the architectural trace format."""
+    canceled_pcs = list(range(pc + 1, min(next_pc, len(program))))
+    if not canceled_pcs:
+        return None
+    event = {
+        "step": step,
+        "trigger_pc": pc,
+        "op": op,
+        "target": next_pc,
+        "boundary": "branch_taken",
+        "canceled_pcs": canceled_pcs,
+        "reason": f"taken {op} redirects PC from {pc + 1} to {next_pc}",
+    }
+    rollback = {
+        "step": step,
+        "trigger_pc": pc,
+        "rolled_back": "speculative_wrong_path_tokens",
+        "canceled_pcs": canceled_pcs,
+        "committed_pcs": [],
+        "architectural_state_unchanged": True,
+    }
+    canceled = [
+        {
+            "step": step,
+            "pc": cancel_pc,
+            "instr": copy.deepcopy(program[cancel_pc]),
+            "trigger_pc": pc,
+            "trigger_op": op,
+            "state": "canceled",
+            "reason": "wrong-path token canceled by branch-generated flush",
+        }
+        for cancel_pc in canceled_pcs
+    ]
+    return event, rollback, canceled
 
 
 def _validate_explicit_flush_events(
@@ -559,7 +558,7 @@ def _validate_explicit_flush_events(
             )
 
 
-def _max_steps(value: Any, program_length: int) -> int:
+def testcpu_step_limit(value: Any, program_length: int) -> int:
     if value is None:
         return max(1000, program_length * 8 + 8)
     try:

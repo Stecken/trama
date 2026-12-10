@@ -1,5 +1,10 @@
 # TRAMA v1.1 Async Component Library
 
+The [current asynchronous backend](ASYNC_BACKEND_REFINEMENT.md) has elastic
+storage, transactional fork and rendezvous, held merge grants, stateful scalar
+and grouping operators, and observed RTL/netlist comparisons. The v1.1 notes
+below describe the original shells.
+
 TRAMA v1.1 introduces a small reusable asynchronous SystemVerilog component library. The goal is to start grounding backend HDL emission in named components with explicit contracts rather than emitting only ad-hoc graph comments.
 
 The library is still an MVP. It is not post-synthesis proven, not silicon-proven, and not a replacement for a production asynchronous standard-cell library.

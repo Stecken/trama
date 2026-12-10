@@ -181,3 +181,22 @@ def merge_policy_counterexample() -> dict[str, Any]:
     left_choice = merge_step(left, right, "PriorityLeft").produced[0].value
     right_choice = merge_step(left, right, "PriorityRight").produced[0].value
     return {"inputs": [1, 2], "priority_left": left_choice, "priority_right": right_choice, "observable_difference": left_choice != right_choice}
+
+
+def merge_arrival_counterexamples() -> dict[str, dict[str, tuple[Any, ...]]]:
+    """Two complete executions with the same per-input streams and policy."""
+    left = SemanticToken.fresh("left", 1)
+    right = SemanticToken.fresh("right", 2)
+    return {
+        policy: {
+            "left_arrives_first": (
+                merge_step(left, None, policy).produced[0].value,
+                merge_step(None, right, policy).produced[0].value,
+            ),
+            "right_arrives_first": (
+                merge_step(None, right, policy).produced[0].value,
+                merge_step(left, None, policy).produced[0].value,
+            ),
+        }
+        for policy in ("PriorityLeft", "PriorityRight", "Fair")
+    }

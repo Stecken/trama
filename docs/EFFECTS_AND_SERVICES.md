@@ -31,6 +31,10 @@ service Counter {
 ```
 
 `Counter.inc(delta)` consumes one delta token, updates the counter state, and produces the updated counter value.
+The unsigned 32-bit state and returned value wrap modulo `2^32`. A generated
+single-client Counter receives its initial value through a port and exposes
+the current value for observation. The initial value is stable through reset
+and the first accepted request.
 
 ## Service Request/Response Model
 

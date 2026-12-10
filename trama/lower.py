@@ -9,6 +9,7 @@ from .effects import validate_effects_and_services
 from .linearity import validate_linear_stream_usage
 from .model import Channel, FunctionDef, Graph, Node, Param, PortRef, Program
 from .parser_utils import parse_call, split_pipeline, split_top_level
+from .scalar_uint import PREDICATE_OPERATORS, parse_scalar_uint_operation
 
 
 DEFAULT_PROTOCOL = "Bundled4Phase"
@@ -564,11 +565,10 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
 
 
 def _parse_named_expression(args: list[str], name: str) -> str:
-    prefix = f"{name}="
     for arg in args:
-        compact = arg.strip()
-        if compact.startswith(prefix):
-            return compact[len(prefix):].strip()
+        key, separator, value = arg.partition("=")
+        if separator and key.strip() == name:
+            return value.strip()
     raise LoweringError(f"missing required {name}= argument")
 
 
@@ -697,6 +697,8 @@ def _infer_map_output(builder: GraphBuilder, function_ref: str, input_type: str)
         if callee in builder.program.functions:
             return builder.program.functions[callee].return_type
 
+    if parse_scalar_uint_operation(function_ref, input_type, PREDICATE_OPERATORS) is not None:
+        return "Bool"
     return input_type
 
 

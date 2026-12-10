@@ -1,0 +1,26 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 3
+cover: mode cover
+cover: depth 8
+
+[engines]
+smtbmc boolector
+
+[script]
+plugin -i slang
+read_slang --top testcpu_program_formal testcpu_alu.sv testcpu_step.sv testcpu_memory.sv testcpu_arch_state.sv testcpu_control.sv testcpu_program_core.sv testcpu_program_formal.sv
+prep -top testcpu_program_formal
+
+[files]
+trama/rtl/testcpu_alu.sv
+trama/rtl/testcpu_step.sv
+trama/rtl/testcpu_memory.sv
+trama/rtl/testcpu_arch_state.sv
+trama/rtl/testcpu_control.sv
+trama/rtl/testcpu_program_core.sv
+formal/testcpu_program_formal.sv

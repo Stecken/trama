@@ -9,9 +9,11 @@ from unittest.mock import patch
 from trama.cli import main
 from trama.hdl_sim import (
     compare_observables,
+    discover_hdl_simulator,
     eda_runtime_env,
     normalize_hdl_observables,
     normalize_tnet_observables,
+    run_hdl_equivalence,
 )
 from trama.lower import lower_program
 from trama.parser import parse_program
@@ -22,6 +24,30 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class HDLEquivalenceTests(unittest.TestCase):
+    def test_observed_rtl_matches_then_fails_on_modified_data_path(self) -> None:
+        if discover_hdl_simulator() is None:
+            self.skipTest("no HDL simulator available")
+        source = ROOT / "examples" / "elastic_route.trama"
+        fixture_path = source.with_suffix(".inputs.json")
+        fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+        graph = lower_program(parse_program(source.read_text(encoding="utf-8")), entry="elastic_route")
+        simulation = simulate_tnet(graph, fixture)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            self.assertEqual(main([
+                "compile", str(source), "--entry", "elastic_route", "--simulate", str(fixture_path),
+                "--require-hdl-sim", "-o", str(out),
+            ]), 0)
+            original = json.loads((out / "equivalence.json").read_text(encoding="utf-8"))
+            self.assertEqual(original["hdl_simulation_summary"]["observables"]["outputs"], simulation.outputs)
+            top = out / "top.sv"
+            rtl = top.read_text(encoding="utf-8")
+            self.assertIn("+ 8'd1", rtl)
+            top.write_text(rtl.replace("+ 8'd1", "+ 8'd2"), encoding="utf-8")
+            mutant = run_hdl_equivalence(graph, simulation, out, str(source), "elastic_route")
+            self.assertEqual(mutant["status"], "failed")
+            self.assertIn("outputs", [item["observable"] for item in mutant["differences"]])
+
     def test_equivalence_json_is_skipped_when_no_hdl_simulator_is_available(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "counter"

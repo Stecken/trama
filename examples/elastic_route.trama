@@ -1,0 +1,5 @@
+fn elastic_route(input: Stream<UInt<8>>) -> Stream<UInt<8>> {
+  let (small, large) = route(input, fn x => x < 128)
+  drop(large)
+  small |> delay(init = 7) |> buffer(depth = 3) |> map(fn x => x + 1)
+}

@@ -8,13 +8,14 @@ from typing import Any
 
 from . import __version__
 from .hdl_sim import (
-    HDL_OBSERVABLE_PREFIX,
+    HDL_SIM_TIMEOUT_SECONDS,
     compare_observables,
     discover_hdl_simulator,
     normalize_hdl_observables,
     normalize_tnet_observables,
 )
 from .model import Graph
+from .rtl_simbench import SMOKE_PASS, read_trace, testbench_module, testcpu_request_stream
 from .simulator import SimulationResult
 from .toolchain import resolve_tool, run_eda_command, runtime_metadata
 
@@ -46,6 +47,7 @@ def run_synthesis_validation(
     post_synth_sim: bool = False,
     require_post_synth_sim: bool = False,
     eda_backend: str | None = None,
+    testbench_error: str | None = None,
 ) -> dict[str, Any]:
     asic_dir = out_dir / "asic"
     synth_dir = asic_dir / "synth"
@@ -165,6 +167,7 @@ def run_synthesis_validation(
             entry=entry,
             netlist_path=netlist if netlist.exists() else None,
             eda_backend=eda_backend,
+            testbench_error=testbench_error,
         )
 
     return result
@@ -217,6 +220,7 @@ def run_post_synth_equivalence(
     entry: str | None,
     netlist_path: Path | None,
     eda_backend: str | None = None,
+    testbench_error: str | None = None,
 ) -> dict[str, Any]:
     if netlist_path is None or not netlist_path.exists():
         return post_synth_equivalence_skipped(
@@ -239,11 +243,24 @@ def run_post_synth_equivalence(
             reason="no HDL simulator found",
             eda_backend=eda_backend,
         )
+    if testbench_error or (simulation is not None and (not simulation.quiesced or simulation.invariant_violations)):
+        return post_synth_equivalence_skipped(
+            graph, simulation, out_dir, source_file, entry,
+            reason=testbench_error or "TNet fixture did not complete without invariant violations",
+            eda_backend=eda_backend,
+        )
+    if simulation is not None and testcpu_request_stream(graph):
+        return post_synth_equivalence_skipped(
+            graph, simulation, out_dir, source_file, entry,
+            reason="mapped TestCPU port interface has no architectural state probes",
+            eda_backend=eda_backend,
+        )
 
     asic_dir = out_dir / "asic"
     output = asic_dir / "synth" / "post_synth_sim.out"
     compile_command = simulator.compile_command + [
         "-g2012",
+        "-s", testbench_module(graph),
         "-o",
         str(output.resolve()),
         str(netlist_path.resolve()),
@@ -260,10 +277,9 @@ def run_post_synth_equivalence(
     if compile_result["returncode"] == 0:
         run_command = simulator.run_command + [str(output.resolve())]
         run_result = _run_command(run_command, out_dir, simulator.backend)
-        raw_hdl = _parse_observables(run_result.get("stdout", ""))
-        hdl_observables = normalize_hdl_observables(raw_hdl)
-        run_ok = raw_hdl is not None and run_result["returncode"] == 0
+        stdout = run_result.get("stdout", "")
         if simulation is None:
+            run_ok = SMOKE_PASS in stdout.splitlines() and run_result["returncode"] == 0
             match = None
             status = "post_synth_sim_ran" if run_ok else "failed"
             reason = (
@@ -272,11 +288,16 @@ def run_post_synth_equivalence(
                 else "post-synthesis simulation failure"
             )
         else:
+            raw_hdl = read_trace(graph, stdout)
+            hdl_observables = normalize_hdl_observables(raw_hdl)
+            run_ok = raw_hdl is not None and run_result["returncode"] == 0
             tnet_observables = normalize_tnet_observables(simulation)
             differences = compare_observables(tnet_observables, hdl_observables)
             match = not differences and run_ok
             status = "post_synth_sim_passed" if match else "failed"
             reason = "" if match else "post-synthesis observable mismatch or simulation failure"
+        if run_result.get("timed_out"):
+            reason = "post-synthesis simulation exceeded the wall-clock limit"
 
     return {
         "source_file": source_file,
@@ -324,12 +345,6 @@ def post_synth_equivalence_skipped(
     }
 
 
-def _parse_observables(stdout: str) -> dict[str, Any] | None:
-    for line in stdout.splitlines():
-        if line.startswith(HDL_OBSERVABLE_PREFIX):
-            return json.loads(line[len(HDL_OBSERVABLE_PREFIX) :].strip())
-    return None
-
-
 def _run_command(command: list[str], cwd: Path, eda_backend: str | None = None) -> dict[str, Any]:
-    return run_eda_command(command, cwd, backend=eda_backend).to_dict()
+    timeout = HDL_SIM_TIMEOUT_SECONDS if Path(command[0]).stem.lower() == "vvp" else None
+    return run_eda_command(command, cwd, backend=eda_backend, timeout=timeout).to_dict()

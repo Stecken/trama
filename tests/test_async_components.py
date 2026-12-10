@@ -28,7 +28,7 @@ class AsyncComponentLibraryTests(unittest.TestCase):
         top = emit_systemverilog(graph)
 
         self.assertIn("TRAMA_COMPONENT_INSTANCE: buffer_0_inst", top)
-        self.assertIn("async_buffer #", top)
+        self.assertIn("async_elastic_buffer #", top)
 
     def test_fork_node_emits_async_fork2_instance(self) -> None:
         graph = compile_example("fork.trama", entry="fork_example")
@@ -46,14 +46,14 @@ class AsyncComponentLibraryTests(unittest.TestCase):
         top = emit_systemverilog(graph)
 
         self.assertIn("TRAMA_COMPONENT_INSTANCE: join3_0_inst", top)
-        self.assertIn("async_join3 #", top)
+        self.assertIn("async_rendezvous #(.ARITY(3)", top)
 
     def test_merge_node_emits_async_merge_instance(self) -> None:
         graph = compile_example("merge.trama", entry="merge_example")
         top = emit_systemverilog(graph)
 
         self.assertIn("TRAMA_COMPONENT_INSTANCE: merge_0_inst", top)
-        self.assertIn("async_merge2_priority", top)
+        self.assertIn("async_merge2_transactional", top)
 
     def test_report_lists_component_instances(self) -> None:
         graph = compile_example("merge.trama", entry="merge_example")
@@ -61,8 +61,8 @@ class AsyncComponentLibraryTests(unittest.TestCase):
 
         self.assertIn("Async Component Library:", report)
         self.assertIn("components instantiated:", report)
-        self.assertIn("merge_0_inst: async_merge2_priority", report)
-        self.assertIn("buffer_0_inst: async_buffer", report)
+        self.assertIn("merge_0_inst: async_merge2_transactional", report)
+        self.assertIn("buffer_0_inst: async_elastic_buffer", report)
         self.assertIn("formal=merge_formal", report)
 
     def test_properties_include_component_traceability(self) -> None:
@@ -70,7 +70,7 @@ class AsyncComponentLibraryTests(unittest.TestCase):
         sva = emit_sva(graph)
 
         self.assertIn("// component_instance: merge_0_inst", sva)
-        self.assertIn("// component_type: async_merge2_priority", sva)
+        self.assertIn("// component_type: async_merge2_transactional", sva)
         self.assertIn("// severity: assert", sva)
 
     def test_formal_harness_includes_component_targets(self) -> None:
@@ -136,7 +136,9 @@ class AsyncComponentLibraryTests(unittest.TestCase):
 
             self.assertEqual(code, 0)
             data = json.loads((out_dir / "equivalence.json").read_text(encoding="utf-8"))
-            self.assertIn(data["status"], {"passed", "failed"})
+            self.assertEqual(data["status"], "passed", data)
+            outputs = data["hdl_simulation_summary"]["observables"]["outputs"]
+            self.assertEqual(outputs, {"output": [[2, 3], [3, 4]]})
 
 
 if __name__ == "__main__":

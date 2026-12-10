@@ -10,6 +10,7 @@ from .ast import CallExpr, FunctionDecl, PipelineExpr, SourceProgram, TypeRef
 from .diagnostics import TramaError
 from .lower import is_stream_type, stream_payload
 from .parser_utils import parse_call, split_top_level
+from .source_parser import parse_type_ref
 
 
 TYPECHECKER_VERSION = "source-typechecker.v2.1"
@@ -491,11 +492,19 @@ class SourceTypeChecker:
         if service_type == "RegFile" and method == "write":
             if len(call_args) != 2:
                 self._error("RegFile.write expects register id and value", code="E_ARITY")
-            if _unwrap(payload, "Committed") is None:
+            inner = _unwrap(payload, "Committed")
+            if inner is None:
                 self._error("RegFile.write requires Committed<T>", code="E_COMMIT")
-            if call_args[1].strip() != param_name:
-                self._error("RegFile.write value must be the committed input token", code="E_EFFECT")
-            return "Ack"
+            register, value = (arg.strip() for arg in call_args)
+            if inner == "UInt<32>" and value == param_name:
+                return "Ack"
+            if inner == "ExecResult" and (register, value) == (f"{param_name}.rd", f"{param_name}.value"):
+                return "Ack"
+            self._error(
+                "RegFile.write must consume the committed input token",
+                code="E_EFFECT",
+                hint="Pass the committed UInt<32> directly or use v.rd and v.value from the same committed ExecResult.",
+            )
         if service_type == "RegFile" and method == "read":
             if len(call_args) != 1:
                 self._error("RegFile.read expects one register id", code="E_ARITY")
@@ -548,9 +557,16 @@ class SourceTypeChecker:
         self._error(f"{name} must be a compile-time integer", code="E_TYPE")
 
     def _require_known_type(self, type_ref: TypeRef) -> None:
-        if type_ref.name == "UInt":
-            if len(type_ref.args) != 1 or not re.fullmatch(r"\d+", type_ref.args[0].name):
-                self._error("UInt requires a numeric width, such as UInt<32>", code="E_TYPE")
+        if type_ref.name in {"UInt", "SInt"}:
+            if (
+                len(type_ref.args) != 1 or type_ref.args[0].args
+                or not re.fullmatch(r"0*[1-9][0-9]*", type_ref.args[0].name)
+            ):
+                self._error(
+                    f"{type_ref.name} requires a positive integer width",
+                    code="E_TYPE",
+                    hint=f"Use {type_ref.name}<32> for a 32-bit value.",
+                )
             return
         if type_ref.name in {"Stream", "Speculative", "Committed", "Effect"}:
             if len(type_ref.args) != 1:
@@ -558,6 +574,8 @@ class SourceTypeChecker:
             self._require_known_type(type_ref.args[0])
             return
         if type_ref.name.startswith("("):
+            for item in split_top_level(type_ref.name[1:-1], ","):
+                self._require_known_type(parse_type_ref(item, self.program.filename))
             return
         if type_ref.name not in self.type_names and not re.fullmatch(r"\d+", type_ref.name):
             self._error(f"unknown type {type_ref.name}", code="E_UNKNOWN_TYPE")

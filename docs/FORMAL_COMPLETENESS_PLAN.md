@@ -16,9 +16,147 @@ formal proof of TestCPU or any richer CPU-like design. Current evidence remains:
 - bounded state-service checks
 - bounded commit-discipline checks
 - bounded pipeline invariant checks
+- inductive architectural refinement of the program-driven RTL core
 - simulation/reference matching
 - HDL/TNet observable equivalence when HDL simulators are available
 - synthesis sanity checking when Yosys is available
+
+## Program-driven RTL induction
+
+The SymbiYosys proof instantiates the shipped `testcpu_program_core`. An independent
+instruction-step model decodes the packed word at its reference PC, computes
+the next PC and redirect count, and updates its own 32 registers. The proof
+checks `done` and the architectural state at each request edge. The reference
+projects the initial instruction and data arrays from the implementation and
+uses its own fetch and load addresses. Two fixed, arbitrary probes check the
+next contents of every instruction and data word against the reference write
+and preservation rules. Reset clears control and registers while retaining the
+data memory, and additional requests after `done` leave the architectural state
+unchanged.
+
+The program length is stable and ranges from 0 through 256 instructions, and
+the programming port is used only during reset. The model samples discrete
+request and programming edges on the same formal clock. The machine uses
+32-bit operands, 256 data words addressed by bits 9 through 2 of the effective
+byte address, and a 16-bit redirect counter. The counter records each taken
+non-fallthrough transfer modulo 65,536, including redirects at the last
+instruction. Checked behavior covers the packed RTL ISA. Connecting it to the
+source reference also requires encodable targets and in-range aligned data
+addresses. Termination, physical timing, and speculative token transitions in
+the TNet graph remain open.
+
+Architectural PC 256 is the end position of a full instruction store. The
+8-bit debug port continues to expose the low bits, with `done` indicating
+termination. A branch from address 255 to target 0 is a redirect.
+
+The pinned EDA image runs the induction and a separate reachability check. Its
+VCD shows a nonzero `Store`, a `Load` of the same word, a dependent branch that
+skips a `Store`, and an extra request after halt. A separate cover reaches PC
+256 by falling through from address 255 in a full program.
+
+```sh
+docker compose run --rm eda bash scripts/run_testcpu_program_formal.sh
+```
+
+The reproduction manifest records the two `PASS` markers and the witness VCD.
+
+## TNet retirement comparison
+
+The TNet simulator fetches from its own PC and resolves control flow using the
+operands read by the graph. A taken redirect removes any pending sequential
+prefetch. Commit and writeback are correlated by fetch ID, which stays unique
+when a loop returns to a previously canceled PC.
+
+`tnet_rtl_refinement.json` compares branch, flush and mixed-memory fixtures
+against the RTL retirement trace. The comparison checks the PC before and
+after each step, opcode, cumulative redirects, and the destination and value
+of register and memory writes. The mixed fixture issues two wrong-path store
+prefetches in TNet and confirms that neither reaches commit. This provides
+differential evidence for the observed retirements and cancellation events.
+
+## TNet commit and cancellation induction
+
+The TestCPU simulator uses `CommitWindow` for instruction admission, commit,
+and retirement. Each fetch is newer than the retained fetch high-water mark.
+Only the oldest live ID can commit, and a committed instruction stays at the
+head until writeback retires it. Sequential retirement promotes the next
+fetch. A redirect revokes that fetch ID before the next simulator firing and
+removes its token from the pipeline. A later fetch of the same PC has a fresh
+ID. The simulator also checks the architectural PC and sequence at commit and
+requires the authorized committed ID for register and memory writeback.
+
+`scripts/check_testcpu_commit_induction.py` calls those production transition
+methods. Its invariant relates the live IDs, last fetched ID, last committed
+ID, and an arbitrary watched ID. A watched ID that has been canceled cannot
+be live. A committed head equals the last committed ID, and every uncommitted
+live ID is newer. The checker verifies the empty initial window and preservation
+under each fetch, commit, sequential retirement, and redirect retirement. It
+also checks that each transition is enabled for the qualifying requests.
+
+The methods compare and copy IDs. An order-preserving renaming of the six
+possible unknown IDs preserves every decision and successor. The checker
+audits the transition syntax for this restriction and enumerates representatives
+of all orders and equality patterns, keeping the empty sentinel and Python
+truth values fixed. This is induction over an order abstraction with unbounded
+natural-number IDs and no execution-depth limit. Allowing arbitrary request IDs
+and redirect decisions covers the projections of all reachable TestCPU scheduler
+states, including repeated PCs and backpressure. The theorem covers the
+single-issue simulator with one prefetch slot. ISA equivalence between TNet
+and RTL for arbitrary programs remains a separate obligation.
+
+```sh
+python3 scripts/check_testcpu_commit_induction.py
+```
+
+The reproduction publishes `build/testcpu_tnet_commit_proof.json`.
+
+## Generated scalar dataflow and unit-rate progress
+
+The generated scalar example has a filter followed by two maps between a
+fork and its matching join. An exhaustive TNet regression and an RTL proof
+use the same specification over all 8-bit inputs. The transaction argument
+and extracted timing are described in the
+[OpenROAD workflow](tooling/OPENROAD_EDA.md#generated-bundled-data-circuit).
+
+For closed, connected, unit-rate marked graphs, FIFO capacity contributes a
+reverse edge of free-space credits and every fire consumes and produces one
+mark per incident edge. Every directed cycle must carry an initial mark. With
+that condition, a chain of blocked input edges cannot close into an empty
+cycle. Bounded token differences connect the firing counts of neighboring
+transitions, so every infinite execution fires all transitions infinitely
+often. The [operational semantics](OPERATIONAL_SEMANTICS.md) gives the
+hypotheses and the executable check. This result and the local fair-merge
+proof use different progress assumptions.
+
+## Composition at TestCPU retirement
+
+For the linear TestCPU graph, project the simulator just after writeback to
+`(PC, registers, memory)`. Intermediate queue and operator firings leave this
+projection unchanged. Let the starting projection agree with the sequential
+fixture interpreter. The commit-window invariant grants execution to the
+oldest live instruction at the current PC. Operand read waits for earlier
+writebacks, and younger prefetched instructions wait at decode. The executing
+instruction therefore reads the registers and memory of the current
+projection. In `simulator.py`, operand read and execute apply the reference
+instruction rules, and register writeback applies the reference result update.
+The `Store` case writes the same validated address and value to `mem0`. The
+branch case uses the operands read by that instruction to compute its PC
+transition, and redirect removes the younger prefetch before it can retire.
+There is one architectural step per successful writeback. Induction on these
+steps links the TNet projection to the reference state for every executed
+prefix of the linear TestCPU graph.
+
+For a program in the RTL proof domain, encode those instructions in instruction
+memory and map each admitted byte address to its unique word index. Initialize
+the register state and all observable memory words to the corresponding values.
+Under these conditions the independently checked RTL step has the same
+arithmetic and register effects, memory word update, and next PC as the
+sequential transition. The RTL redirect count is the number of executed PCs
+whose successor differs from fallthrough, modulo 65,536. Induction on the
+common architectural steps composes the TNet argument with the program-core
+proof. The correspondence argument is for this lowering and assumes the
+program reaches each compared retirement. Equivalence for other TNet graphs,
+timing between those steps, and liveness remain separate proof obligations.
 
 ## What Complete Formal Proof Means
 
@@ -77,14 +215,13 @@ behavior stable while making the verification bookkeeping easier to test.
 The next verification work should focus on proof architecture rather than more
 report text:
 
-1. Build a formal TestCPU reference model.
-2. Connect the pipeline state to that reference model.
-3. Prove instruction-by-instruction refinement for the current ISA subset.
-4. Add bounded-to-inductive structure for in-order progress and state updates.
-5. Model memory ordering in a proof-friendly way.
-6. Decide which liveness claims are in scope and add fairness assumptions only
-   when they are explicit and justified.
-7. Remove or prove report-only obligations one family at a time.
+1. Mechanize the architectural correspondence across the remaining TNet
+   operators and graph topologies.
+2. Extend the composition to implementation timing and explicit backpressure
+   assumptions where those affect the claimed observables.
+3. Extend the progress proof to variable-rate operators and open graphs with
+   explicit environment assumptions.
+4. Remove or prove report-only obligations one family at a time.
 
 ## Non-Claims
 

@@ -14,6 +14,6 @@ module testcpu_control_formal;
     if (op < 10 || op > 12) assert(!branch_taken);
     if (branch_taken) assert(next_pc == target);
     else assert(next_pc == current_pc + 1'b1);
-    assert(flush == (branch_taken && target != current_pc + 1'b1));
+    assert(flush == (branch_taken && {1'b0, target} != {1'b0, current_pc} + 9'd1));
   end
 endmodule

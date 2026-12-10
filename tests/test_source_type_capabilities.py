@@ -62,3 +62,7 @@ class SourceTypeCapabilityTests(unittest.TestCase):
         wrong_value = "fn pipeline(input: Stream<Committed<UInt<32>>>) -> Stream<Ack> { input |> map_effect(fn x => mem0.write(0, 7)) }"
         with self.assertRaisesRegex(TypeCheckError, "committed input token"):
             check(wrong_value)
+
+        wrong_projection = "fn pipeline(input: Stream<Committed<ExecResult>>) -> Stream<Ack> { input |> map_effect(fn x => regs0.write(1, x.value)) }"
+        with self.assertRaisesRegex(TypeCheckError, "committed input token"):
+            check(wrong_projection)

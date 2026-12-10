@@ -7,6 +7,7 @@ from pathlib import Path
 
 from trama.cli import main
 from trama.lower import lower_program
+from trama.simulator import simulate_tnet
 from trama.source_parser import parse_source_program
 from trama.source_types import TypeCheckError, typecheck_source_program
 
@@ -16,6 +17,15 @@ SOURCE = ROOT / "examples" / "source"
 
 
 class SourceLanguageTests(unittest.TestCase):
+    def test_scalar_dataflow_matches_the_rtl_spec_for_every_input_word(self) -> None:
+        source = (ROOT / "examples" / "scalar_dataflow.trama").read_text(encoding="utf-8")
+        program = parse_source_program(source)
+        graph = lower_program(program.legacy_program, entry="scalar_dataflow")
+        result = simulate_tnet(graph, {"input": list(range(256))}, max_steps=2048)
+
+        self.assertTrue(result.quiesced)
+        self.assertEqual(result.outputs, {"output": [[(word + 1) & 0xFF, word ^ 3] for word in range(1, 256)]})
+
     def test_parser_reads_type_and_function_declarations(self) -> None:
         program = parse_source_program(
             (SOURCE / "execute.trama").read_text(encoding="utf-8"),
@@ -51,6 +61,31 @@ class SourceLanguageTests(unittest.TestCase):
 
         with self.assertRaisesRegex(TypeCheckError, "buffer depth"):
             typecheck_source_program(program, entry="bad")
+
+    def test_typechecker_checks_signed_widths_and_types_inside_tuples(self) -> None:
+        for payload, code, message in (
+            ("SInt<0>", "E_TYPE", "positive integer width"),
+            ("(UInt<8>, Misspelled)", "E_UNKNOWN_TYPE", "unknown type Misspelled"),
+        ):
+            with self.subTest(payload=payload):
+                program = parse_source_program(f"fn identity(x: Stream<{payload}>) -> Stream<{payload}> {{ x }}")
+                with self.assertRaisesRegex(TypeCheckError, message) as exc:
+                    typecheck_source_program(program, entry="identity")
+                self.assertEqual(exc.exception.code, code)
+
+    def test_source_compiler_accepts_the_mixed_testcpu_pipeline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "mixed"
+            code = main([
+                "compile", str(ROOT / "examples" / "testcpu_load_store.trama"),
+                "--entry", "testcpu", "--simulate", str(ROOT / "examples" / "testcpu_mixed.inputs.json"),
+                "--out", str(out_dir),
+            ])
+            self.assertEqual(code, 0)
+            source_report = json.loads((out_dir / "source_report.json").read_text(encoding="utf-8"))
+            simulation = json.loads((out_dir / "simulation.json").read_text(encoding="utf-8"))
+            self.assertEqual(source_report["typecheck_status"], "passed")
+            self.assertTrue(simulation["reference_match"])
 
     def test_lowering_source_execute_has_join_map_buffer(self) -> None:
         program = parse_source_program((SOURCE / "execute.trama").read_text(encoding="utf-8"))

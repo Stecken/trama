@@ -3,7 +3,7 @@ from __future__ import annotations
 import itertools
 import unittest
 
-from trama.core_semantics import ChannelState, SemanticToken, drop_step, filter_step, fork_step, join_step, linear_transition_holds, map_step, merge_policy_counterexample, merge_step, service_step
+from trama.core_semantics import ChannelState, SemanticToken, drop_step, filter_step, fork_step, join_step, linear_transition_holds, map_step, merge_arrival_counterexamples, merge_policy_counterexample, merge_step, service_step
 
 
 class CoreSemanticsTests(unittest.TestCase):
@@ -31,6 +31,12 @@ class CoreSemanticsTests(unittest.TestCase):
 
     def test_merge_policies_have_an_observable_counterexample(self) -> None:
         self.assertTrue(merge_policy_counterexample()["observable_difference"])
+        counterexamples = merge_arrival_counterexamples()
+        self.assertEqual(set(counterexamples), {"PriorityLeft", "PriorityRight", "Fair"})
+        for policy, events in counterexamples.items():
+            with self.subTest(policy=policy):
+                self.assertEqual(events["left_arrives_first"], (1, 2))
+                self.assertEqual(events["right_arrives_first"], (2, 1))
 
     def test_bounded_channel_is_fifo_and_backpressures_when_full(self) -> None:
         first = SemanticToken.fresh("a", 1)

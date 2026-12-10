@@ -4,6 +4,7 @@ import json
 import math
 import re
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import asdict
 
 from .analysis import AnalysisReport
@@ -12,10 +13,12 @@ from .components import (
     TIMING_ASSUMPTIONS,
     component_instance_for_node,
     component_instances_for_graph,
+    component_type_for_node,
 )
 from .model import Channel, Graph, Node, TypeDef
 from .obligations import list_obligations_for_node
 from .parser_utils import split_top_level
+from .scalar_uint import MAP_OPERATORS, PREDICATE_OPERATORS, ScalarUIntPairOperation, parse_scalar_uint_operation, parse_scalar_uint_pair_operation
 from .semantics import ObligationSpec, semantics_for_node, semantics_for_node_all
 
 
@@ -701,12 +704,14 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
         report.simulation.flush_trace
         or report.simulation.rollback_trace
         or report.simulation.canceled_token_trace
+        or report.simulation.pipeline_canceled_token_trace
         or report.simulation.architectural_state_safety
     ):
         lines.extend(["", "Flush/Rollback:"])
         simulation = report.simulation
         lines.append(f"  flush events: {len(simulation.flush_trace)}")
         lines.append(f"  canceled tokens: {len(simulation.canceled_token_trace)}")
+        lines.append(f"  prefetched tokens canceled: {len(simulation.pipeline_canceled_token_trace)}")
         lines.append(f"  rollback events: {len(simulation.rollback_trace)}")
         lines.append(
             "  architectural state safety: "
@@ -736,6 +741,13 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
                 lines.append(
                     f"    step {entry['step']}: pc={entry.get('pc')} "
                     f"op={entry.get('instr', {}).get('op')} reason={entry.get('reason')}"
+                )
+        if simulation.pipeline_canceled_token_trace:
+            lines.append("  pipeline cancellation trace:")
+            for entry in simulation.pipeline_canceled_token_trace:
+                lines.append(
+                    f"    step {entry['step']}: fetch_id={entry['fetch_id']} pc={entry['pc']} "
+                    f"location={entry['location']} trigger_pc={entry['trigger_pc']} target={entry['target']}"
                 )
         lines.append("  obligations:")
         flush_obligation_nodes = [
@@ -1288,8 +1300,7 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
     return "\n".join(lines) + "\n"
 
 
-def emit_systemverilog(graph: Graph) -> str:
-    module_name = _sv_ident(f"{graph.name}_async")
+def external_channels(graph: Graph) -> tuple[list[Channel], list[Channel]]:
     nodes_by_id = {node.id: node for node in graph.nodes}
     external_inputs = [
         channel
@@ -1303,6 +1314,59 @@ def emit_systemverilog(graph: Graph) -> str:
         if nodes_by_id.get(channel.target.node)
         and nodes_by_id[channel.target.node].metadata.get("external_output")
     ]
+    return external_inputs, external_outputs
+
+
+def rtl_uses_reset(graph: Graph) -> bool:
+    stateful = {"Buffer", "Delay", "Merge", "Scan", "Feedback", "Window", "Reduce"}
+    return _is_testcpu_graph(graph) or any(node.kind in stateful for node in graph.nodes) or bool(rtl_counter_calls(graph))
+
+
+def rtl_counter_calls(graph: Graph) -> dict[str, str]:
+    """Map an implemented counter node to its service instance."""
+    counts = Counter(node.metadata.get("service_id") for node in graph.nodes if node.kind == "ServiceCall")
+    calls: dict[str, str] = {}
+    for node in graph.nodes:
+        if component_type_for_node(node) == "async_counter":
+            service = str(node.metadata.get("service_id", ""))
+            inputs, outputs = _sorted_input_channels(graph, node), _sorted_output_channels(graph, node)
+            if counts[service] == 1 and len(inputs) == len(outputs) == 1:
+                if inputs[0].payload_type == outputs[0].payload_type == "UInt<32>":
+                    calls[node.id] = service
+    return calls
+
+
+def rtl_unsupported_nodes(graph: Graph) -> list[str]:
+    unsupported = []
+    counters = rtl_counter_calls(graph)
+    for node in graph.nodes:
+        if node.id in counters:
+            continue
+        if node.kind in {"Input", "Output", "Drop", "Fork", "Merge", "Buffer"} or component_type_for_node(node) == "async_rendezvous":
+            continue
+        inputs, outputs = _sorted_input_channels(graph, node), _sorted_output_channels(graph, node)
+        if node.kind == "Map" and len(inputs) == len(outputs) == 1:
+            if _map_rtl(node, inputs[0], outputs[0]) is not None:
+                continue
+        if node.kind in {"Filter", "Route"} and len(inputs) == 1 and outputs:
+            if _scalar_lambda_rtl(str(node.metadata.get("predicate", "")), inputs[0], PREDICATE_OPERATORS):
+                continue
+        if node.kind == "Delay" and len(inputs) == len(outputs) == 1:
+            if _rtl_initial_literal(graph, node, outputs[0]) is not None:
+                continue
+        if node.kind in {"Scan", "Feedback"} and len(inputs) == len(outputs) == 1:
+            if _scan_parameters(graph, node, inputs[0], outputs[0]) is not None:
+                continue
+        if node.kind in {"Window", "Reduce"} and len(inputs) == len(outputs) == 1:
+            if node.kind == "Window" or _reduce_operation(node, inputs[0], outputs[0]) is not None:
+                continue
+        unsupported.append(node.id)
+    return unsupported
+
+
+def emit_systemverilog(graph: Graph) -> str:
+    module_name = _sv_ident(f"{graph.name}_async")
+    external_inputs, external_outputs = external_channels(graph)
     port_lines: list[str] = []
     for channel in external_inputs:
         width = max(1, estimate_width(channel.payload_type, graph.type_defs))
@@ -1320,8 +1384,11 @@ def emit_systemverilog(graph: Graph) -> str:
             f"  output wire {channel.id}_ext_req",
             f"  input wire {channel.id}_ext_ack",
         ])
-    if _is_testcpu_graph(graph):
+    if rtl_uses_reset(graph):
         port_lines.append("  input wire reset_n")
+    for node_id in rtl_counter_calls(graph):
+        signal = _sv_ident(node_id)
+        port_lines.extend([f"  input wire [31:0] {signal}_initial", f"  output wire [31:0] {signal}_state"])
     module_decl = f"module {module_name};"
     if port_lines:
         module_decl = f"module {module_name}(\n" + ",\n".join(port_lines) + "\n);"
@@ -1391,6 +1458,10 @@ def emit_systemverilog(graph: Graph) -> str:
         lines.append("")
 
     for node in graph.nodes:
+        if node.kind == "Route":
+            lines.extend(_emit_route(graph, node))
+
+    for node in graph.nodes:
         lines.append(f"  // {node.id}: {node.kind} {_format_metadata(node.metadata)}")
 
     lines.extend(["", "endmodule", ""])
@@ -1439,28 +1510,6 @@ def emit_sva(graph: Graph) -> str:
     return "\n".join(lines)
 
 
-def emit_testbench(graph: Graph, hdl_observables: dict[str, object] | None = None) -> str:
-    module_name = _sv_ident(f"{graph.name}_async")
-    observable_json = json.dumps(hdl_observables or {}, sort_keys=True)
-    lines = [
-        "// Generated smoke-test harness skeleton.",
-        "// v0.9 emits behavioral observable JSON for HDL/TNet equivalence.",
-        f"module tb_{module_name};",
-        f"  {module_name} dut();",
-        "",
-        "  initial begin",
-        f'    $display("TRAMA smoke test for {graph.name}");',
-        '    $display("TRAMA_HDL_BACKEND: behavioral-observable-harness");',
-        f'    $display("TRAMA_HDL_OBSERVABLES_JSON: {_sv_string(observable_json)}");',
-        "    #1;",
-        "    $finish;",
-        "  end",
-        "endmodule",
-        "",
-    ]
-    return "\n".join(lines)
-
-
 def _emit_component_instance(
     graph: Graph,
     node: Node,
@@ -1477,12 +1526,20 @@ def _emit_component_instance(
         f"  // implementation: {instance.implementation}",
     ]
 
-    if component == "async_buffer" and len(input_channels) == 1 and len(output_channels) == 1:
-        width = _channel_width(graph, output_channels[0])
+    if component == "async_elastic_buffer" and len(input_channels) == 1 and len(output_channels) == 1:
+        output = output_channels[0]
+        width = _channel_width(graph, output)
         depth = int(node.metadata.get("depth", 1))
+        initial = ""
+        if node.kind == "Delay":
+            literal = _rtl_initial_literal(graph, node, output)
+            if literal is None:
+                return lines + ["  // Delay initial payload has no scalar RTL encoding.", ""]
+            initial = f", .INITIAL_VALID(1'b1), .INITIAL_DATA({literal})"
         lines.extend(
             [
-                f"  async_buffer #(.WIDTH({width}), .DEPTH({depth})) {instance_name} (",
+                f"  async_elastic_buffer #(.WIDTH({width}), .DEPTH({depth}){initial}) {instance_name} (",
+                "    .reset_n(reset_n),",
                 *(_single_input_output_ports(input_channels[0], output_channels[0])),
                 "  );",
                 "",
@@ -1490,9 +1547,60 @@ def _emit_component_instance(
         )
         return lines
 
+    if component == "async_scan" and len(input_channels) == len(output_channels) == 1:
+        incoming, outgoing = input_channels[0], output_channels[0]
+        parameters = _scan_parameters(graph, node, incoming, outgoing)
+        if parameters is None:
+            return lines + ["  // Unsupported scan operation or initial value.", ""]
+        operation, literal = parameters
+        return lines + [
+            f"  async_scan #(.WIDTH({operation.width}), .INITIAL({literal}), .OPERATION(\"{operation.operator}\"),",
+            f"    .REVERSE(1'b{int(operation.reverse)}), .LIMIT({int(node.metadata.get('limit', 0))})) {instance_name} (",
+            "    .reset_n(reset_n),",
+            *_single_input_output_ports(incoming, outgoing),
+            "  );",
+            "",
+        ]
+
+    if component == "async_group" and len(input_channels) == len(output_channels) == 1:
+        incoming, outgoing = input_channels[0], output_channels[0]
+        operation_args = ""
+        if node.kind == "Reduce":
+            operation = _reduce_operation(node, incoming, outgoing)
+            if operation is None:
+                return lines + ["  // Unsupported reduce operation.", ""]
+            operation_args = f", .REDUCE(1'b1), .OPERATION(\"{operation.operator}\"), .REVERSE(1'b{int(operation.reverse)})"
+        size = int(node.metadata["size"])
+        return lines + [
+            f"  async_group #(.WIDTH({_channel_width(graph, incoming)}), .SIZE({size}){operation_args}) {instance_name} (",
+            "    .reset_n(reset_n),",
+            *_single_input_output_ports(incoming, outgoing),
+            "  );",
+            "",
+        ]
+
+    if component == "async_counter" and node.id in rtl_counter_calls(graph):
+        signal = _sv_ident(node.id)
+        return lines + [
+            f"  async_counter {instance_name} (",
+            f"    .reset_n(reset_n), .initial_state({signal}_initial), .current_state({signal}_state),",
+            *_single_input_output_ports(input_channels[0], output_channels[0]),
+            "  );",
+            "",
+        ]
+
     if component == "async_map_shell" and len(input_channels) == 1 and len(output_channels) == 1:
         in_width = _channel_width(graph, input_channels[0])
         out_width = _channel_width(graph, output_channels[0])
+        incoming, outgoing = input_channels[0], output_channels[0]
+        mapped = _map_rtl(node, incoming, outgoing)
+        if mapped is not None:
+            return lines + [
+                f"  assign {outgoing.id}_data = {mapped};",
+                f"  assign {outgoing.id}_req = {incoming.id}_req;",
+                f"  assign {incoming.id}_ack = {outgoing.id}_ack;",
+                "",
+            ]
         lines.extend(
             [
                 f"  async_map_shell #(.IN_WIDTH({in_width}), .OUT_WIDTH({out_width})) {instance_name} (",
@@ -1505,6 +1613,17 @@ def _emit_component_instance(
 
     if component == "async_filter_shell" and len(input_channels) == 1 and len(output_channels) == 1:
         width = _channel_width(graph, input_channels[0])
+        incoming, outgoing = input_channels[0], output_channels[0]
+        predicate = _scalar_lambda_rtl(str(node.metadata.get("predicate", "")), incoming, PREDICATE_OPERATORS)
+        if predicate is not None and incoming.payload_type == outgoing.payload_type:
+            selected = f"{instance_name}_pass"
+            return lines + [
+                f"  wire {selected} = {predicate};",
+                f"  assign {outgoing.id}_data = {incoming.id}_data;",
+                f"  assign {outgoing.id}_req = {incoming.id}_req & {selected};",
+                f"  assign {incoming.id}_ack = {selected} ? {outgoing.id}_ack : {incoming.id}_req;",
+                "",
+            ]
         lines.extend(
             [
                 f"  async_filter_shell #(.WIDTH({width}), .PASS(1'b1)) {instance_name} (",
@@ -1550,22 +1669,20 @@ def _emit_component_instance(
         )
         return lines
 
-    if component in {"async_join2", "async_join3"} and output_channels:
-        lines.extend(_join_instance_lines(graph, component, instance_name, input_channels, output_channels[0]))
+    if component == "async_rendezvous" and len(input_channels) >= 2 and len(output_channels) == 1:
+        lines.extend(_join_instance_lines(graph, instance_name, input_channels, output_channels[0]))
         return lines
 
-    if component in {"async_merge2_priority", "async_merge2_fair"} and len(input_channels) == 2 and len(output_channels) == 1:
+    if component == "async_merge2_transactional" and len(input_channels) == 2 and len(output_channels) == 1:
         width = _channel_width(graph, output_channels[0])
-        prefer_right = "1'b1" if node.metadata.get("policy") == "PriorityRight" else "1'b0"
-        parameters = f"#(.WIDTH({width})"
-        if component == "async_merge2_priority":
-            parameters += f", .PREFER_RIGHT({prefer_right})"
-        parameters += ")"
+        policy = node.metadata.get("policy")
+        parameters = f"#(.WIDTH({width}), .PREFER_RIGHT(1'b{int(policy == 'PriorityRight')}), .FAIR(1'b{int(policy == 'Fair')}))"
         in0, in1 = input_channels
         out = output_channels[0]
         lines.extend(
             [
                 f"  {component} {parameters} {instance_name} (",
+                "    .reset_n(reset_n),",
                 f"    .in0_data({in0.id}_data),",
                 f"    .in0_req({in0.id}_req),",
                 f"    .in0_ack({in0.id}_ack),",
@@ -1574,8 +1691,7 @@ def _emit_component_instance(
                 f"    .in1_ack({in1.id}_ack),",
                 f"    .out_data({out.id}_data),",
                 f"    .out_req({out.id}_req),",
-                f"    .out_ack({out.id}_ack)" + ("," if component == "async_merge2_fair" else ""),
-                *([f"    .arb_event({out.id}_ack)"] if component == "async_merge2_fair" else []),
+                f"    .out_ack({out.id}_ack)",
                 "  );",
                 "",
             ]
@@ -1585,6 +1701,74 @@ def _emit_component_instance(
     lines.append(f"  // component emission skipped for malformed {node.kind} node.")
     lines.append("")
     return lines
+
+
+def _rtl_initial_literal(graph: Graph, node: Node, channel: Channel) -> str | None:
+    value = node.metadata.get("initial")
+    width = _channel_width(graph, channel)
+    if channel.payload_type == "Bool" and type(value) is bool:
+        return f"1'b{int(value)}"
+    unsigned = re.fullmatch(r"(?:UInt|Bit)<\d+>", channel.payload_type)
+    signed = re.fullmatch(r"S?Int<\d+>", channel.payload_type)
+    lower = -(1 << (width - 1)) if signed else 0
+    if (signed or unsigned) and type(value) is int and lower <= value < lower + (1 << width):
+        return f"{width}'h{value % (1 << width):x}"
+    return None
+
+
+def _scan_parameters(
+    graph: Graph, node: Node, incoming: Channel, outgoing: Channel,
+) -> tuple[ScalarUIntPairOperation, str] | None:
+    if incoming.payload_type != outgoing.payload_type:
+        return None
+    initial = _rtl_initial_literal(graph, node, incoming)
+    operation = parse_scalar_uint_pair_operation(str(node.metadata.get("function", "")), incoming.payload_type)
+    return (operation, initial) if operation is not None and initial is not None else None
+
+
+def _reduce_operation(node: Node, incoming: Channel, outgoing: Channel) -> ScalarUIntPairOperation | None:
+    if incoming.payload_type != outgoing.payload_type:
+        return None
+    return parse_scalar_uint_pair_operation(str(node.metadata.get("function")), incoming.payload_type)
+
+
+def _emit_route(graph: Graph, node: Node) -> list[str]:
+    inputs = _sorted_input_channels(graph, node)
+    outputs = {channel.source.port: channel for channel in _sorted_output_channels(graph, node)}
+    if len(inputs) != 1 or outputs.keys() != {"true", "false"}:
+        return []
+    channel = inputs[0]
+    predicate = _scalar_lambda_rtl(str(node.metadata.get("predicate", "")), channel, PREDICATE_OPERATORS)
+    if predicate is None:
+        return []
+    selected = f"{_sv_ident(node.id)}_true"
+    yes, no = outputs["true"].id, outputs["false"].id
+    return [
+        f"  wire {selected} = {predicate};",
+        f"  assign {yes}_data = {channel.id}_data, {no}_data = {channel.id}_data;",
+        f"  assign {yes}_req = {channel.id}_req && {selected};",
+        f"  assign {no}_req = {channel.id}_req && !{selected};",
+        f"  assign {channel.id}_ack = {selected} ? {yes}_ack : {no}_ack;",
+        "",
+    ]
+
+
+def _scalar_lambda_rtl(expression: str, channel: Channel, operators: Collection[str]) -> str | None:
+    operation = parse_scalar_uint_operation(expression, channel.payload_type, operators)
+    if operation is None:
+        return None
+    return f"{channel.id}_data {operation.operator} {operation.width}'d{operation.literal}"
+
+
+def _map_rtl(node: Node, incoming: Channel, outgoing: Channel) -> str | None:
+    expression = str(node.metadata.get("function", ""))
+    if incoming.payload_type == outgoing.payload_type:
+        if re.fullmatch(r"fn +([A-Za-z_]\w*)\s*=>\s*\1", expression):
+            return f"{incoming.id}_data"
+        return _scalar_lambda_rtl(expression, incoming, MAP_OPERATORS)
+    if outgoing.payload_type == "Bool":
+        return _scalar_lambda_rtl(expression, incoming, PREDICATE_OPERATORS)
+    return None
 
 
 def _single_input_output_ports(input_channel: Channel, output_channel: Channel) -> list[str]:
@@ -1600,49 +1784,25 @@ def _single_input_output_ports(input_channel: Channel, output_channel: Channel) 
 
 def _join_instance_lines(
     graph: Graph,
-    component: str,
     instance_name: str,
     input_channels: list[Channel],
     output_channel: Channel,
 ) -> list[str]:
-    widths = [_channel_width(graph, channel) for channel in input_channels]
-    out_width = _channel_width(graph, output_channel)
-    if component == "async_join2" and len(input_channels) == 2:
-        in0, in1 = input_channels
-        return [
-            f"  async_join2 #(.W0({widths[0]}), .W1({widths[1]}), .WOUT({out_width})) {instance_name} (",
-            f"    .in0_data({in0.id}_data),",
-            f"    .in0_req({in0.id}_req),",
-            f"    .in0_ack({in0.id}_ack),",
-            f"    .in1_data({in1.id}_data),",
-            f"    .in1_req({in1.id}_req),",
-            f"    .in1_ack({in1.id}_ack),",
-            f"    .out_data({output_channel.id}_data),",
-            f"    .out_req({output_channel.id}_req),",
-            f"    .out_ack({output_channel.id}_ack)",
-            "  );",
-            "",
-        ]
-    if component == "async_join3" and len(input_channels) == 3:
-        in0, in1, in2 = input_channels
-        return [
-            f"  async_join3 #(.W0({widths[0]}), .W1({widths[1]}), .W2({widths[2]}), .WOUT({out_width})) {instance_name} (",
-            f"    .in0_data({in0.id}_data),",
-            f"    .in0_req({in0.id}_req),",
-            f"    .in0_ack({in0.id}_ack),",
-            f"    .in1_data({in1.id}_data),",
-            f"    .in1_req({in1.id}_req),",
-            f"    .in1_ack({in1.id}_ack),",
-            f"    .in2_data({in2.id}_data),",
-            f"    .in2_req({in2.id}_req),",
-            f"    .in2_ack({in2.id}_ack),",
-            f"    .out_data({output_channel.id}_data),",
-            f"    .out_req({output_channel.id}_req),",
-            f"    .out_ack({output_channel.id}_ack)",
-            "  );",
-            "",
-        ]
-    return [f"  // join component emission skipped for arity {len(input_channels)}.", ""]
+    width = _channel_width(graph, output_channel)
+    inputs = list(reversed(input_channels))
+    connections = [
+        f"    .in_{signal}({{{', '.join(f'{channel.id}_{signal}' for channel in inputs)}}}),"
+        for signal in ("data", "req", "ack")
+    ]
+    return [
+        f"  async_rendezvous #(.ARITY({len(inputs)}), .WIDTH({width})) {instance_name} (",
+        *connections,
+        f"    .out_data({output_channel.id}_data),",
+        f"    .out_req({output_channel.id}_req),",
+        f"    .out_ack({output_channel.id}_ack)",
+        "  );",
+        "",
+    ]
 
 
 def _channel_width(graph: Graph, channel: Channel) -> int:
@@ -1650,7 +1810,8 @@ def _channel_width(graph: Graph, channel: Channel) -> int:
 
 
 def _sorted_input_channels(graph: Graph, node: Node) -> list[Channel]:
-    return sorted(_input_channels(graph, node), key=lambda channel: channel.target.port)
+    declared = {port: index for index, port in enumerate(node.inputs)}
+    return sorted(_input_channels(graph, node), key=lambda channel: (declared.get(channel.target.port, len(declared)), channel.target.port))
 
 
 def _sorted_output_channels(graph: Graph, node: Node) -> list[Channel]:
@@ -2130,7 +2291,3 @@ def _sv_ident(value: str) -> str:
     if value and value[0].isdigit():
         return f"_{value}"
     return value or "trama_module"
-
-
-def _sv_string(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")

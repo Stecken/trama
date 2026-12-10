@@ -1,0 +1,7 @@
+fn scalar_dataflow(input: Stream<UInt<8>>) -> Stream<(UInt<8>, UInt<8>)> {
+  let keep = input |> filter(fn x => x != 0)
+  let (left, right) = fork(keep)
+  let a = left |> map(fn x => x + 1)
+  let b = right |> map(fn x => x ^ 3)
+  zip(a, b)
+}

@@ -21,7 +21,9 @@ def main() -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"TNet/RTL refinement: {result['status']} -> {args.output}")
-    return 0 if result["status"] == "passed_bounded_compositional" else 1
+    pipeline = result["pipeline_rtl_refinement"]
+    print(f"TNet/RTL retirement comparison: {pipeline['status']}")
+    return 0 if result["status"] == "passed_bounded_compositional" and pipeline["status"] == "passed" else 1
 
 
 if __name__ == "__main__":

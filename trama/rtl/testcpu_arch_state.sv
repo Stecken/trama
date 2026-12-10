@@ -1,6 +1,7 @@
 module testcpu_arch_state(
   input  wire        reset_n,
   input  wire        event_clock,
+  input  wire        execute_enable,
   input  wire [3:0]  op,
   input  wire [4:0]  rd,
   input  wire [4:0]  rs1,
@@ -34,7 +35,8 @@ module testcpu_arch_state(
     memory_write_enable, memory_address, memory_write_data
   );
   testcpu_memory memory(
-    event_clock, memory_write_enable, memory_address[9:2], memory_write_data,
+    event_clock, reset_n && execute_enable && memory_write_enable,
+    memory_address[9:2], memory_write_data,
     address[9:2], memory_read_data, memory_probe_index, memory_probe_data
   );
 
@@ -53,7 +55,7 @@ module testcpu_arch_state(
   always @(posedge event_clock or negedge reset_n) begin
     if (!reset_n) begin
       for (i=0; i<32; i=i+1) regs[i] <= 32'b0;
-    end else begin
+    end else if (execute_enable) begin
       if (register_write_enable) regs[rd] <= register_write_data;
       regs[0] <= 32'b0;
     end

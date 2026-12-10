@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from trama.cli import main
-from trama.hdl_sim import HDL_OBSERVABLE_PREFIX, HDLSimulator
+from trama.hdl_sim import HDLSimulator
+from trama.rtl_simbench import SMOKE_PASS
 from trama.lower import lower_program
 from trama.parser import parse_program
 from trama.synthesis import parse_yosys_output, run_post_synth_equivalence
@@ -165,7 +166,7 @@ class SynthesisValidationTests(unittest.TestCase):
             def fake_run(command, cwd, backend):
                 stdout = ""
                 if command[0] == "vvp":
-                    stdout = f"{HDL_OBSERVABLE_PREFIX} {{}}\n"
+                    stdout = f"{SMOKE_PASS}\n"
                 return {
                     "command": command,
                     "returncode": 0,

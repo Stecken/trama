@@ -12,6 +12,11 @@ PASS_RE = re.compile(
     r"TESTCPU_PROGRAM_RTL_PASS instructions=(?P<instructions>\d+) "
     r"final_pc=(?P<final_pc>\d+) flushes=(?P<flushes>\d+)"
 )
+STEP_RE = re.compile(
+    r"^TESTCPU_PROGRAM_STEP pc=(\d+) op=(\d+) next_pc=(\d+) redirects=(\d+) "
+    r"rw=([01]) rd=(\d+) rv=(\d+) mw=([01]) addr=(\d+) mv=(\d+)$",
+    re.MULTILINE,
+)
 
 
 def collect_result(out_dir: Path) -> dict[str, Any]:
@@ -19,16 +24,29 @@ def collect_result(out_dir: Path) -> dict[str, Any]:
     vcd_path = out_dir / "testcpu_program.vcd"
     log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
     match = PASS_RE.search(log)
-    status = "passed" if match is not None and vcd_path.exists() and vcd_path.stat().st_size > 0 else "failed"
     checks = {name: int(value) for name, value in match.groupdict().items()} if match else {}
-    pc_trace = [int(value) for value in re.findall(r"TESTCPU_PROGRAM_STEP pc=(\d+)", log)]
+    retirement_trace = []
+    for step in STEP_RE.finditer(log):
+        pc, op, next_pc, redirects, reg_write, rd, reg_value, mem_write, address, mem_value = map(int, step.groups())
+        retirement_trace.append({
+            "pc": pc, "opcode": op, "next_pc": next_pc, "redirects": redirects,
+            "register_write": {"rd": rd, "value": reg_value} if reg_write else None,
+            "memory_write": {"address": address, "value": mem_value} if mem_write else None,
+        })
+    vcd_bytes = vcd_path.stat().st_size if vcd_path.exists() else 0
+    complete = (
+        match is not None
+        and vcd_bytes > 0
+        and len(retirement_trace) == checks["instructions"] == log.count("TESTCPU_PROGRAM_STEP ")
+    )
     return {
         "schema": 1,
-        "status": status,
+        "status": "passed" if complete else "failed",
         "claim": "fixture_bounded_program_driven_control_and_state_match_reference",
         "checks": checks,
-        "executed_pc_trace": pc_trace,
-        "vcd": {"path": str(vcd_path), "exists": vcd_path.exists(), "bytes": vcd_path.stat().st_size if vcd_path.exists() else 0},
+        "executed_pc_trace": [step["pc"] for step in retirement_trace],
+        "retirement_trace": retirement_trace,
+        "vcd": {"path": str(vcd_path), "exists": vcd_path.exists(), "bytes": vcd_bytes},
         "log_path": str(log_path),
         "limitations": ["finite fixture evidence; arbitrary control decisions are covered separately by the formal component proof"],
     }

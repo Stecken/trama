@@ -17,12 +17,18 @@ TIMING_ASSUMPTIONS = (
 
 RTL_FILES = (
     "async_buffer.sv",
+    "async_elastic_buffer.sv",
+    "async_scan.sv",
+    "async_group.sv",
+    "async_counter.sv",
     "async_fork2.sv",
     "async_join2.sv",
     "async_join3.sv",
+    "async_rendezvous.sv",
     "async_drop.sv",
     "async_merge2_priority.sv",
     "async_merge2_fair.sv",
+    "async_merge2_transactional.sv",
     "async_map_shell.sv",
     "async_filter_shell.sv",
     "testcpu_alu.sv",
@@ -37,12 +43,18 @@ RTL_FILES = (
 
 COMPONENT_TYPES = (
     "async_buffer",
+    "async_elastic_buffer",
+    "async_scan",
+    "async_group",
+    "async_counter",
     "async_fork2",
     "async_join2",
     "async_join3",
+    "async_rendezvous",
     "async_drop",
     "async_merge2_priority",
     "async_merge2_fair",
+    "async_merge2_transactional",
     "async_map_shell",
     "async_filter_shell",
     "testcpu_request_core",
@@ -67,9 +79,12 @@ def component_instance_for_node(node: Node) -> ComponentInstance | None:
 
     implementation = "structural"
     limitation = ""
-    if component_type == "async_merge2_fair":
-        implementation = "request_edge_round_robin"
-        limitation = "round-robin state uses the acknowledgement transition as a local event clock; physical reset and delay robustness remain backend work"
+    if component_type == "async_elastic_buffer":
+        implementation = "four_phase_storage"
+        limitation = "local event clocks require bundled-data delay and reset constraints"
+    if component_type == "async_merge2_transactional":
+        implementation = "held_four_phase_grant"
+        limitation = "independent physical contenders require mutual-exclusion characterization"
 
     return ComponentInstance(
         node_id=node.id,
@@ -92,37 +107,39 @@ def component_instances_for_graph(graph: Graph) -> list[ComponentInstance]:
 
 
 def component_type_for_node(node: Node) -> str | None:
-    if node.kind == "Buffer":
-        return "async_buffer"
+    if node.kind in {"Buffer", "Delay"}:
+        return "async_elastic_buffer"
+    if node.kind in {"Scan", "Feedback"}:
+        return "async_scan"
+    if node.kind in {"Window", "Reduce"}:
+        return "async_group"
+    if node.kind == "ServiceCall" and node.metadata.get("service_type") == "Counter" and node.metadata.get("method") == "inc":
+        return "async_counter"
     if node.kind == "Fork":
         return "async_fork2"
     if node.kind == "Drop":
         return "async_drop"
     if node.kind == "Merge":
-        if node.metadata.get("policy") == "Fair":
-            return "async_merge2_fair"
-        return "async_merge2_priority"
+        return "async_merge2_transactional"
     if node.kind == "Map":
         return "async_map_shell"
     if node.kind == "Filter":
         return "async_filter_shell"
     if node.kind.startswith("Join"):
         arity = int(node.metadata.get("arity", 0))
-        if arity == 2:
-            return "async_join2"
-        if arity == 3:
-            return "async_join3"
+        if arity >= 2:
+            return "async_rendezvous"
     return None
 
 
 def formal_target_for_component(component_type: str) -> str:
-    if component_type == "async_buffer":
+    if component_type == "async_elastic_buffer":
         return "buffer_formal"
     if component_type == "async_fork2":
         return "fork_formal"
-    if component_type in {"async_join2", "async_join3"}:
+    if component_type == "async_rendezvous":
         return "join_formal"
-    if component_type in {"async_merge2_priority", "async_merge2_fair"}:
+    if component_type == "async_merge2_transactional":
         return "merge_formal"
     if component_type == "async_drop":
         return "drop_formal"

@@ -7,17 +7,17 @@ complete hardware branch recovery implementation.
 ## Terms
 
 Speculative token:
-A value that has been produced by execution but has not crossed the
-`commit_in_order` boundary.
+A value in flight before the `commit_in_order` boundary. The pipeline uses
+`Speculative<ExecResult>` for the result of execution and tracks a prefetched
+instruction by its fetch ID.
 
 Committed token:
 A value that has crossed `commit_in_order` and may update architectural state
 through an explicit service call.
 
 Canceled token:
-A speculative wrong-path token that a flush prevents from committing. In v2.4
-this is represented as token metadata and trace entries, not a new source
-language type.
+A wrong-path token removed by a redirect before it can commit. The simulator
+records the event in its trace.
 
 Flush boundary:
 The point that generates cancellation. In the TestCPU MVP this is a taken
@@ -38,8 +38,11 @@ the fall-through instruction indices `pc + 1 .. target - 1` as wrong-path
 speculative tokens. They are recorded in `canceled_token_trace` and do not enter
 the committed writeback path.
 
-Backward branches and loops remain bounded by `max_steps`; v2.4 does not model
-a real speculative fetch queue for them.
+The simulator fetches one sequential instruction ahead of retirement. When
+writeback redirects the PC, it removes the queued fall-through token before
+decode. The simulator records its fetch ID, PC, queue location and redirect in
+`pipeline_canceled_token_trace`. Backward redirects also cancel the queued
+fall-through token. A later visit to the same PC gets a new fetch ID.
 
 ## What Cannot Be Canceled
 
@@ -50,7 +53,9 @@ Canceled speculative values cannot commit. The simulator rejects a token marked
 with `canceled: true` if it reaches `commit_in_order`.
 
 Architectural state can only change after commit. RegFile and MemoryService
-writes still require committed values.
+writes still require committed values. The simulator uses fetch IDs to check
+that a canceled prefetch has no commit and that writeback follows the commit of
+the same instruction.
 
 ## Traces
 
@@ -59,6 +64,7 @@ writes still require committed values.
 - `flush_trace`
 - `rollback_trace`
 - `canceled_token_trace`
+- `pipeline_canceled_token_trace`
 - `architectural_state_safety`
 
 `report.txt` includes a `Flush/Rollback` section when any of those traces are
@@ -71,9 +77,10 @@ present.
 - `FLUSH_REACHES_SPECULATIVE_TOKENS`
 - `ARCH_STATE_ONLY_CHANGES_AFTER_COMMIT`
 
-These are report-only in formal v2.4. They are enforced or checked by the
-abstract simulator and reference traces. Full hardware flush-network and
-pipeline-level SVA proof is deferred.
+The formal obligations remain report-only. The reproduction runs three
+programs through TNet and RTL and compares each retirement. The mixed fixture
+exercises two canceled stores and verifies the values of the stores that
+retire. The hardware flush network and pipeline proofs remain open.
 
 ## Limitations
 

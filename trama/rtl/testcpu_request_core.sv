@@ -21,7 +21,7 @@ module testcpu_request_core(
   wire [31:0] unused_rs1_data;
   wire [31:0] unused_rs2_data;
   testcpu_arch_state state(
-    reset_n, instr_req, op, rd, rs1, rs2, imm,
+    reset_n, instr_req, 1'b1, op, rd, rs1, rs2, imm,
     debug_r1, debug_r2, debug_r3,
     5'b0, 8'b0, unused_register_probe, unused_memory_probe, unused_register_state,
     unused_rs1_data, unused_rs2_data

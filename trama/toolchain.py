@@ -500,8 +500,8 @@ def _run_native_command(
         return {
             "command": list(command),
             "returncode": -1,
-            "stdout": exc.stdout or "",
-            "stderr": exc.stderr or "command timed out",
+            "stdout": _timeout_output(exc.stdout),
+            "stderr": _timeout_output(exc.stderr) or "command timed out",
             "timed_out": True,
         }
 
@@ -557,10 +557,14 @@ def _run_wsl_shell_dict(command: str, distro: str | None, timeout: int | None) -
         return {
             "command": args,
             "returncode": -1,
-            "stdout": exc.stdout or "",
-            "stderr": exc.stderr or "command timed out",
+            "stdout": _timeout_output(exc.stdout),
+            "stderr": _timeout_output(exc.stderr) or "command timed out",
             "timed_out": True,
         }
+
+
+def _timeout_output(output: bytes | str | None) -> str:
+    return output.decode(errors="replace") if isinstance(output, bytes) else output or ""
 
 
 def _tool_version_native(executable: str, name: str, timeout: int) -> str | None:

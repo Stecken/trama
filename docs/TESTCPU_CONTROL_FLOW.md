@@ -15,10 +15,9 @@ one-past-end halt position. Targets outside this range are rejected.
 
 ## Program Representation
 
-Programs remain structured instruction tokens in JSON fixtures. There is no
-binary encoding, instruction fetch service, or branch predictor. TRAMA v2.4
-adds bounded flush/rollback traces for forward taken redirects, but does not
-yet implement a hardware wrong-path fetch queue.
+Programs use structured instruction tokens in JSON fixtures and packed words
+in the program-driven RTL. The simulator fetches by PC with one sequential
+instruction of lookahead. A redirect discards that token if it is queued.
 
 ## Taken And Not-Taken Semantics
 
@@ -39,21 +38,24 @@ bound is conservative for small examples.
 
 ## MVP Lowering
 
-The v2.3 lowering keeps the existing TestCPU token-flow pipeline. For fixtures
-containing `Jump`, `Beq`, or `Bne`, the simulator/reference PC model first
-selects the executed instruction stream, records the PC and branch traces, then
-feeds that executed stream through the same asynchronous pipeline.
+The lowering keeps the existing TestCPU token-flow pipeline. During simulation,
+the execute stage decides branches from the operands that it read through the
+graph. Commit checks PC and instruction order. The RegFile writeback firing
+retires the instruction, advances the architectural PC and redirects fetch
+when needed. Decode waits for the previous instruction to retire, so a queued
+fall-through token can be removed before it reaches decode or commit.
 
-This is intentionally a simulator/reference-level PC model. HDL generation can
-still simulate and synthesize the selected token stream, but v2.3 does not claim
-a complete hardware instruction fetch or branch-control unit.
+The sequential interpreter runs independently to check the observed PC trace
+and final state. The program-driven RTL fixture runner records the PC, opcode,
+redirect count and register or memory effects at retirement for comparison with
+the simulator.
 
 ## Flush Interaction
 
-When a forward taken redirect skips fall-through instructions, v2.4 records
-those skipped instruction indices as canceled wrong-path tokens in
-`canceled_token_trace`. The associated `flush_trace` and `rollback_trace` make
-the cancellation explicit. See [ROLLBACK_AND_FLUSH.md](ROLLBACK_AND_FLUSH.md).
+`canceled_token_trace` lists the instruction indices skipped by a forward
+redirect. `pipeline_canceled_token_trace` records each queued token actually
+removed, including the fall-through prefetch of a backward branch. See
+[Rollback and Flush](ROLLBACK_AND_FLUSH.md).
 
 ## Obligations
 
@@ -71,12 +73,10 @@ obligations. Full pipeline-level SVA proof of PC behavior is deferred.
 - No branch prediction.
 - No hardware speculative branch execution.
 - No proven hardware flush network.
-- No instruction fetch service.
-- No binary instruction encoding.
+- Fetch in TNet is a simulator-level model with one token of lookahead.
 - No claim of full CPU correctness.
 
 ## Future Work
 
-Future work should replace the MVP trace model with explicit graph-level fetch
-and flush operators, followed later by a tiny RISC-V-like subset if the smaller
-TestCPU steps remain stable.
+Future work should model fetch and flush as explicit graph operators and prove
+their composition with the commit boundary.

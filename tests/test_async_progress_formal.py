@@ -13,12 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 class AsyncProgressFormalTests(unittest.TestCase):
     def test_fair_merge_uses_round_robin_event_state(self) -> None:
         bundle = emit_component_library()
-        self.assertIn("reg prefer1", bundle)
-        self.assertIn("prefer1 <= !select1", bundle)
+        self.assertIn("reg next_right", bundle)
+        self.assertIn("next_right <= grant[0]", bundle)
         node = Node("merge", "Merge", "merge", metadata={"policy": "Fair"})
         instance = component_instance_for_node(node)
         assert instance is not None
-        self.assertEqual(instance.implementation, "request_edge_round_robin")
+        self.assertEqual(instance.implementation, "held_four_phase_grant")
 
     def test_progress_harness_states_ready_and_persistence_scope(self) -> None:
         harness = (ROOT / "formal" / "async_progress_formal.sv").read_text(encoding="utf-8")

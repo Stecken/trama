@@ -1,0 +1,47 @@
+module async_merge2_transactional #(
+  parameter WIDTH = 32,
+  parameter bit PREFER_RIGHT = 1'b0,
+  parameter bit FAIR = 1'b0
+)(
+  input  wire             reset_n,
+  input  wire [WIDTH-1:0] in0_data,
+  input  wire             in0_req,
+  output wire             in0_ack,
+  input  wire [WIDTH-1:0] in1_data,
+  input  wire             in1_req,
+  output wire             in1_ack,
+  output wire [WIDTH-1:0] out_data,
+  output wire             out_req,
+  input  wire             out_ack
+);
+  reg [1:0] grant;
+  reg next_right;
+  wire prefer_right = FAIR ? next_right : PREFER_RIGHT;
+  wire [1:0] requests = {in1_req, in0_req};
+
+  // A contender cannot take over a transaction once a grant is made.
+  always_latch begin
+    if (!reset_n)
+      grant <= 2'b00;
+    else if (!out_ack && !(|(grant & requests))) begin
+      if (in1_req && (!in0_req || prefer_right))
+        grant <= 2'b10;
+      else if (in0_req)
+        grant <= 2'b01;
+      else
+        grant <= 2'b00;
+    end
+  end
+
+  always @(posedge out_ack or negedge reset_n) begin
+    if (!reset_n)
+      next_right <= 1'b0;
+    else
+      next_right <= grant[0];
+  end
+
+  assign out_data = grant[1] ? in1_data : in0_data;
+  assign out_req = |(grant & requests);
+  assign in0_ack = grant[0] && out_ack;
+  assign in1_ack = grant[1] && out_ack;
+endmodule

@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 1
+
+[engines]
+smtbmc boolector
+
+[script]
+read -formal async_components.sv top.sv scalar_dataflow_formal.sv
+prep -top scalar_dataflow_formal
+
+[files]
+build/scalar_dataflow/async_components.sv
+build/scalar_dataflow/top.sv
+formal/scalar_dataflow_formal.sv

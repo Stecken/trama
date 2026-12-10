@@ -44,8 +44,8 @@ def parse_type_ref(text: str, filename: str = "<memory>") -> TypeRef:
         raise ParseError("expected type reference")
     if text.startswith("(") and text.endswith(")"):
         parts = split_top_level(text[1:-1], ",")
-        if len(parts) < 2:
-            raise ParseError(f"tuple type requires at least two elements: {text}")
+        if not parts:
+            raise ParseError(f"tuple type requires at least one element: {text}")
         rendered = ", ".join(parse_type_ref(part, filename).render() for part in parts)
         return TypeRef(f"({rendered})", location=SourceLocation(filename))
     if "<" not in text:

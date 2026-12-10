@@ -12,16 +12,17 @@ from .asic_flow import run_asic_flow, write_asic_flow_json
 from .components import emit_component_library, emit_component_testbench_templates
 from .contracts import contracts_for_graph, write_contracts_json
 from .energy_model import estimate_energy, load_energy_model, write_energy_json
-from .emit import emit_dot, emit_json, emit_report, emit_sva, emit_systemverilog, emit_testbench
+from .emit import emit_dot, emit_json, emit_report, emit_sva, emit_systemverilog
 from .formal import run_formal_checks, write_formal_json
 from .graph_invariants import (
     check_graph_invariants,
     write_graph_invariants_json,
     write_graph_invariants_markdown,
 )
-from .hdl_sim import normalize_tnet_observables, run_hdl_equivalence, write_equivalence_json
+from .hdl_sim import run_hdl_equivalence, write_equivalence_json
 from .lower import lower_program
 from .parser import parse_program
+from .rtl_simbench import emit_testbench
 from .simulator import simulate_tnet
 from .source_parser import parse_source_program
 from .source_types import source_report, typecheck_source_program, write_source_report_json
@@ -66,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--simulate", help="Path to a JSON input fixture for abstract TNet simulation")
     parser.add_argument("--hdl-sim", action="store_true", help="Run generated HDL simulation when a simulator is available")
     parser.add_argument("--equivalence", action="store_true", help="Write HDL/TNet observable equivalence report")
-    parser.add_argument("--require-hdl-sim", action="store_true", help="Fail if HDL simulation cannot run")
+    parser.add_argument("--require-hdl-sim", action="store_true", help="Require the observed HDL equivalence comparison to pass")
     parser.add_argument("--formal", action="store_true", help="Generate and run formal checks when a supported tool is available")
     parser.add_argument("--require-formal", action="store_true", help="Fail if formal checks cannot run")
     parser.add_argument("--formal-depth", type=int, default=20, help="Bounded formal check depth")
@@ -200,10 +201,8 @@ def main(argv: list[str] | None = None) -> int:
     write_graph_invariants_markdown(out_dir / "graph_invariants.md", graph_invariant_result)
     if source_result is not None:
         write_source_report_json(out_dir / "source_report.json", source_result)
-    (out_dir / "tb.sv").write_text(
-        emit_testbench(graph, normalize_tnet_observables(simulation)),
-        encoding="utf-8",
-    )
+    testbench, testbench_error = emit_testbench(graph, inputs if simulation is not None else None)
+    (out_dir / "tb.sv").write_text(testbench, encoding="utf-8")
     if simulation is not None and graph.function == "testcpu":
         (out_dir / "testcpu_request_tb.sv").write_text(
             emit_testcpu_request_testbench(inputs), encoding="utf-8"
@@ -262,8 +261,8 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=out_dir,
             source_file=str(source_path),
             entry=args.entry or graph.function,
-            require_hdl_sim=args.require_hdl_sim,
             eda_backend=args.eda_backend,
+            testbench_error=testbench_error,
         )
         report.hdl_equivalence = equivalence
         write_equivalence_json(out_dir / "equivalence.json", equivalence)
@@ -323,6 +322,7 @@ def main(argv: list[str] | None = None) -> int:
             post_synth_sim=args.post_synth_sim,
             require_post_synth_sim=args.require_post_synth_sim,
             eda_backend=args.eda_backend,
+            testbench_error=testbench_error,
         )
         report.synthesis_result = synthesis_result
         write_synthesis_json(
@@ -361,8 +361,8 @@ def main(argv: list[str] | None = None) -> int:
             "hdl equivalence: "
             f"status={equivalence.get('status')}, match={equivalence.get('match')}"
         )
-        if args.require_hdl_sim and equivalence.get("status") == "skipped":
-            print(f"required HDL simulation was skipped: {equivalence.get('reason')}")
+        if args.require_hdl_sim and equivalence.get("status") != "passed":
+            print(f"required HDL simulation did not pass: {equivalence.get('reason')}")
             return 1
     if formal_result is not None:
         print(

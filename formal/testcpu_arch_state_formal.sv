@@ -13,7 +13,7 @@ module testcpu_arch_state_formal(input wire clk);
   wire [1023:0] register_state_flat;
   wire [31:0] rs1_data, rs2_data;
   testcpu_arch_state dut(
-    reset_n, clk, op, rd, rs1, rs2, imm,
+    reset_n, clk, 1'b1, op, rd, rs1, rs2, imm,
     debug_r1, debug_r2, debug_r3,
     register_probe, 8'b0, register_probe_data, unused_memory_probe_data,
     register_state_flat, rs1_data, rs2_data

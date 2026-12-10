@@ -7,12 +7,12 @@ from typing import Any
 
 from . import __version__
 from .model import Graph
+from .rtl_simbench import read_trace, testbench_module, testcpu_request_stream
 from .simulator import SimulationResult
 from .toolchain import eda_runtime_env, resolve_tool, run_eda_command, runtime_metadata
 
 
-HDL_OBSERVABLE_PREFIX = "TRAMA_HDL_OBSERVABLES_JSON:"
-
+HDL_SIM_TIMEOUT_SECONDS = 60
 
 class HDLSimulationError(RuntimeError):
     pass
@@ -93,10 +93,21 @@ def run_hdl_equivalence(
     out_dir: Path,
     source_file: str,
     entry: str | None,
-    require_hdl_sim: bool = False,
     eda_backend: str | None = None,
+    testbench_error: str | None = None,
 ) -> dict[str, Any]:
-    tnet_observables = normalize_tnet_observables(simulation)
+    cpu = testcpu_request_stream(graph)
+    if cpu and simulation is not None:
+        regs = simulation.final_register_state.get("regs0", {})
+        mem = simulation.final_memory_state.get("mem0", {})
+        tnet_observables = {
+            "outputs": simulation.outputs,
+            "produced_output_counts": simulation.produced_output_counts,
+            "registers": {str(i): regs.get(str(i), 0) & 0xFFFFFFFF for i in range(32)},
+            "memory": {str(i): mem.get(str(i), 0) for i in range(0, 1024, 4)},
+        }
+    else:
+        tnet_observables = normalize_tnet_observables(simulation)
     base = {
         "source_file": source_file,
         "entry": entry or graph.function,
@@ -109,7 +120,7 @@ def run_hdl_equivalence(
         "reason": "",
         "differences": [],
         "limitations": [
-            "HDL harness is a behavioral observable bridge over the generated component backend",
+            "fixture compares observed transactions on the generated DUT ports",
             "cycle-by-cycle timing is not compared",
             "post-synthesis and physical timing behavior are not proven",
         ],
@@ -121,11 +132,15 @@ def run_hdl_equivalence(
 
     simulator = discover_hdl_simulator(eda_backend)
     if simulator is None:
-        if require_hdl_sim:
-            return base | {"reason": "no HDL simulator found"}
         return base | {"reason": "no HDL simulator found"}
+    if testbench_error:
+        return base | {"reason": testbench_error}
+    if not simulation.quiesced or simulation.invariant_violations:
+        return base | {"reason": "TNet fixture did not complete without invariant violations"}
+    if cpu and any(item["effective_address"] not in range(0, 1024, 4) for item in simulation.effective_address_trace):
+        return base | {"reason": "TestCPU fixture accesses memory outside the request RTL address window"}
 
-    compile_result = _run_iverilog(simulator, out_dir)
+    compile_result = _run_iverilog(simulator, out_dir, graph)
     if compile_result["returncode"] != 0:
         return base | {
             "status": "failed",
@@ -135,12 +150,14 @@ def run_hdl_equivalence(
         }
 
     run_result = _run_vvp(simulator, out_dir)
-    raw_hdl = _parse_hdl_observables(run_result.get("stdout", ""))
-    hdl_observables = normalize_hdl_observables(raw_hdl)
+    raw_hdl = read_trace(graph, run_result.get("stdout", ""))
+    hdl_observables = (raw_hdl or {}) if cpu else normalize_hdl_observables(raw_hdl)
     differences = compare_observables(tnet_observables, hdl_observables)
     match = not differences and raw_hdl is not None and run_result["returncode"] == 0
     status = "passed" if match else "failed"
     reason = "" if match else "observable mismatch or HDL simulation failure"
+    if run_result.get("timed_out"):
+        reason = "HDL simulation exceeded the wall-clock limit"
 
     return base | {
         "hdl_simulation_summary": {
@@ -162,11 +179,12 @@ def write_equivalence_json(path: Path, result: dict[str, Any]) -> None:
     path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def _run_iverilog(simulator: HDLSimulator, out_dir: Path) -> dict[str, Any]:
+def _run_iverilog(simulator: HDLSimulator, out_dir: Path, graph: Graph) -> dict[str, Any]:
     output = (out_dir / "hdl_sim.out").resolve()
     component_library = out_dir / "async_components.sv"
     command = simulator.compile_command + [
         "-g2012",
+        "-s", testbench_module(graph),
         "-o",
         str(output),
         str((out_dir / "top.sv").resolve()),
@@ -183,15 +201,7 @@ def _run_vvp(simulator: HDLSimulator, out_dir: Path) -> dict[str, Any]:
 
 
 def _run_command(command: list[str], cwd: Path, eda_backend: str | None = None) -> dict[str, Any]:
-    return run_eda_command(command, cwd, backend=eda_backend).to_dict()
-
-
-def _parse_hdl_observables(stdout: str) -> dict[str, Any] | None:
-    for line in stdout.splitlines():
-        if line.startswith(HDL_OBSERVABLE_PREFIX):
-            payload = line[len(HDL_OBSERVABLE_PREFIX) :].strip()
-            return json.loads(payload)
-    return None
+    return run_eda_command(command, cwd, backend=eda_backend, timeout=HDL_SIM_TIMEOUT_SECONDS).to_dict()
 
 
 def _tnet_summary(simulation: SimulationResult | None) -> dict[str, Any]:

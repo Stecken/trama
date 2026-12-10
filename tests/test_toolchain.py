@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -125,6 +126,7 @@ class ToolchainTests(unittest.TestCase):
             self.assertIn("yosys", data["tools"])
             self.assertIn("wsl", data)
 
+    @unittest.skipUnless(os.name == "posix", "WSL process environment is POSIX")
     def test_eda_runtime_env_normalizes_wsl_windows_temp(self) -> None:
         windows_temp = "/mnt/c/Users/yurim/AppData/Local/Temp"
         with patch.dict(
@@ -134,6 +136,7 @@ class ToolchainTests(unittest.TestCase):
                 "TMP": windows_temp,
                 "TEMP": windows_temp,
                 "TMPDIR": windows_temp,
+                "TRAMA_EDA_TMPDIR": "",
             },
         ):
             env = eda_runtime_env(["/usr/bin/iverilog"])

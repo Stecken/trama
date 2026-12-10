@@ -1,76 +1,37 @@
-# TRAMA v0.9 HDL Simulation Equivalence
+# HDL simulation equivalence
 
-TRAMA v0.9 connects the abstract TNet simulator to the generated HDL backend through observable simulation equivalence.
+TRAMA compares the simulator’s outputs with values sampled from the generated
+DUT. The harness drives four-phase request and acknowledge transactions,
+allows the data cone to settle, and checks that a pending output stays stable
+until acknowledgment. The comparison is about accepted words and their order.
 
-## TNet Simulation vs HDL Simulation
+## Run a comparison
 
-The TNet simulator executes the graph-level token-flow semantics directly. It models channels, bounded queues, services, RegFile state, commit traces, and supported operators without requiring generated RTL to be complete.
+Use a supported fixture and Icarus Verilog (`iverilog` and `vvp`).
 
-HDL simulation executes generated SystemVerilog artifacts. In v0.9, the structural backend is still a skeleton, so the generated testbench emits a behavioral observable model derived from the same accepted graph and input fixture. This is a backend-validation bridge, not a tapeout proof.
-
-## Equivalence in v0.9
-
-Two simulations are equivalent when their normalized observable behavior matches:
-
-- output streams
-- produced output token counts
-- final service states
-- final RegFile states
-- reference comparison status when present
-
-Internal scheduling, local firing order, and cycle-by-cycle timing are not compared.
-
-## Supported Observables
-
-The normalized observable model contains:
-
-```text
-outputs
-produced_output_counts
-final_service_state
-final_register_state
-reference_final_register_state
-reference_match
+```sh
+python -m trama compile examples/elastic_route.trama --entry elastic_route --simulate examples/elastic_route.inputs.json --require-hdl-sim -o build/elastic_route
 ```
 
-Ack tokens are compared as ordinary output stream tokens and through output counts.
+Add `--require-post-synth-sim` to run the same comparison against the Yosys
+netlist. The reports are `equivalence.json` and
+`asic/reports/post_synth_equivalence.json` in the output directory.
 
-## Services and State
+For the supported deterministic graphs, the checker compares each output
+stream and its token count. The supported single-client Counter also reports
+its service state. The TestCPU request-stream harness compares acknowledgments,
+all 32 registers, and all 256 aligned data words. Program-driven control flow
+has a separate retirement comparison.
 
-Counter and RegFile states are compared after normalization. RegFile state is compared by register ID and value. The comparison ignores the internal order of JSON object keys.
+## Interpret the result
 
-## Trace Normalization
+- `passed` means the sampled DUT transactions matched the TNet fixture.
+- `failed` means the DUT, simulator, or comparison exposed a failure.
+- `skipped` records a reason such as a missing tool, an unsupported graph
+  fixture, or a comparison that requires a different harness.
 
-TNet traces and HDL traces may have different timing. v0.9 does not compare trace entries cycle by cycle. HDL output is parsed into a single observable JSON object, then compared with the TNet observable JSON object.
-
-## HDL Simulator Discovery
-
-The prototype currently looks for:
-
-- `iverilog`
-- `vvp`
-
-If no HDL simulator is available, HDL execution is skipped by default and `equivalence.json` records:
-
-```json
-{
-  "status": "skipped",
-  "match": null,
-  "reason": "no HDL simulator found"
-}
-```
-
-`--require-hdl-sim` makes this condition fail the CLI command.
-
-## Limitations
-
-TRAMA v0.9 does not prove:
-
-- post-synthesis behavior
-- physical timing correctness
-- gate-level equivalence
-- metastability safety
-- full asynchronous correctness
-- formal equivalence between TNet and RTL
-
-It establishes the tooling path for comparing abstract semantics and HDL-observable behavior for supported examples.
+`--require-hdl-sim` gives the command a failing exit status whenever the
+comparison does not pass. The checker compares completed transactions under a
+fixture. The [backend refinement notes](ASYNC_BACKEND_REFINEMENT.md) describe
+the proofs and assumptions. The [OpenROAD guide](tooling/OPENROAD_EDA.md)
+covers extracted timing and layout evidence separately.

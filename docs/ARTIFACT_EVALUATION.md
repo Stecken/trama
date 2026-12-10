@@ -1,6 +1,8 @@
 # Artifact Evaluation
 
-This document explains how to reproduce the current TRAMA v2.11 TestCPU artifact.
+This document explains how to reproduce the TestCPU artifact for TRAMA 2.12.0.
+The [pinned Docker EDA environment](tooling/DOCKER_EDA.md) is the reference
+setup. The manual commands below also work with a compatible native toolchain.
 
 ## Required Environment
 
@@ -54,10 +56,11 @@ z3 --version || true
 
 ## Run The Artifact
 
-One-command reproduction:
+Run the full reproduction with the pinned toolchain.
 
 ```sh
-bash scripts/reproduce_testcpu.sh
+docker compose build eda
+docker compose run --rm eda bash scripts/reproduce_testcpu.sh
 ```
 
 The script runs unit tests, differential fuzzing, abstract simulation, real
@@ -152,9 +155,10 @@ Expected headline results for the current artifact:
   silicon signoff.
 - Yosys synthesis validates generated HDL acceptance; it is not a signoff ASIC
   flow.
-- Formal verification is local and bounded. An `incomplete` formal status is
-  acceptable when remaining obligations are report-only or placeholder and
-  `failed_assertions=[]`.
+- The generated graph’s formal report can remain `incomplete` with zero failed
+  assertions while obligations are outside the generated harness. Separate
+  [inductive proofs](FORMAL_COMPLETENESS_PLAN.md) cover the stated TestCPU and
+  asynchronous backend scopes.
 - Energy is a weighted activity estimate in abstract units, not a calibrated
   joule-level power measurement.
-- See `docs/CLAIMS_MATRIX.md` for the normative claim boundary.
+- The [claims matrix](CLAIMS_MATRIX.md) records the normative claim boundary.

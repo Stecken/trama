@@ -1,5 +1,8 @@
 # TRAMA: uma Linguagem Funcional de Recursos para Hardware Assincrono Verificavel
 
+Este manuscrito descreve o artefato original do TestCPU. A
+[matriz de alegações](CLAIMS_MATRIX.md) reúne as evidências da versão atual.
+
 ## Resumo
 
 TRAMA, a Typed Resource Asynchronous Mesh Architecture, e uma proposta de

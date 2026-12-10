@@ -1,75 +1,28 @@
-# TRAMA Roadmap
+# TRAMA roadmap
 
-This roadmap extends the v2.0 paper artifact while preserving reproducibility.
-Each version must add normative documentation, tests, examples or fixtures when
-relevant, and must keep the TestCPU artifact reproduction script working.
+The [changelog](../CHANGELOG.md) records implemented milestones. The
+[open-work catalog](PENDING_WORK.md) tracks remaining items and their
+completion criteria. Use the [claims matrix](CLAIMS_MATRIX.md) to interpret
+individual checks.
 
-Status words remain meaningful:
+## Current milestone
 
-- `passed`: the requested check ran and passed.
-- `failed`: the requested check ran and exposed a real failure.
-- `skipped`: the required external tool or input was unavailable, with a reason.
-- `incomplete`: tools ran, but required obligations remain report-only,
-  placeholder, or unsupported.
-- `report_only`: obligation is documented and reported but not asserted.
-- `placeholder`: a harness/artifact exists but does not yet prove the
-  obligation.
-- `unsupported`: the current version intentionally lacks support.
+TRAMA 2.12.0 includes transactional asynchronous RTL, observed RTL and
+netlist comparisons, scoped TestCPU proofs, and reproducible FPGA and
+OpenROAD experiments. The [release notes](releases/v2.12.0.md) summarize the
+evidence.
 
-TRAMA must not claim silicon-proven ASIC status, joule-level power, or full CPU
-formal correctness unless those claims are backed by generated evidence.
+## Sequence of remaining work
 
-## Current Version
+1. Extend the TNet-to-RTL refinement to scheduler and capacity behavior,
+   arbitrary supported functions, shared services, and TestCPU composition.
+2. Implement remaining backend operators, characterize arbitration and
+   asynchronous interfaces, and establish timing for composed hardware.
+3. Compare the full programmable implementations with matched workloads and
+   constraints. Quantify throughput, latency, power, and costs, then validate
+   physical claims with a prototype and calibrated measurements.
+4. Extend compatibility with existing Verilog, SystemVerilog, and OpenLane
+   projects after the preceding work.
 
-v2.11.0 closes the local TestCPU formal placeholders that are expressible
-without a full reference-equivalence proof:
-
-- new bounded `effect_service_discipline_safety` harness
-- pure/effect separation checked locally
-- service-call 1:1 response structure checked locally
-- same-instance ordering-domain discipline checked locally
-- speculative architectural writes blocked locally
-- base TestCPU `placeholder_obligations` are expected to drop to zero
-
-TRAMA still does not claim full TestCPU CPU correctness. Final-state
-reference-equivalence and unbounded liveness/fairness remain incomplete.
-
-## Path A: Architecture Expansion
-
-- v2.1.0: MemoryService. Status: implemented.
-- v2.2.0: TestCPU Load/Store instructions using MemoryService. Status: implemented.
-- v2.3.0: minimal Branch/Jump with an honest PC/reference model. Status: implemented.
-- v2.4.0: explicit Flush/Rollback traces for canceled speculative tokens. Status: implemented.
-- v2.5.0: optional tiny RISC-V-like structured-token subset. Status: implemented.
-
-## Path B: Verification Expansion
-
-- v2.6.0: bounded RegFile and MemoryService formal harnesses. Status: implemented.
-- v2.7.0: selected commit-discipline formalization. Status: implemented.
-- v2.8.0: bounded pipeline-level invariant checks. Status: implemented.
-- v2.9.0: TRAMA-native graph invariant checker. Status: implemented.
-- v2.10.0: formal completeness criteria and formal metrics refactor. Status: implemented.
-- v2.11.0: local formal placeholder closure for effect/service discipline. Status: implemented.
-
-## Path C: Energy And ASIC Evaluation Expansion
-
-- v3.0.0: VCD/SAIF activity pipeline.
-- v3.1.0: post-synthesis area/activity correlation.
-- v3.2.0: optional OpenLane/OpenROAD integration.
-- v3.3.0: physical assumptions validation report.
-- v3.4.0: comparative synchronous baseline.
-
-## Reproducibility Gate
-
-Before closing a version, run:
-
-```sh
-python3 -m unittest discover -s tests
-python3 -m compileall -q trama
-bash scripts/reproduce_testcpu.sh
-python3 scripts/collect_artifact_summary.py
-```
-
-If `/tmp/oss-cad-suite/bin` exists, TRAMA should prefer it for Yosys, HDL
-simulation, and formal checks. External tool failures must remain visible in
-the generated reports.
+The [release workflow](RELEASING.md) describes the verification and
+distribution steps for a version.

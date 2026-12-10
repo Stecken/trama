@@ -1,5 +1,9 @@
 # TRAMA v1.7 Source Language MVP
 
+This page introduces the original source subset. See the
+[advanced stream operators](ADVANCED_STREAM_OPERATORS.md) and the
+[current RTL scope](ASYNC_BACKEND_REFINEMENT.md) for later additions.
+
 TRAMA v1.7 introduces an explicit source-language front end for a small,
 synthesizable subset of `.trama`.
 

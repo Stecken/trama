@@ -1,5 +1,8 @@
 # Activity And Energy Evaluation
 
+This page covers abstract activity. For cell-library and extracted-layout
+estimates, use the [OpenROAD workflow](tooling/OPENROAD_EDA.md).
+
 TRAMA v1.4 adds an evaluation layer over the executable TNet semantics. It is
 not a gate-level power analyzer. It estimates activity from token-flow traces
 and computes abstract energy units from a configurable cost model.

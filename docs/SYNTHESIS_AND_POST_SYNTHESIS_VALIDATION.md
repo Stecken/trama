@@ -1,20 +1,23 @@
-# TRAMA v1.3 Synthesis and Post-Synthesis Validation
+# Synthesis and post-synthesis validation
 
-TRAMA v1.3 moves the ASIC prototype from project packaging toward synthesis-aware validation. When tools are available, the compiler can run a minimal Yosys syntax/synthesis flow over the generated ASIC project, collect reports, emit a synthesized netlist, and prepare post-synthesis observable comparison.
-
-This is still not physical signoff. It is a reproducible front-end validation step for generated asynchronous HDL.
+The compiler runs Yosys on the generated ASIC project, captures tool reports,
+and emits a synthesized netlist. For supported fixtures it can replay the
+same DUT transaction checks against that netlist. The separate
+[OpenROAD workflow](tooling/OPENROAD_EDA.md) covers physical validation.
 
 ## Syntax Check, Synthesis, and Place-and-Route
 
 A syntax check validates that generated HDL can be parsed and elaborated by a synthesis tool.
 
-Synthesis transforms RTL into a lower-level netlist and can produce area/statistics reports. TRAMA v1.3 uses Yosys for this stage when available.
+Synthesis transforms RTL into a lower-level netlist and produces statistics.
+TRAMA uses Yosys for this stage.
 
-Place-and-route maps a synthesized netlist into physical layout with cell placement, routing, and timing analysis. TRAMA v1.3 does not perform place-and-route.
+Place-and-route maps cells into a physical layout and extracts timing. The
+[layout runner](tooling/OPENROAD_EDA.md) produces those artifacts for supported designs.
 
-## What v1.3 Validates
+## Synthesis evidence
 
-TRAMA v1.3 can validate:
+The synthesis flow validates these points.
 
 - generated ASIC project files exist
 - Yosys can parse generated structural HDL
@@ -23,17 +26,8 @@ TRAMA v1.3 can validate:
 - Yosys warnings, errors, unsupported constructs, and basic stats are captured
 - post-synthesis observable simulation can be attempted when a netlist and HDL simulator are available
 
-## What v1.3 Does Not Validate
-
-TRAMA v1.3 does not prove:
-
-- physical timing correctness
-- bundled-data delay matching
-- metastability safety
-- post-layout correctness
-- place-and-route quality
-- silicon readiness
-- full asynchronous liveness under all environments
+Timing, layout, and liveness evidence have their own scope in the
+[claims matrix](CLAIMS_MATRIX.md).
 
 ## Post-Synthesis Netlists
 
@@ -49,7 +43,11 @@ The netlist is treated as an experimental artifact. It may still contain abstrac
 
 ## Post-Synthesis Observable Comparison
 
-If `--post-synth-sim` is requested and both a synthesized netlist and HDL simulator are available, TRAMA attempts to run the generated testbench against the synthesized netlist. Outputs are normalized into the same observable model used by TNet/HDL equivalence.
+With `--post-synth-sim`, a supported fixture drives the synthesized netlist and
+the checker compares observed words with TNet. Give the compiler `--simulate`
+with an input fixture to request a comparison. The
+[HDL equivalence guide](HDL_SIMULATION_EQUIVALENCE.md) states the covered data
+and service cases.
 
 If prerequisites are unavailable, TRAMA writes a skipped `post_synth_equivalence.json` with a clear reason.
 
@@ -65,8 +63,6 @@ If prerequisites are unavailable, TRAMA writes a skipped `post_synth_equivalence
 - `inconclusive`: a result could not be classified as pass or fail.
 
 ## CLI
-
-New flags:
 
 ```text
 --synth

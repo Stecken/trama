@@ -1,0 +1,46 @@
+# Changelog
+
+## [Unreleased]
+
+## [2.12.0] — 2026-12-10
+
+### Added
+
+- Clockless elastic FIFOs, transactional fork and join, a held-grant merge,
+  scalar routing and arithmetic, stateful grouping, and a single-client Counter
+  for the [documented RTL fragment](docs/ASYNC_BACKEND_REFINEMENT.md).
+- Comparison of observed transactions at generated RTL ports and in synthesized
+  Yosys netlists, with 23 reproducible graph fixtures.
+- An inductive TestCPU commit-order and cancellation proof, an elastic-stage
+  event-safety proof, and a closed unit-rate graph progress theorem.
+- FPGA validation on iCE40 and ECP5, plus OpenROAD layouts, timing checks,
+  power estimates, and a [physical validation workflow](docs/tooling/OPENROAD_EDA.md).
+- Installable release packages, GitHub checks, and contributor documentation.
+
+### Fixed
+
+- TestCPU reaches PC 256 when it falls through the last slot of a full
+  instruction store. A branch from address 255 to address 0 still redirects.
+- HDL comparison derives its results from observed DUT signals. Required
+  comparisons now fail on mismatches or unsupported fixtures.
+- The source and RTL agree on fixed-width scalar arithmetic, Boolean map
+  results, and singleton windows in the supported cases.
+
+See [2.12.0 release notes](docs/releases/v2.12.0.md) for verification scope.
+
+## Earlier development milestones
+
+| Version | Milestone |
+| --- | --- |
+| 2.11 | Formal coverage for effect and service discipline |
+| 2.10 | Reusable coverage metrics and formal claim bookkeeping |
+| 2.9 | Graph invariant checker and traceable diagnostics |
+| 2.6–2.8 | Bounded state, commit, and pipeline checks |
+| 2.1–2.5 | MemoryService, loads and stores, redirects, rollback, and structured RISC-V-like tokens |
+| 1.9–2.0 | TestCPU demonstrator and its first paper artifact |
+| 1.6–1.8 | Source front end, formal contracts, and coverage reporting |
+| 1.0–1.5 | HDL components, EDA toolchain, synthesis, and activity reporting |
+| 0.1–0.9 | TNet lowering, linear resources, token simulation, services, and initial HDL tooling |
+
+[Unreleased]: https://github.com/Stecken/trama/commits/main/
+[2.12.0]: docs/releases/v2.12.0.md

@@ -1,5 +1,9 @@
 # Typed Resource Asynchronous Mesh Architecture: A Reproducible TestCPU Artifact
 
+This manuscript describes the original TestCPU paper artifact. See the
+[current evidence](CLAIMS_MATRIX.md) and [reproduction guide](ARTIFACT_EVALUATION.md)
+for the repository version.
+
 ## Abstract
 
 TRAMA, the Typed Resource Asynchronous Mesh Architecture, is a prototype

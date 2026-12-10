@@ -179,9 +179,10 @@ A complete TestCPU formal proof would require all of the following:
 
 ## Current Status
 
-TRAMA v2.10 reports a `formal_completeness` object in `formal.json`.
+The generated graph report records a `formal_completeness` object in `formal.json`.
 
-The expected current status is:
+The generated TestCPU graph report uses this claim when it still has
+unproven obligations.
 
 ```json
 {
@@ -190,8 +191,9 @@ The expected current status is:
 }
 ```
 
-This is not a regression. It prevents the project from accidentally presenting
-bounded local checks as full CPU correctness.
+The program-driven RTL induction, TNet commit induction, and elastic-stage
+event proof have their own scopes and artifacts. See the
+[claims matrix](CLAIMS_MATRIX.md) for each attested property.
 
 ## Refactor In v2.10
 
@@ -223,14 +225,9 @@ report text:
    explicit environment assumptions.
 4. Remove or prove report-only obligations one family at a time.
 
-## Non-Claims
+## Remaining claim boundaries
 
-TRAMA v2.11 still does not claim:
-
-- full formal CPU correctness
-- unbounded liveness
-- silicon-proven ASIC behavior
-- timing closure
-- joule-level energy or real power accuracy
-
-Those claims require generated evidence that does not exist yet.
+Full CPU correctness, progress beyond the audited graph and environment
+assumptions, general timing closure, silicon behavior, and calibrated energy
+remain open. The [claims matrix](CLAIMS_MATRIX.md) describes the narrower
+properties supported by the current artifacts.

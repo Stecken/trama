@@ -1,11 +1,10 @@
 # TestCPU ISA
 
-TestCPU is the canonical TRAMA demonstration design. It is not RISC-V and not a
-full CPU. It is a minimal processor-like asynchronous token-flow graph that
-shows the TRAMA method end to end: typed instruction tokens, architectural
-RegFile state, explicit MemoryService state, a bounded reference PC model,
-speculative values, in-order commit, reference matching, HDL simulation, Yosys
-synthesis, bounded local formal checks, and activity/energy evaluation.
+TestCPU is TRAMA’s small instruction-set demonstrator. It uses typed
+instruction tokens, architectural registers and memory, and in-order commit.
+The project includes an executable TNet model, a sequential reference, and
+separate request-stream and program-driven RTL implementations. The
+[claims matrix](CLAIMS_MATRIX.md) records the scope of their comparisons.
 
 ## Instruction Token Model
 
@@ -99,6 +98,12 @@ instruction.
 Branch and jump targets are instruction indices. The valid target range is
 `0..len(instrs)`, where `len(instrs)` means the one-past-end halt position.
 
+The packed RTL target has eight bits. The program-driven core stores up to
+256 instructions and reaches a nine-bit terminal PC of 256 by falling through
+the last slot. The RTL data memory has 256 aligned words in a 1 KiB window.
+The [program proof](FORMAL_COMPLETENESS_PLAN.md#program-driven-rtl-induction)
+records the comparison assumptions for addresses and targets.
+
 Malformed instructions, unknown opcodes, register IDs outside `0..31`, and
 invalid or unaligned effective addresses are rejected by the TestCPU reference
 interpreter and by the abstract simulator. Invalid branch targets are rejected
@@ -174,12 +179,13 @@ TestCPU deliberately excludes:
 - a proven hardware flush network or complete speculation recovery
 - binary RISC-V decoding or full RISC-V ISA coverage
 
-Formal checks in v1.9 cover local bounded harnesses and trace TestCPU pipeline
-obligations. The final-state reference match is a simulation/reference
-obligation, not a full SVA proof.
+The program-driven RTL proof establishes architectural state refinement under
+its assumptions. The TNet commit proof establishes cancellation and order in
+the single-issue simulator. The global correspondence is tracked in
+[COMP-02](PENDING_WORK.md#b-compilador-e-refinamento).
 
 ## Future Work
 
-- rollback and flush tokens
+- refinement of hardware flush and rollback across the composed pipeline
 - binary encoding for the tiny RISC-V-like subset
 - a fuller RISC-V subset

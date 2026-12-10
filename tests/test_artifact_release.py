@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from trama import __version__
+from trama.cli import main
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -167,20 +170,29 @@ class ArtifactReleaseTests(unittest.TestCase):
     def test_docs_mention_artifact_limitations(self) -> None:
         paper = (ROOT / "docs" / "PAPER_DRAFT.md").read_text(encoding="utf-8")
         artifact = (ROOT / "docs" / "ARTIFACT_EVALUATION.md").read_text(encoding="utf-8")
+        claims = (ROOT / "docs" / "CLAIMS_MATRIX.md").read_text(encoding="utf-8")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
         combined = "\n".join([paper, artifact, readme])
-        flattened = combined.replace("\n", " ")
         self.assertIn("not RISC-V", combined)
         self.assertIn("not a full CPU", combined)
         self.assertIn("abstract units", combined)
-        self.assertIn("not full design correctness", flattened)
-        self.assertIn("Reproducing The TestCPU Artifact", readme)
+        self.assertRegex(claims, r"(?m)^\| Full TestCPU correctness is proven \|[^\n]*\| not supported \|")
+        self.assertIn("## Reproduce the TestCPU artifact", readme)
+        self.assertIn("docs/CLAIMS_MATRIX.md", readme)
 
-    def test_version_is_2_11_0(self) -> None:
-        self.assertEqual(__version__, "2.11.0")
+    def test_release_version_is_consistent_across_cli_and_documentation(self) -> None:
+        self.assertRegex(__version__, r"^\d+\.\d+\.\d+$")
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "2.11.0"', pyproject)
+        self.assertIn('version = {attr = "trama.__version__"}', pyproject)
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertIn(f"## [{__version__}]", changelog)
+        self.assertTrue((ROOT / "docs/releases" / f"v{__version__}.md").is_file())
+        output = io.StringIO()
+        with redirect_stdout(output), self.assertRaises(SystemExit) as exit_code:
+            main(["--version"])
+        self.assertEqual(exit_code.exception.code, 0)
+        self.assertEqual(output.getvalue().strip(), f"trama {__version__}")
 
 
 if __name__ == "__main__":

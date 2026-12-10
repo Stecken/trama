@@ -16,6 +16,7 @@
 - FPGA validation on iCE40 and ECP5, plus OpenROAD layouts, timing checks,
   power estimates, and a [physical validation workflow](docs/tooling/OPENROAD_EDA.md).
 - Installable release packages, GitHub checks, and contributor documentation.
+- [Apache License 2.0](LICENSE) for TRAMA and its release packages.
 
 ### Fixed
 

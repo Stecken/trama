@@ -64,8 +64,6 @@ The published evidence covers specific graphs, a scoped TestCPU model, and
 digital layout experiments. Global TNet-to-RTL correctness, production
 asynchronous timing, and calibrated hardware energy remain research work.
 
-## Licensing status
+## License
 
-The repository is awaiting a maintainer decision on licensing. For the
-licensing implications of a public repository, see [GitHub’s licensing
-guide](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository).
+TRAMA is licensed under the [Apache License 2.0](LICENSE).

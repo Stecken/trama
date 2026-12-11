@@ -221,6 +221,16 @@ Kahn process networks supply a denotational model for asynchronous dataflow [1].
 
 TRAMA brings these ideas together in a hardware compiler. Linear resources may become physical tokens, state effects become services, and protocols become handshake channels. The compiler emits formal obligations alongside HDL and evidence reports. Programmers describe typed flows and contracts at source level.
 
+### Comparison with prior implementations and proofs
+
+Teak is a particularly close precedent. It compiles Balsa to asynchronous token-flow components and examines the performance implications of that representation. A TRAMA comparison should therefore identify the source resource restrictions, observable traces and physical costs on a common workload. A token-flow intermediate representation alone establishes little about originality. [Teak, ACSD 2009](https://research.manchester.ac.uk/en/publications/teak-a-token-flow-implementation-for-the-balsa-language/)
+
+Kôika offers a comparison for ordered effects. Its Coq development relates rule execution to generated circuits. For asynchronous hardware specifically, Wu describes translation validation at the microarchitecture level, verification of logic and circuit refinements, and integration with layout checks. For TRAMA the corresponding compiler claim would need a relation covering shared-service state, canceled tokens and accepted port histories together across every supported lowering. The current [refinement results](ASYNC_BACKEND_REFINEMENT.md) specify the narrower classes for which evidence exists. [Kôika, PLDI 2020](https://dspace.mit.edu/entities/publication/c801f5ba-16bf-4ae7-b349-c385c431d917) · [Wu, Yale 2023](https://elischolar.library.yale.edu/gsas_dissertations/1168/)
+
+Lee and Messerschmitt derive static schedules for dataflow systems with fixed token rates. A TRAMA filter can choose its rate from the data, which leaves input-balance conditions for a downstream join. Session calculi also establish deadlock freedom for specific typing and communication disciplines. Applying such a result to TNet would require relating finite FIFO capacity, fork acknowledgments and predicate-dependent consumption to the premises of that calculus. The current compiler exposes the unresolved condition and provides a [stuck execution](SEMANTICS.md#rates-and-progress). [Static scheduling of synchronous dataflow](https://ptolemy.berkeley.edu/publications/papers/87/staticscheduling/) · [Deadlock freedom in asynchronous cyclic process networks](https://lmcs.episciences.org/14412/pdf)
+
+The [backend comparison](STREAM_BACKENDS.md#related-work-and-research-scope) covers ACT, Dynamatic, Dahlia and CIRCT Handshake. These comparisons identify relevant prior claims and testable differences. The survey is selective and does not establish academic priority.
+
 ## 12. Limitations of the original artifact
 
 The source language, session types and refinements cover a restricted domain. TestCPU is a demonstrator, and the Tiny RISC-V-like layer accepts structured tokens. Memory lacks byte lanes, atomics, MMIO, caches and a hierarchy. Branch and flush evidence in the original study came from bounded simulation and reference comparison.

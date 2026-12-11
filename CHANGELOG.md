@@ -4,6 +4,8 @@
 
 - The asynchronous backend synthesizes compound arithmetic and bitwise
   expressions in unsigned `map` operators with fixed-width results.
+- A version preparation command updates the changelog and release notes, and
+  the release workflow can create the matching tag and GitHub draft.
 
 ## [2.12.0] — 2026-12-10
 

@@ -45,6 +45,17 @@ source reference also requires encodable targets and in-range aligned data
 addresses. Termination, physical timing, and speculative token transitions in
 the TNet graph remain open.
 
+The synchronous variant of `testcpu_program_pair` is checked against the
+same independent ISA reference. The formal clock advances by half a cycle
+per solver step. The environment chooses the issue enable on every cycle.
+The reference samples it on the falling edge and checks the state at the
+rising edge, including stalls. The proof includes the invariant that x0 is
+always zero after reset. Cover traces reach a nonzero store followed by a
+stall and resumed issue, a dependent load and branch that skips a store,
+and the end of a 256-instruction image. Use
+`bash scripts/run_testcpu_program_formal.sh` inside the EDA container for
+both implementations, their induction results, and the five cover traces.
+
 Architectural PC 256 is the end position of a full instruction store. The
 8-bit debug port continues to expose the low bits, with `done` indicating
 termination. A branch from address 255 to target 0 is a redirect.

@@ -1,20 +1,28 @@
 [tasks]
-prove
-cover
+prove request proof
+cover request trace
+sync_prove synchronous proof
+sync_cover synchronous trace
 
 [options]
-prove: mode prove
+proof: mode prove
 prove: depth 3
-cover: mode cover
+sync_prove: depth 6
+trace: mode cover
 cover: depth 8
+sync_cover: depth 18
+synchronous: multiclock on
 
 [engines]
 smtbmc boolector
 
 [script]
 plugin -i slang
-read_slang --top testcpu_program_formal testcpu_alu.sv testcpu_step.sv testcpu_memory.sv testcpu_arch_state.sv testcpu_control.sv testcpu_program_core.sv testcpu_program_formal.sv
-prep -top testcpu_program_formal
+request: read_slang --top testcpu_program_formal testcpu_alu.sv testcpu_step.sv testcpu_memory.sv testcpu_arch_state.sv testcpu_control.sv testcpu_program_core.sv testcpu_program_formal.sv
+synchronous: read_slang -DTRAMA_SYNC_PAIR_PROOF --top testcpu_program_formal testcpu_alu.sv testcpu_step.sv testcpu_memory.sv testcpu_arch_state.sv testcpu_control.sv testcpu_program_core.sv testcpu_program_pair.sv testcpu_program_formal.sv
+request: prep -top testcpu_program_formal
+synchronous: read -formal -sv testcpu_pair_clock.sv
+synchronous: prep -top testcpu_pair_clock -flatten
 
 [files]
 trama/rtl/testcpu_alu.sv
@@ -23,4 +31,6 @@ trama/rtl/testcpu_memory.sv
 trama/rtl/testcpu_arch_state.sv
 trama/rtl/testcpu_control.sv
 trama/rtl/testcpu_program_core.sv
+trama/rtl/testcpu_program_pair.sv
 formal/testcpu_program_formal.sv
+formal/testcpu_pair_clock.sv

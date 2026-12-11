@@ -231,6 +231,25 @@ def programmable_pair(root: Path) -> dict[str, Any]:
             "period_sweep": {v: period_sweep(root / "measurements" / f"program_{v}" / "sweep") for v in variants}}
 
 
+def pc_visibility(directory: Path) -> dict[str, Any]:
+    """Clock port to observable PC port, including the propagated clock tree and clock-to-Q."""
+    bounds = {"min": [], "max": []}
+    for delay, values in bounds.items():
+        for bit in range(8):
+            checks = read_json(directory / f"pc_{bit}_{delay}.json").get("checks", [])
+            if len(checks) != 1:
+                return {"status": "incomplete", "missing": f"pc_{bit}_{delay}"}
+            check = checks[0]
+            clock = check.get("source_clock_path", [])
+            if (not clock or clock[0]["pin"] != "clk" or check.get("source_clock") != "source"
+                    or check.get("source_clock_edge") != "rise" or check.get("path_type") != delay
+                    or check.get("endpoint") != f"debug_pc[{bit}]"):
+                return {"status": "incomplete", "invalid_path": f"pc_{bit}_{delay}"}
+            values.append((check["data_arrival_time"] - clock[0]["arrival"]) * 1e9)
+    return {"status": "measured_sta", "per_bit_ns": bounds, "earliest_ns": min(bounds["min"]),
+            "latest_ns": max(bounds["max"]), "scope": "rising source clock to an observable PC transition"}
+
+
 def collect(root: Path) -> dict[str, Any]:
     scalar = root / "measurements" / "scalar_dataflow"
     request = root / "measurements" / "request_core"
@@ -251,8 +270,12 @@ def collect(root: Path) -> dict[str, Any]:
         power[pattern] = pair
     return {
         "schema": 1,
+        "scalar_sky130_pvt": read_json(root / "measurements/scalar_sky130_pvt/report.json"),
+        "program_pc_visibility": {v: pc_visibility(root / "measurements" / f"program_{v}" / "pc_outputs")
+                                  for v in ("request", "baseline")},
         "layouts": {design: layout(root, platform, design) for platform, design in (
             ("nangate45", "request_core"), ("nangate45", "scalar_dataflow"), ("sky130hd", "scalar_sky130"),
+            ("sky130hd", "scalar_sky130_guardband"),
             ("nangate45", "issue_request"), ("nangate45", "issue_baseline"),
             ("nangate45", "program_request"), ("nangate45", "program_baseline"),
             *(("nangate45", f"merge_{policy}_delay") for policy in ("left", "right", "fair")),

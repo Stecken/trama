@@ -5,9 +5,17 @@ openroad=/OpenROAD-flow-scripts/tools/install/OpenROAD/bin/openroad
 work=/work
 target="${1:-all}"
 case "$target" in
-  all|timing|power|sweep|program_sweep|merge|merge_matched) ;;
-  *) echo 'expected all, timing, power, sweep, program_sweep, merge or merge_matched' >&2; exit 2 ;;
+  all|timing|power|sweep|program_sweep|program_outputs|merge|merge_matched) ;;
+  *) echo 'expected all, timing, power, sweep, program_sweep, program_outputs, merge or merge_matched' >&2; exit 2 ;;
 esac
+if [[ "$target" == program_outputs ]]; then
+  for variant in request baseline; do
+    report="$work/measurements/program_$variant/pc_outputs"
+    mkdir -p "$report"
+    TRAMA_PC_TIMING=1 TRAMA_RESULTS="$work/results/nangate45/program_$variant/base" TRAMA_REPORT="$report" \
+      "$openroad" -exit /workspace/scripts/openroad/openroad_measure.tcl > "$report/openroad.log" 2>&1
+  done
+fi
 if [[ "$target" == merge || "$target" == merge_matched ]]; then
   designs=(transactional_merge_0 transactional_merge_1)
   if [[ "$target" == merge_matched ]]; then designs=(merge_left_delay merge_right_delay merge_fair_delay); fi

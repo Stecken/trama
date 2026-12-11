@@ -7,30 +7,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from add_sdf_paths import add_paths
+from add_sdf_paths import prepare_routed_models
 from collect_openroad_evidence import SDF_DIAGNOSTIC
-
-
-def simple_instance_names(netlist: str, sdf: str) -> tuple[str, str]:
-    # Icarus resolves SDF interconnect endpoints by hierarchical name. Give
-    # escaped generate-block cell instances simple names in both artifacts.
-    cells = {}
-
-    def rename(match: re.Match[str]) -> str:
-        new = f"trama_sdf_cell_{len(cells)}"
-        old = match[2]
-        if new in netlist or old in cells:
-            raise ValueError(f"ambiguous cell alias {old}")
-        cells[old] = new
-        return f"{match[1]}{new} ("
-
-    netlist = re.sub(r"(?m)^(\s*\w+\s+)\\(\S+)\s+\(", rename, netlist)
-    for old, new in cells.items():
-        escaped = "".join(c if c.isalnum() or c == "_" else "\\" + c for c in old)
-        if sdf.count(f"(INSTANCE {escaped})") != 1:
-            raise ValueError(f"missing or repeated SDF cell {old}")
-        sdf = re.sub(r"(?<=[ (])" + re.escape(escaped) + r"(?=[/) ])", new, sdf)
-    return netlist, sdf
 
 
 def measure_fifo(design: str) -> int:
@@ -39,13 +17,7 @@ def measure_fifo(design: str) -> int:
     directory = work / "measurements" / design
     report = directory / "latency.json"
     report.unlink(missing_ok=True)
-    raw_sdf = (directory / "routed.sdf").read_text(encoding="utf-8")
-    source = work / "results/nangate45" / design / "base/6_final.v"
-    netlist, sdf = simple_instance_names(source.read_text(encoding="utf-8"), raw_sdf)
-    (directory / "annotated.sdf").write_bytes(sdf.encode("ascii"))
-    (directory / "cells.v").write_text(netlist, encoding="utf-8")
-    models = (work / "nangate_models.v").read_text(encoding="utf-8")
-    (directory / "model_paths.v").write_text(add_paths(models, sdf), encoding="utf-8")
+    _, sdf = prepare_routed_models(work, design)
     bench = root / "tests/rtl/fifo_routed_timing_tb.sv"
     cases = []
     for delay in ("min", "max"):

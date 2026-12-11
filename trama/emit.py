@@ -18,7 +18,13 @@ from .components import (
 from .model import Channel, Graph, Node, TypeDef
 from .obligations import list_obligations_for_node
 from .parser_utils import split_top_level
-from .scalar_uint import MAP_OPERATORS, PREDICATE_OPERATORS, ScalarUIntPairOperation, parse_scalar_uint_operation, parse_scalar_uint_pair_operation
+from .scalar_uint import (
+    PREDICATE_OPERATORS,
+    ScalarUIntPairOperation,
+    parse_scalar_uint_map,
+    parse_scalar_uint_operation,
+    parse_scalar_uint_pair_operation,
+)
 from .semantics import ObligationSpec, semantics_for_node, semantics_for_node_all
 
 
@@ -1765,7 +1771,9 @@ def _map_rtl(node: Node, incoming: Channel, outgoing: Channel) -> str | None:
     if incoming.payload_type == outgoing.payload_type:
         if re.fullmatch(r"fn +([A-Za-z_]\w*)\s*=>\s*\1", expression):
             return f"{incoming.id}_data"
-        return _scalar_lambda_rtl(expression, incoming, MAP_OPERATORS)
+        operation = parse_scalar_uint_map(expression, incoming.payload_type)
+        if operation is not None:
+            return operation.systemverilog(f"{incoming.id}_data")
     if outgoing.payload_type == "Bool":
         return _scalar_lambda_rtl(expression, incoming, PREDICATE_OPERATORS)
     return None

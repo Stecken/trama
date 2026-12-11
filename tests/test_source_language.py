@@ -26,6 +26,17 @@ class SourceLanguageTests(unittest.TestCase):
         self.assertTrue(result.quiesced)
         self.assertEqual(result.outputs, {"output": [[(word + 1) & 0xFF, word ^ 3] for word in range(1, 256)]})
 
+    def test_compound_unsigned_map_preserves_operand_order_and_width(self) -> None:
+        program = parse_source_program("""
+            fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> {
+                input |> map(fn x => ((3 - x) * (x + 2)) ^ 7)
+            }
+        """)
+        graph = lower_program(program.legacy_program, entry="trial")
+        result = simulate_tnet(graph, {"input": [0, 3, 4, 255]})
+        self.assertTrue(result.quiesced)
+        self.assertEqual(result.outputs, {"output": [1, 7, 253, 3]})
+
     def test_parser_reads_type_and_function_declarations(self) -> None:
         program = parse_source_program(
             (SOURCE / "execute.trama").read_text(encoding="utf-8"),

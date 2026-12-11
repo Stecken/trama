@@ -96,6 +96,12 @@ run_step "bundled-data protocol proof" bash scripts/run_bundled_data_formal.sh
 run_step "elastic stage event safety and reachability" \
   sby -f --prefix build/async_elastic_stage formal/async_elastic_stage.sby
 
+run_step "transactional merge policy and handshake refinement" \
+  sby -f --prefix build/async_merge2_transaction formal/async_merge2_transactional.sby
+
+run_step "buffered fair merge order and capacity" \
+  sby -f --prefix build/async_merge_fifo formal/async_merge_fifo.sby
+
 run_step "async FIFO and handshake RTL" bash scripts/run_transactional_async_rtl.sh
 
 run_step "generated asynchronous RTL and synthesized graph equivalence" \

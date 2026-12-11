@@ -1,0 +1,21 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+cover: mode cover
+cover: depth 144
+
+[engines]
+prove: abc pdr
+cover: smtbmc boolector
+
+[script]
+read -formal -sv -D TRAMA_MERGE_EVENT_STEPS -D TRAMA_ELASTIC_EVENT_STEPS async_elastic_buffer.sv async_merge2_transactional.sv async_merge_fifo_formal.sv
+prep -top async_merge_fifo_formal
+
+[files]
+trama/rtl/async_elastic_buffer.sv
+trama/rtl/async_merge2_transactional.sv
+formal/async_merge_fifo_formal.sv

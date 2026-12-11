@@ -33,12 +33,10 @@ def _parse_types(source: str) -> list[TypeDef]:
 
         end = _next_declaration_or_eof(source, pos)
         raw = source[pos:end]
-        cases = [
-            line.strip()[1:].strip()
-            for line in raw.splitlines()
-            if line.strip().startswith("|")
-        ]
-        if cases:
+        if raw.strip().startswith("|"):
+            cases = [case.strip() for case in raw.strip()[1:].split("|")]
+            if any(not re.fullmatch(r"[A-Za-z_]\w*", case) for case in cases):
+                raise ParseError(f"type {name}: enum cases must be bare tags; payload variants are unsupported")
             types.append(TypeDef(name=name, kind="enum", cases=cases, raw=raw.strip()))
         else:
             types.append(TypeDef(name=name, kind="alias", raw=raw.strip()))

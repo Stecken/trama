@@ -5,7 +5,7 @@ import unittest
 
 from trama.analysis import analyze_graph
 from trama.cli import main
-from trama.diagnostics import LoweringError
+from trama.diagnostics import LoweringError, ParseError
 from trama.emit import emit_sva
 from trama.lower import lower_program
 from trama.parser import parse_program
@@ -29,6 +29,11 @@ class SemanticReviewTests(unittest.TestCase):
             self.assertEqual(simulate_tnet(graph, {"x": [2, 4, 9]}).outputs["output"], expected)
 
     def test_protected_payloads_are_checked_at_both_entry_points(self):
+        variant = "type Choice = | None | Borrow(MemoryService)\nfn trial(x: Stream<Choice>) -> Stream<Choice> { x }"
+        for parse in (parse_program, parse_source_program):
+            with self.assertRaisesRegex(ParseError, "payload variants"):
+                parse(variant)
+        self.assertEqual(parse_program("type Choice = | A | B").types[0].cases, ["A", "B"])
         cases = [
             "type Cap = { slot: MemoryService }\nfn trial(x: Stream<Cap>) -> Stream<Cap> { x }",
             "type Ticket = Committed<UInt<32>>\nfn trial(x: Stream<Ticket>) -> Stream<Ticket> { let (a,b) = fork(x)\n drop(a)\n b }",

@@ -110,6 +110,21 @@ def collect_tnet_rtl_refinement(
         and program_trace_path.is_file()
         and program_trace_path.stat().st_size > 0
     )
+    issue_proofs = {}
+    build = alu_formal_dir.parent
+    for variant in ("gated", "sync"):
+        proof = build / f"testcpu_program_{variant}_prove" / "PASS"
+        cover = build / f"testcpu_program_{variant}_cover"
+        traces = [cover / "engine_0" / f"trace{i}.vcd" for i in range(3)]
+        complete = proof.is_file() and (cover / "PASS").is_file() and all(
+            trace.is_file() and trace.stat().st_size > 0 for trace in traces
+        )
+        issue_proofs[variant] = {
+            "status": "passed" if complete else "incomplete", "proof": str(proof),
+            "cover_traces": [str(trace) for trace in traces],
+            "reset_contract": ("reset changes on falling source edges" if variant == "gated"
+                               else "reset may change on either half-cycle boundary"),
+        }
     obligations = {
         "tnet_matches_architectural_reference": simulation.get("reference_match") is True,
         "rtl_matches_fixture_observables": rtl.get("status") == "passed",
@@ -153,6 +168,7 @@ def collect_tnet_rtl_refinement(
             "proof": str(program_pass_path),
             "mixed_sequence_cover": str(program_cover_path),
             "mixed_sequence_vcd": str(program_trace_path),
+            "issue_wrappers": issue_proofs,
         },
         "pipeline_rtl_refinement": {
             "status": "failed" if "failed" in pipeline_statuses else "incomplete" if "incomplete" in pipeline_statuses else "passed",

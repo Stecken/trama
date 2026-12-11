@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Repository scripts are grouped by [workflow](scripts/README.md). The
+  top-level TestCPU reproduction command still runs the complete suite.
+- The README and technical guides include diagrams for the compiler, TNet,
+  asynchronous hardware and release process. The work catalog and
+  [resource-language paper](docs/RESOURCE_LANGUAGE_PAPER.md) are available in English.
+
 - Generated merge channels now use their declared FIFO capacities, fixing a
   handshake deadlock when a fork drives both inputs. RTL and synthesized
   trace comparisons can report a replayable TNet merge schedule.

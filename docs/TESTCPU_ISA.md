@@ -182,7 +182,7 @@ TestCPU deliberately excludes:
 The program-driven RTL proof establishes architectural state refinement under
 its assumptions. The TNet commit proof establishes cancellation and order in
 the single-issue simulator. The global correspondence is tracked in
-[COMP-02](PENDING_WORK.md#b-compilador-e-refinamento).
+[COMP-02](PENDING_WORK.md#b-compiler-and-refinement).
 
 ## Future Work
 

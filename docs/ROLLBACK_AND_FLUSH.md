@@ -4,6 +4,18 @@ TRAMA v2.4 introduces a bounded TestCPU flush/rollback model. It is designed
 to make wrong-path token cancellation explicit and auditable without claiming a
 complete hardware branch recovery implementation.
 
+In the mixed fixture, the branch at PC 3 compares the register values after
+a load. Taking the branch cancels the prefetched store at PC 4.
+
+```mermaid
+flowchart TD
+    branch["PC 3: Beq"] --> resolve["Retire the taken branch"]
+    younger["Younger prefetch at PC 4: Store"] --> cancel["Revoke its fetch ID"]
+    resolve --> cancel
+    cancel --> target["Fetch PC 6 with a fresh ID"]
+    target --> commit["Continue committing live IDs in order"]
+```
+
 ## Terms
 
 Speculative token:

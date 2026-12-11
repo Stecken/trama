@@ -4,6 +4,16 @@ TRAMA (Typed Resource Asynchronous Mesh Architecture) is a research compiler
 for typed token-flow programs. It lowers `.trama` source to TNet, simulates the
 graph, and emits SystemVerilog, verification reports, and synthesis inputs.
 
+```mermaid
+flowchart TD
+    source["TRAMA source"] --> tnet["Type-check and lower to TNet"]
+    tnet --> sim["Simulate tokens and service state"]
+    tnet --> rtl["Generate SystemVerilog"]
+    rtl --> dut["Simulate RTL or a Yosys netlist"]
+    sim --> compare["Compare accepted output transactions"]
+    dut --> compare
+```
+
 ## Quick start
 
 Use Python 3.10 or newer and run these commands from a clone of the repository.
@@ -19,6 +29,19 @@ drains an elastic FIFO. Inspect `build/elastic_route/simulation.json` for the
 output stream, `tnet.json` for the graph, and `top.sv` with
 `async_components.sv` for the generated hardware. The same command is
 available as `python -m trama`.
+
+```mermaid
+flowchart LR
+    input["Input byte"] --> route{"Below 128?"}
+    route -->|Yes| delay["Delay seeded with 7"]
+    route -->|No| drop["Drop"]
+    delay --> fifo["FIFO, depth 3"]
+    fifo --> map["Add 1"]
+    map --> output["Output byte"]
+```
+
+The seed makes `8` the first output. The fixture's first input, `200`, goes to
+the drop branch. The next input, `1`, reaches the map and produces `2`.
 
 ## Verify the emitted hardware
 
@@ -60,6 +83,7 @@ and the [OpenROAD workflow](docs/tooling/OPENROAD_EDA.md).
 | [Open work](docs/PENDING_WORK.md) | Remaining implementation, proof, and measurement tasks |
 | [Changes](CHANGELOG.md) · [Releases](docs/RELEASING.md) | Version history, build artifacts, and release workflow |
 | [Contributing](CONTRIBUTING.md) | Development setup, checks, and pull-request guidance |
+| [Repository scripts](scripts/README.md) | Entry points for simulation, proofs, FPGA, OpenROAD, evaluation and releases |
 
 The published evidence covers specific graphs, a scoped TestCPU model, and
 digital layout experiments. Global TNet-to-RTL correctness, production

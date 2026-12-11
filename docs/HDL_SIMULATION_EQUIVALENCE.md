@@ -23,6 +23,23 @@ its service state. The TestCPU request-stream harness compares acknowledgments,
 all 32 registers, and all 256 aligned data words. Program-driven control flow
 has a separate retirement comparison.
 
+For supported merge graphs, two legal firing orders can yield different
+output sequences. The checker uses the following decision when comparing
+the captured transactions. The [refinement guide](ASYNC_BACKEND_REFINEMENT.md)
+describes the replay algorithms and their bounds.
+
+```mermaid
+flowchart TD
+    capture["Sample accepted RTL or netlist words"] --> match{"Match the reference trace and state?"}
+    match -->|Yes| pass["Comparison passes"]
+    match -->|No| replay{"Eligible for TNet schedule replay?"}
+    replay -->|No| fail["Report mismatch"]
+    replay -->|Yes| search["Look for a complete legal firing schedule"]
+    search -->|Witness found| pass
+    search -->|No legal schedule| fail
+    search -->|Search bound reached| incomplete["Report incomplete comparison"]
+```
+
 ## Interpret the result
 
 - `passed` means the sampled DUT transactions matched the TNet fixture.

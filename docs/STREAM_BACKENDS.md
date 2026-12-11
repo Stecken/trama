@@ -27,7 +27,16 @@ The ACT emitter instantiates CHP communication processes and one-place slots for
 
 The ACT command above also runs both Maelstrom synthesis passes and simulates the refined design at production-rule level. Only the bench source and sink use their CHP models. The bench asserts global reset, lets the circuit settle, then releases reset before driving input. The circuit delivered all ten expected words. The checker preserves the circuit log in `build/stream_backends/act/prs.log` and counts its circuit warnings in `comparison.json`. Its pass criterion is agreement at the ports within the observed interval. [Maelstrom synthesis](https://avlsi.csl.yale.edu/act/doku.php?id=tools:chp2prs) · [Mixed-level simulation and reset](https://avlsi.csl.yale.edu/act/doku.php?id=tools:actsim)
 
-The pinned simulator reported 38 interference and 648 weak-interference warnings. The 49 unstable transitions occurred in the increment actor (12), its downstream slot (13) and the accumulator (24). The accumulator also produced two weak-unstable transitions. The log identifies individual gates and latches. Establishing hazard freedom requires investigating those transitions against delays in a characterized target implementation.
+The pinned simulator reported 38 interference and 648 weak-interference warnings. The 49 unstable transitions occurred in the increment actor (12), its downstream slot (13) and the accumulator (24). The accumulator also produced two weak-unstable transitions. The checker watches request, acknowledgment and all eight data bits at four boundaries. Each observed request completed its four phases, carried the expected value and held all data bits stable until request fell.
+
+| Watched channel | Handshakes | Minimum ticks from last data change to request |
+| --- | ---: | ---: |
+| Increment output | 14 | 1,580 |
+| Slot after the increment | 14 | 530 |
+| Accumulator output | 10 | 2,450 |
+| External output | 10 | 530 |
+
+These intervals use ACT's simulation time units and this bench's receiving process. Characterizing the target cells, local delays and physical capture aperture remains necessary for a silicon timing claim.
 
 ## Related work and research scope
 

@@ -72,6 +72,35 @@ def run(command: list[str], directory: Path, stdin: str | None = None) -> str:
     return result.stdout
 
 
+def capture_trace(log: str, channel: str, expected: list[int]) -> dict:
+    """Check every digital transition at one watched eight-bit bundled-data channel."""
+    pattern = rf"^\[\s*(\d+)\] <[^>]+>\s+dut\.{re.escape(channel)}\.(r|a|d\[\d+\]) := (\S+)"
+    handshake = (("r", "1"), ("a", "1"), ("r", "0"), ("a", "0"))
+    bits = [None] * 8
+    phase = 0
+    last_change = None
+    observed, margins = [], []
+    for stamp, pin, value in re.findall(pattern, log, re.M):
+        tick = int(stamp)
+        if pin.startswith("d["):
+            if phase in (1, 2):
+                raise ValueError(f"{channel} data changed with request high at {tick}")
+            bits[int(pin[2:-1])] = value
+            last_change = tick
+            continue
+        if (pin, value) != handshake[phase]:
+            raise ValueError(f"{channel} unexpected {pin}={value} at {tick}")
+        if phase == 0:
+            if last_change is None or last_change >= tick or any(bit not in ("0", "1") for bit in bits):
+                raise ValueError(f"{channel} lacks settled data before request at {tick}")
+            observed.append(int("".join(reversed(bits)), 2))
+            margins.append(tick - last_change)
+        phase = (phase + 1) % 4
+    if phase or observed != expected:
+        raise ValueError(f"{channel} incomplete handshake or unexpected captures: {observed}")
+    return {"observed": observed, "minimum_setup_ticks": min(margins), "stable_while_request_high": True}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=("sync", "act"))
@@ -95,7 +124,13 @@ def main() -> int:
         run(["synth2", "-F", "ring", "-ref=1", "-C", "bd", "-p", "decomp_trama_stream",
              "-o", "bundled.act", "decomposed.act"], out)
         (out / "circuit_bench.act").write_text(act_bench(words, circuit=True))
-        logs["prs"] = run(["actsim", "-ref=2", "circuit_bench.act", "bench"], out, "advance 500000\nquit\n")
+        mapped = [(word + 1) % 256 for word in words]
+        output = reference["outputs"]["output"]
+        channels = {"c1": mapped, "c2": mapped, "c7": output, "R": output}
+        pins = ["r", "a", *(f"d[{i}]" for i in range(8))]
+        watches = " ".join(f"dut.{channel}.{pin}" for channel in channels for pin in pins)
+        logs["prs"] = run(["actsim", "-ref=2", "circuit_bench.act", "bench"], out,
+                          f"watch {watches}\nadvance 500000\nquit\n")
         fallback = re.findall(r"WARNING: (\S+): substituting chp model", logs["prs"])
         if any(proc not in ("sink<>", "source<>") for proc in fallback):
             raise ValueError(f"unexpected behavioral fallback in circuit simulation: {fallback}")
@@ -116,6 +151,8 @@ def main() -> int:
         if implementation == "prs":
             diagnostics = re.findall(r"(?m)^\[\s*\d+\] <[^>]+>\s+WARNING: (.+?) on ", log)
             results[implementation]["circuit_warnings"] = dict(Counter(diagnostics))
+            results[implementation]["captures"] = {channel: capture_trace(log, channel, values)
+                                                   for channel, values in channels.items()}
     print(json.dumps(results))
     (out / "comparison.json").write_text(json.dumps(results, indent=2) + "\n")
     return 0 if all(result["passed"] for result in results.values()) else 1

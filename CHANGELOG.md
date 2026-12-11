@@ -13,6 +13,8 @@
   Nangate45 layout. Routed delay simulations cover backpressure and reset.
 - The synchronous baseline now reaches the end of a full 256-instruction
   image and initializes fixture memory for reference comparisons.
+- Adjacent calls can share a 32-bit counter. The RTL comparison checks the
+  responses and the final counter value against a single TNet firing schedule.
 
 - The asynchronous backend synthesizes compound arithmetic and bitwise
   expressions in unsigned `map` operators with fixed-width results.

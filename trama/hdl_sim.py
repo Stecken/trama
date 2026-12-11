@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .effects import counter_call_chains
 from .merge_schedule import find_merge_schedule, supports_schedule_search
 from .model import Graph
 from .rtl_simbench import read_trace, testbench_module, testcpu_request_stream
@@ -93,7 +94,7 @@ def compare_fixture_trace(
 ) -> dict[str, Any]:
     differences = compare_observables(tnet, hdl)
     result = {"match": not differences, "differences": differences}
-    if not any(node.kind == "Merge" for node in graph.nodes):
+    if not any(node.kind == "Merge" for node in graph.nodes) and not any(len(chain) > 1 for chain in counter_call_chains(graph).values()):
         return result
     if not differences:
         return result | {"merge_schedule": {"status": "simulator_order"}}

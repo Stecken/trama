@@ -55,6 +55,38 @@ def validate_effects_and_services(graph: Graph) -> EffectsReport:
     return report
 
 
+def counter_call_chains(graph: Graph) -> dict[str, list[str]]:
+    """Identify one uninterrupted UInt<32> chain containing every call to a counter."""
+    chains = {}
+    for service, kind in graph.service_instances.items():
+        if kind != "Counter":
+            continue
+        clients = [n for n in graph.nodes if n.metadata.get("service_id") == service and _is_service_call(n)]
+        if not clients or any(n.kind != "ServiceCall" or n.metadata.get("method") != "inc" for n in clients):
+            continue
+        ids = {n.id for n in clients}
+        following = {}
+        heads = []
+        for node in clients:
+            inputs = [c for c in graph.channels if c.target.node == node.id]
+            outputs = [c for c in graph.channels if c.source.node == node.id]
+            if len(inputs) != 1 or len(outputs) != 1 or inputs[0].payload_type != "UInt<32>" or outputs[0].payload_type != "UInt<32>":
+                break
+            if inputs[0].source.node not in ids:
+                heads.append(node.id)
+            following[node.id] = outputs[0].target.node
+        if len(following) != len(ids) or len(heads) != 1:
+            continue
+        chain = []
+        current = heads[0]
+        while current in following and len(chain) < len(ids):
+            chain.append(current)
+            current = following[current]
+        if current not in ids and len(chain) == len(ids):
+            chains[service] = chain
+    return chains
+
+
 def analyze_effects_and_services(graph: Graph) -> EffectsReport:
     report = EffectsReport()
     declared_services = graph.service_instances
@@ -187,10 +219,11 @@ def analyze_effects_and_services(graph: Graph) -> EffectsReport:
             if _is_state_writing_service_call(_node_by_id(graph, node_id))
         ]
         if service_type == "Counter" and len(node_ids) > 1:
-            report.errors.append(
-                f"{service_id}: multiple unordered writers to one service instance "
-                f"({', '.join(node_ids)})"
-            )
+            if service_id not in counter_call_chains(graph):
+                report.errors.append(
+                    f"{service_id}: multiple unordered writers to one service instance "
+                    f"({', '.join(node_ids)})"
+                )
         elif len(write_nodes) > 1:
             report.errors.append(
                 f"{service_id}: multiple unordered writers to one service instance "

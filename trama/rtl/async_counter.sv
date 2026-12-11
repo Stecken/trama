@@ -1,4 +1,4 @@
-module async_counter(
+module async_counter #(parameter integer CALLS = 1)(
   input  wire        reset_n,
   input  wire [31:0] initial_state,
   output wire [31:0] current_state,
@@ -11,7 +11,8 @@ module async_counter(
 );
   reg used;
   assign current_state = used ? out_data : initial_state;
-  wire [31:0] updated = current_state + in_data;
+  // Each subsequent adjacent inc receives the value returned by its predecessor.
+  wire [31:0] updated = (current_state + in_data) << (CALLS-1);
 
   always @(posedge in_ack or negedge reset_n) begin
     if (!reset_n)

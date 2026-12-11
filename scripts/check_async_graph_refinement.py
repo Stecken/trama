@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import json
 import random
 import sys
@@ -98,6 +99,13 @@ def workloads(rng: random.Random):
         "  merge(a, b, policy=PriorityRight) |> map_effect(fn x => count.inc(x))\n}\n"
     ), {"a": [1, 2], "b": [9, 10], "services": {"count": {"initial": 0xFFFFFFFF}}}
 
+    for calls in (2, 3, 33):
+        increments = " |> map_effect(fn x => count.inc(x))" * calls
+        yield f"chained_counter_{calls}", (
+            "fn trial(input: Stream<UInt<32>>, count: Counter) -> Stream<UInt<32>> {\n"
+            f"  input{increments}\n}}\n"
+        ), {"input": [0xFFFFFFFF, 3, 5], "services": {"count": {"initial": 17}}}
+
     yield "boolean_map", (
         "fn trial(input: Stream<UInt<8>>) -> Stream<Bool> {\n"
         "  input |> map(fn x => x) |> map(fn x => x >= 128) |> buffer(depth=2)\n}\n"
@@ -118,9 +126,19 @@ def workloads(rng: random.Random):
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Compare generated RTL and Yosys netlists with TNet")
+    parser.add_argument("--case", action="append", help="run this named workload (repeatable)")
+    parser.add_argument("--output", type=Path, default=ROOT)
+    args = parser.parse_args()
+    cases = list(workloads(random.Random(SEED)))
+    if args.case:
+        missing = set(args.case) - {name for name, _, _ in cases}
+        if missing:
+            parser.error(f"unknown cases: {', '.join(sorted(missing))}")
+        cases = [case for case in cases if case[0] in args.case]
     results = []
-    for name, source, fixture in workloads(random.Random(SEED)):
-        directory = ROOT / name
+    for name, source, fixture in cases:
+        directory = args.output / name
         directory.mkdir(parents=True, exist_ok=True)
         source_path, fixture_path = directory / "trial.trama", directory / "inputs.json"
         source_path.write_text(source, encoding="utf-8")
@@ -131,7 +149,7 @@ def main() -> int:
         ])
         results.append({"case": name, "passed": status == 0, "artifacts": str(directory)})
     report = {"seed": SEED, "passed": all(case["passed"] for case in results), "cases": results}
-    path = ROOT / "report.json"
+    path = args.output / "report.json"
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"Async graph RTL and netlist comparison -> {path}")
     return 0 if report["passed"] else 1

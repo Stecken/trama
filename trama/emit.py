@@ -16,6 +16,7 @@ from .components import (
     component_type_for_node,
 )
 from .model import Channel, Graph, Node, TypeDef
+from .effects import counter_call_chains
 from .obligations import list_obligations_for_node
 from .parser_utils import split_top_level
 from .scalar_uint import (
@@ -1329,22 +1330,13 @@ def rtl_uses_reset(graph: Graph) -> bool:
 
 
 def rtl_counter_calls(graph: Graph) -> dict[str, str]:
-    """Map an implemented counter node to its service instance."""
-    counts = Counter(node.metadata.get("service_id") for node in graph.nodes if node.kind == "ServiceCall")
-    calls: dict[str, str] = {}
-    for node in graph.nodes:
-        if component_type_for_node(node) == "async_counter":
-            service = str(node.metadata.get("service_id", ""))
-            inputs, outputs = _sorted_input_channels(graph, node), _sorted_output_channels(graph, node)
-            if counts[service] == 1 and len(inputs) == len(outputs) == 1:
-                if inputs[0].payload_type == outputs[0].payload_type == "UInt<32>":
-                    calls[node.id] = service
-    return calls
+    """Each physical counter has one initialization and readback interface."""
+    return {chain[0]: service for service, chain in counter_call_chains(graph).items()}
 
 
 def rtl_unsupported_nodes(graph: Graph) -> list[str]:
     unsupported = []
-    counters = rtl_counter_calls(graph)
+    counters = {node for chain in counter_call_chains(graph).values() for node in chain}
     for node in graph.nodes:
         if node.id in counters:
             continue
@@ -1405,7 +1397,10 @@ def emit_systemverilog(graph: Graph) -> str:
         "",
     ]
 
+    folded_links = {(left, right) for chain in counter_call_chains(graph).values() for left, right in zip(chain, chain[1:])}
     for channel in graph.channels:
+        if (channel.source.node, channel.target.node) in folded_links:
+            continue
         width = max(1, estimate_width(channel.payload_type, graph.type_defs))
         data_decl = f"logic [{width - 1}:0]" if width > 1 else "logic"
         lines.append(f"  {data_decl} {channel.id}_data;")
@@ -1451,11 +1446,8 @@ def emit_systemverilog(graph: Graph) -> str:
                 "",
             ])
 
-    component_nodes = [
-        (node, component_instance_for_node(node))
-        for node in graph.nodes
-        if component_instance_for_node(node) is not None
-    ]
+    by_id = {node.id: node for node in graph.nodes}
+    component_nodes = [(by_id[i.node_id], i) for i in component_instances_for_graph(graph)]
     if component_nodes:
         lines.append("  // Async component library instances.")
         for node, instance in component_nodes:
@@ -1587,10 +1579,14 @@ def _emit_component_instance(
 
     if component == "async_counter" and node.id in rtl_counter_calls(graph):
         signal = _sv_ident(node.id)
+        chain = counter_call_chains(graph)[str(node.metadata["service_id"])]
+        last = next(n for n in graph.nodes if n.id == chain[-1])
+        output = _sorted_output_channels(graph, last)[0]
         return lines + [
-            f"  async_counter {instance_name} (",
+            f"  // Ordered Counter.inc calls: {', '.join(chain)}",
+            f"  async_counter #(.CALLS({len(chain)})) {instance_name} (",
             f"    .reset_n(reset_n), .initial_state({signal}_initial), .current_state({signal}_state),",
-            *_single_input_output_ports(input_channels[0], output_channels[0]),
+            *_single_input_output_ports(input_channels[0], output),
             "  );",
             "",
         ]
@@ -1951,11 +1947,12 @@ def _emit_node_obligation_sva(graph: Graph, node: Node) -> list[str]:
             continue
         lines.append(f"  // TRAMA_FORMAL_SECTION: {label}")
         for obligation in selected:
-            lines.extend(_emit_obligation_property(node, obligation, input_channels, output_channels))
+            lines.extend(_emit_obligation_property(graph, node, obligation, input_channels, output_channels))
     return lines
 
 
 def _emit_obligation_property(
+    graph: Graph,
     node: Node,
     obligation: ObligationSpec,
     input_channels: list[Channel],
@@ -1963,7 +1960,7 @@ def _emit_obligation_property(
 ) -> list[str]:
     node_id = _sv_ident(node.id)
     prop_name = _sv_ident(f"{node.id}_{obligation.sva_monitor_name}")
-    component_comments = _component_obligation_comments(node)
+    component_comments = _component_obligation_comments(graph, node)
     if obligation.severity == "report_only" or obligation.formal_status in {"placeholder", "unsupported"}:
         return [
             f"  // TRAMA_OBLIGATION: {obligation.obligation_id}",
@@ -2299,7 +2296,11 @@ def _service_obligation_comments(node: Node) -> list[str]:
     ]
 
 
-def _component_obligation_comments(node: Node) -> list[str]:
+def _component_obligation_comments(graph: Graph, node: Node) -> list[str]:
+    if node.kind == "ServiceCall":
+        chain = counter_call_chains(graph).get(str(node.metadata.get("service_id")))
+        if chain and node.id in chain:
+            node = next(n for n in graph.nodes if n.id == chain[0])
     instance = component_instance_for_node(node)
     if instance is None:
         return []

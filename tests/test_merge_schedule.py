@@ -1,6 +1,8 @@
 import unittest
 
 from trama.hdl_sim import compare_fixture_trace, normalize_tnet_observables
+from trama.emit import emit_systemverilog
+from trama.components import component_instances_for_graph
 from trama.lower import lower_program
 from trama.merge_schedule import find_merge_schedule
 from trama.parser import parse_program
@@ -60,3 +62,17 @@ class MergeScheduleTests(unittest.TestCase):
             if channel.source.node == "fork_0":
                 channel.capacity = 2
         self.assertEqual(find_merge_schedule(graph, fixture, outputs)["status"], "witness")
+
+    def test_adjacent_calls_share_one_accumulator_and_have_a_complete_schedule(self):
+        graph = lower_program(parse_program("""
+            fn trial(input: Stream<UInt<32>>, count: Counter) -> Stream<UInt<32>> {
+              input |> map_effect(fn x => count.inc(x)) |> map_effect(fn x => count.inc(x))
+                    |> map_effect(fn x => count.inc(x))
+            }"""), entry="trial")
+        counters = [i for i in component_instances_for_graph(graph) if i.component_type == "async_counter"]
+        self.assertEqual(len(counters), 1)
+        self.assertEqual(emit_systemverilog(graph).count("async_counter #(.CALLS(3))"), 1)
+        fixture = {"input": [0xffffffff, 3, 5], "services": {"count": {"initial": 17}}}
+        reference = normalize_tnet_observables(simulate_tnet(graph, fixture))
+        observed = reference | {"outputs": {"output": [64, 268, 1092]}, "final_service_state": {"count": 1092}}
+        self.assertEqual(compare_fixture_trace(graph, fixture, reference, observed)["merge_schedule"]["status"], "witness")

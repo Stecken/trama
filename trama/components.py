@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from .effects import counter_call_chains
 from .model import Graph, Node
 
 
@@ -99,7 +100,10 @@ def component_instance_for_node(node: Node) -> ComponentInstance | None:
 
 def component_instances_for_graph(graph: Graph) -> list[ComponentInstance]:
     instances: list[ComponentInstance] = []
+    folded = {node_id for chain in counter_call_chains(graph).values() for node_id in chain[1:]}
     for node in graph.nodes:
+        if node.id in folded:
+            continue
         instance = component_instance_for_node(node)
         if instance is not None:
             instances.append(instance)

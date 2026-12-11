@@ -71,6 +71,26 @@ transaction is accepted.
    final member has been stored. Unsigned arithmetic on a scalar backend
    operation is modulo the declared width.
 
+### Consecutive calls to one counter
+
+A chain of `k` adjacent `Counter.inc` nodes may share one physical accumulator.
+Every internal response has exactly one consumer, the next increment, and no
+other call can access this instance. A legal TNet schedule takes one input
+`x`, fires the calls consecutively, and delivers the last response before
+starting the next input. Starting from state `s`, the first call returns
+`s + x` modulo 2³². Each later call adds the previous response to that same
+state, doubling it modulo 2³². Induction on the call count gives the RTL result
+`(s + x) << (k - 1)` truncated to 32 bits, including zero for `k >= 33`.
+The final response is the stored state for the next input. Induction on
+accepted inputs therefore supplies a TNet schedule for every completed RTL
+prefix of this isolated chain. Other legal TNet schedules can interleave
+the calls differently. The fixture checker reconstructs an actual firing
+sequence when interleaving changes the result. Regressions include two,
+three, and 33 calls, overflow, and a merge feeding a counter. Parallel
+writers to a counter still fail the effect checker.
+
+### Deterministic graph composition
+
 Induct on the number of completed transactions at each actor to obtain these
 local sequence relations. Then induct in topological order from the external
 inputs to the outputs. With each incoming sequence equal, the next actor

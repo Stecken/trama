@@ -11,6 +11,19 @@ stability before acknowledgment, and has watchdogs in simulation time and
 wall-clock time. A regression changes a generated arithmetic operation and
 requires the checker to reject the resulting output trace.
 
+For a graph with a merge, the simulator's usual firing order supplies the
+first candidate trace. If the observed trace differs, the checker can search
+the pure-dataflow TNet for a complete schedule. Each step fires one enabled
+actor by the simulator's own rules, including queue capacities, atomic forks,
+and the declared merge policy. An output must extend the observed prefix at
+that port. A witness consumes every fixture input, empties the queues and actor
+storage, and matches each output in full. The RTL and netlist JSON reports
+record the witness as an ordered list of actor IDs. Exhausting all possible
+schedules rejects the trace. Reaching the 4,096-state search limit leaves the
+comparison incomplete and causes required validation to fail. This comparison
+uses payload order at each port and abstracts the relative timing of external
+inputs. Alternate schedules involving service state are outside the search.
+
 The TestCPU request-stream driver packs the fixture instructions in original
 order. It observes acknowledgments, all 32 registers, and all 256 aligned
 memory words in the RTL. The architectural state comparison uses TNet output
@@ -35,6 +48,9 @@ transaction is accepted.
    of `+`, `-`, `*`, `&`, `|`, `^`, the input, and representable integer literals.
    Induction over the expression gives the same low bits in TNet and RTL because
    every supported operator preserves equality modulo the declared width.
+   A direct `map(name)` can use the body of a declared unary pure function on
+   `UInt<W>` with the same-width arithmetic result or a supported comparison
+   returning `Bool`. Named maps keep their declared name in TNet metadata.
 2. A fork sends one copy to each arm. Its acknowledgment advances once both
    consumers have advanced. It returns low once both acknowledge signals are
    low. A rendezvous raises request after all input words are present and
@@ -76,11 +92,21 @@ transferred first. Scheduling a fresh TNet choice at acknowledgment would see
 both requests and choose the left word. A composition has to account for the
 earlier reservation and its downstream capacity.
 
+The generated binary merge now has an elastic FIFO on each incident TNet
+channel, sized from the edge's capacity. Two adjacent merges share the FIFO
+on their common channel. Without independent storage on both arms of a
+reconvergent fork, the fork can wait for both acknowledgments while the
+arbiter holds its first grant. In the regression the old circuit emitted
+one word and then hit the handshake watchdog. The buffered circuit completes
+the same fixture at both RTL and netlist level.
+
 ## Executed evidence
 
 - `scripts/check_async_graph_refinement.py` generates reproducible graph and
   fixture cases. It requires both RTL and synthesized-netlist comparisons.
-  Its compound arithmetic and bitwise map case covers all 256 input words.
+  It exercises independent inputs and reconvergent forks under all three
+  merge policies, plus two adjacent merges. The compound and named scalar
+  map cases each cover all 256 input words.
   The report and per-case transaction logs are in
   `build/async_graph_refinement`.
 - `scripts/run_transactional_async_rtl.sh` drives the elastic FIFO to capacity,
@@ -112,6 +138,29 @@ earlier reservation and its downstream capacity.
 - `formal/scalar_dataflow.sby` proves the generated scalar composition. The
   [OpenROAD workflow](tooling/OPENROAD_EDA.md) records extracted timing and
   layout checks for that circuit.
+
+For the direct byte-wide fork feeding both inputs of one merge, TNet's two
+depth-one arm queues force both copies of one word to leave the arms before
+the next fork can fire. The observable sequence is therefore two copies of
+each input, in input order. The following checks use the top-level RTL emitted
+for each of the three policies.
+
+```sh
+docker compose run --rm eda python3 scripts/check_async_graph_refinement.py
+docker compose run --rm eda python3 scripts/check_fork_merge_formal.py
+```
+
+The harness starts in reset, lets the producer and consumer stall independently
+and gives the digital event model eight microsteps between environment choices.
+It stores two copies of an arbitrary bit of every offered byte and checks that
+bit on every output offer. A stalled offer must persist. From any reachable
+state the environment may stop issuing and finish each remaining handshake at
+its first opportunity. The bounded progress assertion then forces delivery of
+each outstanding copy and return to idle. ABC's BDD reachability check reaches
+a fixed point for all three policies. Boolector also reaches backlog and a
+complete drain following a stall and at least four deliveries. The proof
+covers arbitrary finite input prefixes and abstracts analog arbitration and
+cell delays.
 
 The full compiler claim still needs arbitrary data functions, shared effect
 services, global scheduling and capacity refinement, TestCPU composition across

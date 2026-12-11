@@ -107,6 +107,9 @@ run_step "async FIFO and handshake RTL" bash scripts/run_transactional_async_rtl
 run_step "generated asynchronous RTL and synthesized graph equivalence" \
   python3 scripts/check_async_graph_refinement.py
 
+run_step "generated fork and merge order and draining under all three policies" \
+  python3 scripts/check_fork_merge_formal.py
+
 run_step "TNet to request-edge RTL refinement" python3 scripts/check_tnet_rtl_refinement.py
 
 run_step "TestCPU differential fuzzing" python3 scripts/fuzz_testcpu.py

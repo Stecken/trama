@@ -69,6 +69,8 @@ ARTIFACTS = (
     "build/async_merge_fifo_prove/PASS",
     "build/async_merge_fifo_cover/PASS",
     "build/async_graph_refinement/report.json",
+    "build/fork_merge_reachability.json",
+    *(f"build/fork_merge_cover_{policy}/PASS" for policy in ("fair", "left", "right")),
     "build/transactional_async/elastic.log",
     "build/transactional_async/handshake.log",
     "build/testcpu_hdl/equivalence.json",

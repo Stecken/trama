@@ -24,4 +24,5 @@ jobs:
             build/artifact_summary.md
             build/reproduction_manifest.json
             build/async_graph_refinement/report.json
+            build/fork_merge_reachability.json
           if-no-files-found: error

@@ -115,6 +115,32 @@ word becomes visible and when each output has room to accept a transfer.
 Physical arbitration of concurrent requests needs a characterized
 mutual-exclusion element.
 
+### Trees of independent producers
+
+Consider a finite tree with independent sources at its leaves, binary merges,
+optional empty FIFOs of positive capacity, and one output. Give every input
+word a conceptual source and position. FIFO transfer preserves both. Each
+merge takes one reserved head and acknowledges exactly that input. Induction
+from leaves to root therefore gives a shuffle of the source sequences which
+preserves the order of each source, for every completed digital execution
+satisfying the local transfer contracts.
+
+Conversely, construct a TNet witness for any such shuffle by admitting the
+next word only at its indicated source. Fire every actor along its unique
+path to the root, storing then forwarding at each buffer. At every merge
+exactly one input is present. Each target channel has room because there is
+only one word in flight. After output acceptance every channel and buffer is
+empty again. Induction on output length gives a witness for any finite
+length, tree depth, positive capacity or combination of the three policies.
+This proof compares per-port sequences, with input arrival times abstracted.
+
+The checker constructs and replays this schedule using the production actor
+rules. When equal payloads obscure provenance, it tries the next matching
+source head. If this assignment blocks, the general search can try other
+assignments. A regression replays over 4,096 firings and rejects a swap within
+one producer. The RTL and synthesized four-source case checks 256 words
+through all three policies.
+
 In the directed test, a fair merge reserves a lone right request. The left
 request arrives before the consumer acknowledges, and the right word is still
 transferred first. Scheduling a fresh TNet choice at acknowledgment would see

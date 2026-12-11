@@ -5,7 +5,7 @@ import copy
 import json
 from typing import Any
 
-from .model import Graph
+from .model import Graph, Node
 from .simulator import SimulationState, _initial_state, _is_quiesced, _try_fire_node
 
 
@@ -33,6 +33,82 @@ def _state_key(state: SimulationState) -> str:
     ), separators=(",", ":"))
 
 
+def _merge_tree_paths(graph: Graph) -> dict[str, list[Node]] | None:
+    arities = {"Input": 0, "Buffer": 1, "Merge": 2, "Output": 1}
+    nodes = {node.id: node for node in graph.nodes}
+    incoming = dict.fromkeys(nodes, 0)
+    successor = {}
+    for edge in graph.channels:
+        source, target = edge.source.node, edge.target.node
+        if edge.capacity < 1 or source in successor or source not in nodes or target not in nodes:
+            return None
+        successor[source] = target
+        incoming[target] += 1
+    if sum(node.kind == "Output" for node in graph.nodes) != 1 or any(
+        incoming[node.id] != arities.get(node.kind) or (node.id in successor) != (node.kind != "Output")
+        for node in graph.nodes
+    ):
+        return None
+    paths = {}
+    covered = set()
+    for leaf in (node for node in graph.nodes if node.kind == "Input"):
+        path = []
+        seen = set()
+        node = leaf
+        while node.id not in seen:
+            seen.add(node.id)
+            path.append(node)
+            if node.kind == "Buffer":
+                path.append(node)  # The simulator stores, then forwards, the one word.
+            if node.kind == "Output":
+                break
+            node = nodes[successor[node.id]]
+        if path[-1].kind != "Output":
+            return None
+        paths[leaf.id] = path
+        covered.update(seen)
+    return paths if covered == nodes.keys() else None
+
+
+def _merge_tree_schedule(
+    graph: Graph, state: SimulationState, target: dict[str, list[str]],
+) -> dict[str, Any] | None:
+    if len(target) != 1 or state.program is not None or graph.service_instances:
+        return None
+    paths = _merge_tree_paths(graph)
+    if not paths:
+        return None
+    port, expected = next(iter(target.items()))
+    inputs = {name: [json.dumps(token.value) for token in state.input_tokens[name]] for name in paths}
+    offsets = dict.fromkeys(paths, 0)
+    unreachable = {"status": "unreachable", "strategy": "serial_merge_tree", "states": 1}
+    if sum(map(len, inputs.values())) != len(expected):
+        return unreachable
+    leaves = []
+    ambiguous = False
+    for word in expected:
+        candidates = [name for name, words in inputs.items()
+                      if offsets[name] < len(words) and words[offsets[name]] == word]
+        if not candidates:
+            # Equal heads may need a different assignment. Leave the initial
+            # state untouched so the general schedule search can decide it.
+            return None if ambiguous else unreachable
+        ambiguous |= len(candidates) > 1
+        leaf = candidates[0]
+        leaves.append(leaf)
+        offsets[leaf] += 1
+    firings = []
+    for leaf in leaves:
+        for node in paths[leaf]:
+            if not _try_fire_node(graph, state, node, {}, {}):
+                raise RuntimeError(f"serial merge tree schedule blocked at {node.id}")
+            state.nodes[node.id].firing_count += 1
+            firings.append(node.id)
+    if not _is_quiesced(graph, state) or [json.dumps(token.value) for token in state.outputs[port]] != expected:
+        raise RuntimeError("serial merge tree replay disagrees with the observed trace")
+    return {"status": "witness", "strategy": "serial_merge_tree", "states": len(firings) + 1, "firings": firings}
+
+
 def find_merge_schedule(
     graph: Graph, fixture: dict[str, Any], outputs: dict[str, list[Any]], *,
     final_services: dict[str, Any] | None = None, state_limit: int = 4096,
@@ -45,6 +121,9 @@ def find_merge_schedule(
         return {"status": "unreachable", "states": 0}
     # Comparing JSON words also normalizes tuple payloads into their port encoding.
     target = {port: [json.dumps(word) for word in words] for port, words in outputs.items()}
+    tree = _merge_tree_schedule(graph, initial, target)
+    if tree is not None:
+        return tree
     initial_key = _state_key(initial)
     parents: dict[str, tuple[str, str] | None] = {initial_key: None}
     pending = [(initial_key, initial)]

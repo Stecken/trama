@@ -96,6 +96,13 @@ def workloads(rng: random.Random):
         "  merge(ab, c, policy=PriorityRight)\n}\n"
     ), {"a": [1, 2], "b": [3, 4], "c": [5, 6]}
 
+    yield "independent_merge_tree", (
+        "fn trial(a: Stream<UInt<16>>, b: Stream<UInt<16>>, c: Stream<UInt<16>>, d: Stream<UInt<16>>) -> Stream<UInt<16>> {\n"
+        "  let ab = merge(a, b, policy=PriorityLeft) |> buffer(depth=2)\n"
+        "  let cd = merge(c, d, policy=PriorityRight)\n"
+        "  merge(ab, cd, policy=Fair)\n}\n"
+    ), {name: list(range(base, base + 64)) for name, base in zip("abcd", (0, 256, 512, 768))}
+
     yield "counter_effect", (
         "fn trial(input: Stream<UInt<32>>, count: Counter) -> Stream<UInt<32>> {\n"
         "  input |> map_effect(fn x => count.inc(x)) |> buffer(depth=2)\n}\n"

@@ -28,10 +28,35 @@ class MergeScheduleTests(unittest.TestCase):
             state.nodes[actor].firing_count += 1
         self.assertTrue(_is_quiesced(graph, state))
         self.assertEqual([token.value for token in state.outputs["output"]], outputs["output"])
-        self.assertEqual(find_merge_schedule(graph, fixture, outputs, state_limit=1)["status"], "state_limit")
+        self.assertEqual(find_merge_schedule(graph, fixture, outputs, state_limit=1)["strategy"], "serial_merge_tree")
         for invalid in ([2, 1, 3, 4], [1, 1, 3, 4], [1, 2, 3]):
             with self.subTest(invalid=invalid):
                 self.assertEqual(find_merge_schedule(graph, fixture, {"output": invalid})["status"], "unreachable")
+
+    def test_tree_replays_long_traces_with_buffers_and_preserves_each_source(self):
+        graph = lower_program(parse_program("""
+            fn trial(a: Stream<UInt<16>>, b: Stream<UInt<16>>, c: Stream<UInt<16>>) -> Stream<UInt<16>> {
+              let a2 = a |> buffer(depth=3)
+              let ab = merge(a2, b, policy=Fair)
+              merge(c, ab, policy=PriorityRight) |> buffer(depth=2)
+            }"""), entry="trial")
+        fixture = {name: list(range(start, start + 300)) for name, start in zip("abc", (0, 1000, 2000))}
+        output = fixture["c"] + fixture["b"] + fixture["a"]
+        witness = find_merge_schedule(graph, fixture, {"output": output}, state_limit=1)
+        self.assertEqual(witness["status"], "witness")
+        self.assertGreater(len(witness["firings"]), 4096)
+        output[-2:] = reversed(output[-2:])
+        self.assertEqual(find_merge_schedule(graph, fixture, {"output": output}, state_limit=1)["status"], "unreachable")
+
+    def test_ambiguous_equal_heads_can_require_the_other_producer(self):
+        graph = lower_program(parse_program("""
+            fn trial(a: Stream<UInt<8>>, b: Stream<UInt<8>>) -> Stream<UInt<8>> {
+              merge(a, b, policy=Fair)
+            }"""), entry="trial")
+        fixture = {"a": [1, 3], "b": [1, 2]}
+        output = {"output": [1, 2, 1, 3]}
+        self.assertEqual(find_merge_schedule(graph, fixture, output)["status"], "witness")
+        self.assertEqual(find_merge_schedule(graph, fixture, output, state_limit=1)["status"], "state_limit")
 
     def test_merged_counter_checks_responses_and_state_in_the_same_schedule(self):
         graph = lower_program(parse_program("""

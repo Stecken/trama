@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -31,12 +32,26 @@ def matched_programmable_results(build_dir: Path) -> dict[str, Any]:
                 profiles[profile] = {"energy_ratio_request_over_baseline":
                                      request["energy_pj_per_instruction"] / baseline["energy_pj_per_instruction"],
                                      "retirements": retired, "elapsed_ns": elapsed}
+    latency = pair.get("retirement_latency", {})
+    latency_profiles = {}
+    if routed and latency.get("passed") is True and latency.get("fixture") == "testcpu_latency.inputs.json":
+        for profile, run in latency.get("profiles", {}).items():
+            samples = run.get("retirement_latency_ns", {}).get("intervals", [])
+            if len(samples) == run.get("retirements") == 260 and all(x > 0 for x in samples) and (
+                sum(samples) == run.get("cycles", 0) * run.get("period_ns", 0)
+            ):
+                ordered = sorted(samples)
+                latency_profiles[profile] = {
+                    "retirements": len(samples), "p50_ns": ordered[math.ceil(len(samples) * .50) - 1],
+                    "p99_ns": ordered[math.ceil(len(samples) * .99) - 1], "max_ns": ordered[-1],
+                }
     return {
         "fpga_device": fpga.get("device"), "fpga_mapped_workload_passed": fpga.get("passed") is True,
         "fpga_seed_range_mhz": {n: [s["min_mhz"], s["max_mhz"]] for n, s in seeds.items()},
         "nangate45_both_routed": routed, "nangate45_mapped_workload_passed": sim.get("passed") is True,
         "standard_cell_area_um2": {n: row.get("standard_cell_area_um2") for n, row in layouts.items()},
         "profiles": profiles,
+        "retirement_latency": latency_profiles,
         "power_method": "Nangate45 typical Liberty, extracted SPEF and workload VCD",
     }
 
@@ -102,7 +117,7 @@ def build_testcpu_comparison(build_dir: Path) -> dict[str, Any]:
         "claim": {
             "functional_prototype_supported": valid["functional"],
             "better_than_current_methods_supported": all(valid.values()),
-            "reason": "functional RTL simulation and nonzero generic synthesis are supported, but no common-library timing/power reports exist and request-edge control is not yet delay-robust",
+            "reason": "Generic netlist counts and abstract activity cannot establish a physical advantage. The programmable study reports its common-library results separately. A superiority claim requires all evaluation-protocol guardrails and replication.",
         },
         "non_comparable_metrics": [
             "abstract TNet energy units versus RTL VCD toggles",
@@ -113,7 +128,7 @@ def build_testcpu_comparison(build_dir: Path) -> dict[str, Any]:
 
 
 def render_comparison_markdown(result: dict[str, Any]) -> str:
-    lines = ["# TRAMA versus synchronous baseline", "", f"Overall status: `{result['status']}`", "", "| Check | Result |", "|---|---:|"]
+    lines = ["# TRAMA versus synchronous baseline", "", f"Overall status: `{result['status']}`", "", "| Generic arithmetic fixture check | Result |", "|---|---:|"]
     lines.extend(f"| {name} | `{value}` |" for name, value in result["checks"].items())
     pair = result["matched_programmable"]
     if pair["fpga_mapped_workload_passed"] or pair["nangate45_both_routed"]:
@@ -129,6 +144,13 @@ def render_comparison_markdown(result: dict[str, Any]) -> str:
             for profile, sample in pair["profiles"].items():
                 lines.append(f"| {profile} | {sample['retirements']} | {sample['elapsed_ns']} | "
                              f"{sample['energy_ratio_request_over_baseline']:.4f} |")
+        if pair["retirement_latency"]:
+            lines.extend(["", "Both implementations use the same issue schedule in the 64-iteration loop.", "",
+                          "| Profile | Retirements | Median interval (ns) | p99 interval (ns) | Longest interval (ns) |",
+                          "|---|---:|---:|---:|---:|"])
+            for profile, sample in pair["retirement_latency"].items():
+                lines.append(f"| {profile} | {sample['retirements']} | {sample['p50_ns']} | "
+                             f"{sample['p99_ns']} | {sample['max_ns']} |")
     lines.extend(["", "## Claim boundary", "", result["claim"]["reason"], "", f"Functional prototype supported: `{result['claim']['functional_prototype_supported']}`  ", f"Better-than-current-methods supported: `{result['claim']['better_than_current_methods_supported']}`", "", "The abstract energy score is intentionally not divided by, ranked against, or converted into the synchronous VCD toggle count.", ""])
     return "\n".join(lines)
 

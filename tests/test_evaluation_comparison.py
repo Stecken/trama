@@ -50,6 +50,17 @@ class EvaluationComparisonTests(unittest.TestCase):
             self._write(path, evidence)
             self.assertEqual(matched_programmable_results(build)["profiles"], {})
 
+            intervals = [50] * 257 + [650] * 3
+            run = {"retirements": 260, "period_ns": 50, "cycles": sum(intervals) // 50,
+                   "retirement_latency_ns": {"intervals": intervals}}
+            pair["retirement_latency"] = {"passed": True, "fixture": "testcpu_latency.inputs.json",
+                                          "profiles": {"burst": run}}
+            self._write(path, evidence)
+            self.assertEqual(matched_programmable_results(build)["retirement_latency"]["burst"]["p99_ns"], 650)
+            intervals.pop()
+            self._write(path, evidence)
+            self.assertEqual(matched_programmable_results(build)["retirement_latency"], {})
+
     @staticmethod
     def _write(path: Path, value: dict[str, object]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

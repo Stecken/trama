@@ -227,6 +227,7 @@ def programmable_pair(root: Path) -> dict[str, Any]:
     return {"synthesis": variants, "yosys_version": read(area / "yosys-version.txt").strip(),
             "liberty_sha256": read(area / "liberty.sha256").split(" ")[0],
             "routed_simulation": validation, "power": power,
+            "retirement_latency": read_json(root / "program_pair_latency" / "report.json"),
             "period_sweep": {v: period_sweep(root / "measurements" / f"program_{v}" / "sweep") for v in variants}}
 
 

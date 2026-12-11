@@ -2,6 +2,7 @@
 """Compare both mapped programmable TestCPUs against the same reference trace."""
 import argparse
 import json
+import math
 import re
 import subprocess
 import sys
@@ -47,6 +48,7 @@ module program_pair_tb;
   reg [58:0] program_write_data=0;
   wire [120:0] request_state, baseline_state;
   string profile;
+  time previous_retirement;
 """]
     for variant in ("request", "baseline"):
         state = f"{variant}_state"
@@ -87,6 +89,7 @@ module program_pair_tb;
         load(boot)
         lines.append("    while (!request_state[120]) cycle(1);")
         load(program)
+        lines.append("    previous_retirement = $time;")
         lines.append('    if ($test$plusargs("capture")) begin $dumpfile("activity.vcd"); $dumpvars(1, request, baseline); end')
         redirects = 0
         cycles = 0
@@ -98,6 +101,8 @@ module program_pair_tb;
             lines.append(f"    if (request_state[119:112] !== 8'd{event['next_pc']} || "
                          f"request_state[111:96] !== 16'd{redirects} || "
                          f"request_state[95:0] !== 96'h{visible_trace[index]:024x}) $fatal(1, \"retirement {index}\");")
+            lines.append(f'    if ($test$plusargs("latency")) $display("RETIRE_NS {profile} {index} %0d", $time - previous_retirement);')
+            lines.append("    previous_retirement = $time;")
         lines.append('    if ($test$plusargs("capture")) $dumpoff;')
         regs = reference["registers"]
         expected = (regs["1"] << 64) | (regs["2"] << 32) | regs["3"]
@@ -112,13 +117,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--nangate", type=Path, help="OpenROAD work directory containing the final netlists")
+    parser.add_argument("--latency-workload", action="store_true",
+                        help="run the 64-iteration load/store loop and record every retirement interval")
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     report = out / "report.json"
     report.unlink(missing_ok=True)
     root = Path(__file__).resolve().parents[1]
-    fixture = json.loads((root / "examples/testcpu_mixed.inputs.json").read_text())
+    fixture_name = "testcpu_latency.inputs.json" if args.latency_workload else "testcpu_mixed.inputs.json"
+    fixture = json.loads((root / "examples" / fixture_name).read_text())
     period = 50 if args.nangate else 84
     (out / "tb.sv").write_text(bench(fixture, period), encoding="utf-8")
     if args.nangate:
@@ -145,22 +153,40 @@ def main() -> int:
     for profile in PROFILES if args.nangate else ("all",):
         directory = out / profile if args.nangate else out
         directory.mkdir(exist_ok=True)
-        arguments = [f"+profile={profile}", "+capture"] if args.nangate else []
+        arguments = [f"+profile={profile}"]
+        if args.latency_workload:
+            arguments.append("+latency")
+        elif args.nangate:
+            arguments.append("+capture")
         run = subprocess.run(["vvp", out / "pair.vvp", *arguments], cwd=directory, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True)
         (directory / "comparison.log").write_text(run.stdout, encoding="utf-8")
-        print(run.stdout, end="", flush=True)
+        print("\n".join(line for line in run.stdout.splitlines() if not line.startswith("RETIRE_NS ")), flush=True)
         if run.returncode:
             return 1
         for name, retired, cycles, clock in re.findall(
             r"(?m)^PROGRAM_PAIR_PASS (\w+) retirements=(\d+) cycles=(\d+) period_ns=(\d+)$", run.stdout
         ):
             observations[name] = {"retirements": int(retired), "cycles": int(cycles), "period_ns": int(clock)}
-        if args.nangate:
+            if args.latency_workload:
+                samples = [(int(index), int(ns)) for index, ns in re.findall(
+                    rf"(?m)^RETIRE_NS {name} (\d+) (\d+)$", run.stdout
+                )]
+                intervals = [ns for _, ns in samples]
+                if ([index for index, _ in samples] != list(range(int(retired))) or min(intervals, default=0) <= 0
+                        or sum(intervals) != int(cycles) * int(clock)):
+                    raise ValueError(f"{name}: retirement intervals do not cover the verified run")
+                ordered = sorted(intervals)
+                observations[name]["retirement_latency_ns"] = {
+                    "intervals": intervals, "p50": ordered[math.ceil(0.50 * len(ordered)) - 1],
+                    "p99": ordered[math.ceil(0.99 * len(ordered)) - 1], "max": ordered[-1],
+                }
+        if args.nangate and not args.latency_workload:
             with (directory / "activity.vcd").open("rb") as vcd, (directory / "activity_normalized.vcd").open("wb") as normalized:
                 subprocess.run([sys.executable, root / "scripts/normalize_vcd_time.py"], stdin=vcd, stdout=normalized, check=True)
-    passed = set(observations) == set(PROFILES) and all(o["retirements"] == 9 and o["period_ns"] == period for o in observations.values())
-    summary.update(passed=passed, profiles=observations)
+    retired = 260 if args.latency_workload else 9
+    passed = set(observations) == set(PROFILES) and all(o["retirements"] == retired and o["period_ns"] == period for o in observations.values())
+    summary.update(passed=passed, fixture=fixture_name, profiles=observations)
     report.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return 0 if passed else 1
 

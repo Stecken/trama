@@ -1793,7 +1793,7 @@ def _scalar_lambda_rtl(expression: str, channel: Channel, operators: Collection[
 
 
 def _map_rtl(node: Node, incoming: Channel, outgoing: Channel) -> str | None:
-    expression = str(node.metadata.get("function", ""))
+    expression = str(node.metadata.get("scalar_body", node.metadata.get("function", "")))
     if incoming.payload_type == outgoing.payload_type:
         if re.fullmatch(r"fn +([A-Za-z_]\w*)\s*=>\s*\1", expression):
             return f"{incoming.id}_data"

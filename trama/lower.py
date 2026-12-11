@@ -9,7 +9,7 @@ from .effects import validate_effects_and_services
 from .linearity import validate_linear_stream_usage
 from .model import Channel, FunctionDef, Graph, Node, Param, PortRef, Program
 from .parser_utils import parse_call, split_pipeline, split_top_level
-from .scalar_uint import PREDICATE_OPERATORS, parse_scalar_uint_operation
+from .scalar_uint import PREDICATE_OPERATORS, parse_scalar_uint_map, parse_scalar_uint_operation
 
 
 DEFAULT_PROTOCOL = "Bundled4Phase"
@@ -426,7 +426,10 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
             "Map",
             inputs=["in"],
             outputs=["out"],
-            metadata={"function": _compact_expr(function_ref), "semantics": "map.v0.1"},
+            metadata={
+                "function": _compact_expr(function_ref), "semantics": "map.v0.1",
+                **_named_scalar_map_body(builder, function_ref, current.payload_type),
+            },
         )
         builder.connect(current, node.id, "in")
         return Endpoint(node.id, "out", output_type)
@@ -684,6 +687,21 @@ def _lower_execute_alu(builder: GraphBuilder, current: Endpoint) -> Endpoint:
     )
     builder.connect(current, node.id, "in")
     return Endpoint(node.id, "out", "ExecResult")
+
+
+def _named_scalar_map_body(builder: GraphBuilder, name: str, input_type: str) -> dict[str, str]:
+    function = builder.program.functions.get(name)
+    if function is None or not function.is_pure or len(function.params) != 1:
+        return {}
+    param = function.params[0]
+    if param.type != input_type:
+        return {}
+    expression = _compact_expr(f"fn {param.name} => {function.body}")
+    if function.return_type == input_type and parse_scalar_uint_map(expression, input_type) is not None:
+        return {"scalar_body": expression}
+    if function.return_type == "Bool" and parse_scalar_uint_operation(expression, input_type, PREDICATE_OPERATORS):
+        return {"scalar_body": expression}
+    return {}
 
 
 def _infer_map_output(builder: GraphBuilder, function_ref: str, input_type: str) -> str:

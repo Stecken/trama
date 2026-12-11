@@ -740,6 +740,8 @@ def _fire_map(
 
     token = in_channel.pop()
     function_ref = str(node.metadata.get("function", ""))
+    if function_ref not in functions and "scalar_body" in node.metadata:
+        function_ref = str(node.metadata["scalar_body"])
     operation = None
     if incoming.payload_type == outgoing.payload_type and function_ref not in functions and type(token.value) is int:
         operation = parse_scalar_uint_map(function_ref, incoming.payload_type)

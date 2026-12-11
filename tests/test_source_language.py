@@ -37,6 +37,17 @@ class SourceLanguageTests(unittest.TestCase):
         self.assertTrue(result.quiesced)
         self.assertEqual(result.outputs, {"output": [1, 7, 253, 3]})
 
+    def test_named_scalar_map_uses_the_declared_body_or_supplied_function(self) -> None:
+        program = parse_source_program("""
+            fn flip(word: UInt<8>) -> UInt<8> pure { 255 - word }
+            fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> { input |> map(flip) }
+        """)
+        graph = lower_program(program.legacy_program, entry="trial")
+        fixture = {"input": [0, 128, 255]}
+        self.assertEqual(simulate_tnet(graph, fixture).outputs["output"], [255, 127, 0])
+        custom = simulate_tnet(graph, fixture, functions={"flip": lambda word: word})
+        self.assertEqual(custom.outputs["output"], fixture["input"])
+
     def test_parser_reads_type_and_function_declarations(self) -> None:
         program = parse_source_program(
             (SOURCE / "execute.trama").read_text(encoding="utf-8"),

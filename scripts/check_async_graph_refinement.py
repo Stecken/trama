@@ -104,6 +104,13 @@ def workloads(rng: random.Random):
         "        |> buffer(depth=2) |> map(fn x => x * x + 1)\n}\n"
     ), {"input": list(range(256))}
 
+    yield "named_scalar_maps", (
+        "fn adjust(word: UInt<8>) -> UInt<8> pure { (word * 3 + 1) ^ 128 }\n"
+        "fn high(word: UInt<8>) -> Bool pure { word >= 128 }\n"
+        "fn trial(input: Stream<UInt<8>>) -> Stream<Bool> {\n"
+        "  input |> map(adjust) |> buffer(depth=2) |> map(high)\n}\n"
+    ), {"input": list(range(256))}
+
 
 def main() -> int:
     results = []

@@ -13,4 +13,4 @@ class ResetRecoveryRTLTests(unittest.TestCase):
         self.assertGreaterEqual(tb.count("reset_n=0"), 2)
         self.assertIn("post-reset recovery", tb)
         self.assertIn("TESTCPU_RESET_RECOVERY_PASS", tb)
-        self.assertIn("metastability", (ROOT / "scripts" / "collect_reset_recovery.py").read_text(encoding="utf-8"))
+        self.assertIn("metastability", (ROOT / "scripts/rtl/collect_reset_recovery.py").read_text(encoding="utf-8"))

@@ -23,6 +23,10 @@ available:
 scoop install yosys iverilog
 ```
 
+Check the installed version with `yosys -V`. On Windows, Yosys 0.9 rejects
+the parameterized SystemVerilog size cast in the generated component library.
+Use the [pinned Docker toolchain](DOCKER_EDA.md) to reproduce the synthesis checks.
+
 On Ubuntu or WSL:
 
 ```sh

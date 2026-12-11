@@ -94,7 +94,7 @@ python3 -m trama examples/testcpu.trama \
   --require-hdl-sim \
   -o build/testcpu_hdl
 
-python3 scripts/check_async_graph_refinement.py
+python3 scripts/rtl/check_async_graph_refinement.py
 
 python3 -m trama examples/testcpu.trama \
   --asic-flow \
@@ -106,7 +106,7 @@ python3 -m trama examples/testcpu.trama \
   --formal-depth 10 \
   -o build/testcpu_formal
 
-python3 scripts/collect_artifact_summary.py
+python3 scripts/evaluation/collect_artifact_summary.py
 ```
 
 ## Expected Outputs

@@ -11,6 +11,21 @@ stability before acknowledgment, and has watchdogs in simulation time and
 wall-clock time. A regression changes a generated arithmetic operation and
 requires the checker to reject the resulting output trace.
 
+```mermaid
+sequenceDiagram
+    participant P as Producer
+    participant C as Consumer
+    P->>C: Present a word and raise req
+    Note over P,C: While ack is low, the producer holds the offer
+    C->>P: Accept the word and raise ack
+    P->>C: Lower req
+    C->>P: Lower ack
+```
+
+After both signals return low, the next word can use the channel. The
+physical implementation also has to satisfy the bundled-data timing
+contract so the payload is valid when the consumer accepts it.
+
 For a graph with a merge, the simulator's usual firing order supplies the
 first candidate trace. If the observed trace differs, the checker can search
 the TNet for a complete schedule. Each step fires one enabled
@@ -157,14 +172,14 @@ the same fixture at both RTL and netlist level.
 
 ## Executed evidence
 
-- `scripts/check_async_graph_refinement.py` generates reproducible graph and
+- `scripts/rtl/check_async_graph_refinement.py` generates reproducible graph and
   fixture cases. It requires both RTL and synthesized-netlist comparisons.
   It exercises independent inputs and reconvergent forks under all three
   merge policies, plus two adjacent merges. The compound and named scalar
   map cases each cover all 256 input words.
   The report and per-case transaction logs are in
   `build/async_graph_refinement`.
-- `scripts/run_transactional_async_rtl.sh` drives the elastic FIFO to capacity,
+- `scripts/rtl/run_transactional_async_rtl.sh` drives the elastic FIFO to capacity,
   verifies backpressure and order, checks reset with words pending, and tests
   skew between fork and rendezvous handshake phases and a late merge contender.
 - `formal/async_elastic_stage.sby` proves one empty-start stage's safety with
@@ -216,8 +231,8 @@ each input, in input order. The following checks use the top-level RTL emitted
 for each of the three policies.
 
 ```sh
-docker compose run --rm eda python3 scripts/check_async_graph_refinement.py
-docker compose run --rm eda python3 scripts/check_fork_merge_formal.py
+docker compose run --rm eda python3 scripts/rtl/check_async_graph_refinement.py
+docker compose run --rm eda python3 scripts/formal/check_fork_merge_formal.py
 ```
 
 The harness starts in reset, lets the producer and consumer stall independently

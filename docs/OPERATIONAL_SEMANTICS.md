@@ -137,5 +137,5 @@ firing. The result allows arbitrary choices among enabled firings and does not
 give a time bound. External sources, merge arbitration, variable-rate
 operators and physical timing need separate progress contracts.
 
-`python3 scripts/check_marked_progress.py` reproduces the positive seeded-ring
+`python3 scripts/formal/check_marked_progress.py` reproduces the positive seeded-ring
 certificate and the negative empty-ring witness in `build/marked_progress.json`.

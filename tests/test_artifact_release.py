@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.util
 import io
 import json
 import os
@@ -12,21 +11,12 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
+from scripts.evaluation.collect_artifact_summary import collect_summary, write_summary
 from trama import __version__
 from trama.cli import main
 
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def _load_summary_module():
-    path = ROOT / "scripts" / "collect_artifact_summary.py"
-    spec = importlib.util.spec_from_file_location("collect_artifact_summary", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("could not load collect_artifact_summary.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 class ArtifactReleaseTests(unittest.TestCase):
@@ -39,7 +29,6 @@ class ArtifactReleaseTests(unittest.TestCase):
             self.assertTrue(os.access(script, os.X_OK))
 
     def test_artifact_summary_script_parses_json_fixtures(self) -> None:
-        module = _load_summary_module()
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp)
             (build / "testcpu").mkdir(parents=True)
@@ -138,8 +127,8 @@ class ArtifactReleaseTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            summary = module.collect_summary(build)
-            json_path, md_path = module.write_summary(summary, build)
+            summary = collect_summary(build)
+            json_path, md_path = write_summary(summary, build)
 
             self.assertTrue(json_path.exists())
             self.assertTrue(md_path.exists())
@@ -200,10 +189,10 @@ class ArtifactReleaseTests(unittest.TestCase):
     def test_prepare_release_preserves_history_and_moves_unreleased_entries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for directory in ("scripts", "trama", "docs/releases"):
+            for directory in ("scripts/maintenance", "trama", "docs/releases"):
                 (root / directory).mkdir(parents=True)
             for script in ("prepare_release.py", "check_doc_links.py"):
-                shutil.copyfile(ROOT / "scripts" / script, root / "scripts" / script)
+                shutil.copyfile(ROOT / "scripts/maintenance" / script, root / "scripts/maintenance" / script)
             version = root / "trama/__init__.py"
             version.write_text('__version__ = "2.12.3"\n', encoding="utf-8")
             changelog = root / "CHANGELOG.md"
@@ -211,7 +200,7 @@ class ArtifactReleaseTests(unittest.TestCase):
             history = "## [2.12.3] — 2026-12-01\n\n- Previous release.\n"
             original = f"# Changelog\n\n## [Unreleased]\n\n{entries}\n\n{history}"
             changelog.write_text(original, encoding="utf-8")
-            command = [sys.executable, str(root / "scripts/prepare_release.py")]
+            command = [sys.executable, str(root / "scripts/maintenance/prepare_release.py")]
 
             for bump, expected in (("major", "3.0.0"), ("minor", "2.13.0"), ("patch", "2.12.4")):
                 preview = subprocess.check_output([*command, bump, "--dry-run"], text=True)

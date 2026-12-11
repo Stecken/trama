@@ -74,6 +74,18 @@ produces tokens atomically according to its node semantics, except `buffer`,
 which may either enqueue into internal storage or dequeue from storage to its
 output.
 
+```mermaid
+flowchart TD
+    scan["Start or resume a microstep"] --> drained{"Inputs and in-flight work drained?"}
+    drained -->|Yes| quiet["Quiesced"]
+    drained -->|No| limit{"Step budget exhausted?"}
+    limit -->|Yes| stop["Report step limit"]
+    limit -->|No| enabled{"Any enabled node in TNet order?"}
+    enabled -->|No| stuck["Stuck"]
+    enabled -->|Yes| fire["Fire the first enabled node and count one step"]
+    fire --> scan
+```
+
 The simulator supports the v0.3 node set:
 
 - `Input`

@@ -19,6 +19,7 @@ Run `trama doctor` to inspect the EDA tools available to your checkout.
 [Docker EDA](docs/tooling/DOCKER_EDA.md) describes the pinned environment.
 For compiler, RTL, or proof changes, run the TestCPU reproduction in that
 environment and include the relevant report paths in the pull request.
+The [scripts guide](scripts/README.md) lists the commands for individual stages.
 
 ```sh
 docker compose build eda

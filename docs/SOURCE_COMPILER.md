@@ -3,15 +3,14 @@
 The v1.7 source compiler adds a structured front end before the existing TNet
 lowering path.
 
-```text
-.trama source
-  -> source_parser.py
-  -> ast.py
-  -> source_types.py
-  -> legacy Program bridge
-  -> lower.py
-  -> TNet graph
-  -> reports, simulator, HDL, formal, synthesis, activity, energy
+```mermaid
+flowchart TD
+    src[".trama source"] --> parser["source_parser.py builds the AST"]
+    parser --> types["source_types.py checks the entry function"]
+    types --> bridge["Legacy Program representation"]
+    bridge --> lower["lower.py builds TNet"]
+    lower --> sim["Simulation, reports and activity"]
+    lower --> rtl["RTL, formal harnesses and synthesis inputs"]
 ```
 
 ## Modules

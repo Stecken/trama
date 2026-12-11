@@ -4,21 +4,34 @@ The `physical` Compose service pins OpenROAD Flow Scripts by image digest. It
 mounts the source tree read-only and writes to `build/openroad`. The `eda`
 service provides the pinned RTL and gate-level simulation tools.
 
+```mermaid
+flowchart TD
+    inputs["RTL, constraints and target library"] --> route["Synthesize, place and route"]
+    route --> gds["GDS layout"]
+    gds --> rules["DRC and platform-dependent LVS"]
+    route --> parasitics["Extracted parasitics"]
+    parasitics --> sta["Static timing analysis"]
+    route --> gates["Routed netlist"]
+    gates --> activity["Simulate workload and record VCD"]
+    activity --> power["Estimate power with Liberty and SPEF"]
+    parasitics --> power
+```
+
 Run from the repository root. The two CPU routes can take several minutes each.
 
 ```sh
 docker compose run --rm eda python3 -m trama compile examples/scalar_dataflow.trama --entry scalar_dataflow -o build/scalar_dataflow
 docker compose run --rm eda sby -f -d build/scalar_dataflow_formal formal/scalar_dataflow.sby
-docker compose run --rm physical bash /workspace/scripts/run_openroad_layouts.sh all
-docker compose run --rm physical bash /workspace/scripts/run_openroad_drc.sh
-docker compose run --rm physical bash /workspace/scripts/export_nangate_models.sh
-docker compose run --rm physical bash /workspace/scripts/run_openroad_measurements.sh timing
-docker compose run --rm eda bash scripts/run_scalar_routed_timing.sh
-docker compose run --rm eda bash scripts/run_asic_issue_activity.sh
-docker compose run --rm physical bash /workspace/scripts/run_openroad_measurements.sh power
-docker compose run --rm physical bash /workspace/scripts/run_openroad_measurements.sh sweep
-docker compose run --rm eda python3 scripts/collect_openroad_evidence.py
-docker compose run --rm eda python3 scripts/collect_reproduction_manifest.py
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_layouts.sh all
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_drc.sh
+docker compose run --rm physical bash /workspace/scripts/openroad/export_nangate_models.sh
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_measurements.sh timing
+docker compose run --rm eda bash scripts/openroad/run_scalar_routed_timing.sh
+docker compose run --rm eda bash scripts/openroad/run_asic_issue_activity.sh
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_measurements.sh power
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_measurements.sh sweep
+docker compose run --rm eda python3 scripts/openroad/collect_openroad_evidence.py
+docker compose run --rm eda python3 scripts/evaluation/collect_reproduction_manifest.py
 ```
 
 The layout runner also accepts `request`, `scalar`, `sky130`, or `pair`. Each
@@ -127,9 +140,9 @@ method measures variation at that temporal resolution.
 | Burst | 5,450 | 2.357 | 3.917 |
 
 ```sh
-docker compose run --rm eda python3 scripts/split_issue_activity.py
-docker compose run --rm physical bash /workspace/scripts/run_openroad_window_power.sh
-docker compose run --rm eda python3 scripts/collect_openroad_evidence.py
+docker compose run --rm eda python3 scripts/openroad/split_issue_activity.py
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_window_power.sh
+docker compose run --rm eda python3 scripts/openroad/collect_openroad_evidence.py
 ```
 
 ## Isolated asynchronous component area
@@ -138,9 +151,9 @@ Run the same Nangate45 mapping and floorplan for four FIFO capacities, both
 arbitration configurations, and the TestCPU branch-control logic.
 
 ```sh
-docker compose run --rm physical bash /workspace/scripts/run_openroad_async_components.sh
-docker compose run --rm physical bash /workspace/scripts/run_openroad_drc.sh elastic_depth_1 elastic_depth_2 elastic_depth_4 elastic_depth_8 transactional_merge_0 transactional_merge_1 testcpu_control_area
-docker compose run --rm eda python3 scripts/collect_openroad_evidence.py
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_async_components.sh
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_drc.sh elastic_depth_1 elastic_depth_2 elastic_depth_4 elastic_depth_8 transactional_merge_0 transactional_merge_1 testcpu_control_area
+docker compose run --rm eda python3 scripts/openroad/collect_openroad_evidence.py
 ```
 
 | Component | Standard-cell area (µm²) | Yosys wall time (s) | Independent DRC items |
@@ -174,10 +187,10 @@ uses the original floorplan for the four-depth area comparison.
 | Sky130HD, 160 × 160 µm, set/reset control | 2,426.08 | 0 | 0 | Extracted and schematic netlists match |
 
 ```sh
-docker compose run --rm physical bash /workspace/scripts/run_openroad_fifo_layouts.sh
-docker compose run --rm physical bash /workspace/scripts/export_nangate_models.sh
-docker compose run --rm eda python3 scripts/check_fifo_routed_timing.py
-docker compose run --rm eda python3 scripts/collect_openroad_evidence.py
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_fifo_layouts.sh
+docker compose run --rm physical bash /workspace/scripts/openroad/export_nangate_models.sh
+docker compose run --rm eda python3 scripts/openroad/check_fifo_routed_timing.py
+docker compose run --rm eda python3 scripts/openroad/collect_openroad_evidence.py
 ```
 
 The four `layouts` entries record route results, independent deck checks and
@@ -189,7 +202,7 @@ In the compact Nangate45 layout with inferred transparent latches, a blocked
 request can reach the latch data before its enable closes. The routed
 simulation observed the output change before the consumer acknowledged it.
 To reproduce the failing comparison, pass `elastic_depth_2_compact` to
-`scripts/check_fifo_routed_timing.py`.
+`scripts/openroad/check_fifo_routed_timing.py`.
 
 The ASIC option `-DTRAMA_ASIC_SR_CONTROL` selects cross-coupled NOR equations
 with separate set and clear conditions for the local request and acknowledgment.
@@ -223,9 +236,9 @@ variants and the complete generated stream pipeline are mapped using the
 same Nangate45 typical Liberty file and Yosys/ABC settings.
 
 ```sh
-docker compose run --rm eda python3 scripts/check_async_graph_refinement.py
-docker compose run --rm physical bash /workspace/scripts/measure_program_pair_area.sh
-docker compose run --rm eda python3 scripts/collect_openroad_evidence.py
+docker compose run --rm eda python3 scripts/rtl/check_async_graph_refinement.py
+docker compose run --rm physical bash /workspace/scripts/openroad/measure_program_pair_area.sh
+docker compose run --rm eda python3 scripts/openroad/collect_openroad_evidence.py
 ```
 
 The default reproduction already generates the merged-counter workload.
@@ -282,15 +295,15 @@ metastability, simultaneous-contender resolution time and other PVT corners
 remain unmeasured. The JSON reports record omitted sequential timing checks.
 
 ```sh
-docker compose run --rm physical bash /workspace/scripts/run_openroad_merge_layouts.sh
-docker compose run --rm physical bash /workspace/scripts/export_nangate_models.sh
-docker compose run --rm eda python3 scripts/check_merge_routed_contention.py --matched
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_merge_layouts.sh
+docker compose run --rm physical bash /workspace/scripts/openroad/export_nangate_models.sh
+docker compose run --rm eda python3 scripts/openroad/check_merge_routed_contention.py --matched
 ```
 
 The report is `build/openroad/measurements/merge_contention_matched.json`.
 To reproduce the original failures, run the isolated component flow, then
-`scripts/run_openroad_measurements.sh merge` in the physical service and
-`scripts/check_merge_routed_contention.py` in the EDA service. The checker
+`scripts/openroad/run_openroad_measurements.sh merge` in the physical service and
+`scripts/openroad/check_merge_routed_contention.py` in the EDA service. The checker
 returns a failing exit status for the original layouts.
 
 ## Matched programmable ASICs
@@ -306,15 +319,15 @@ gates the execution clock and the other uses an issue enable on state
 updates. This experiment compares those two implementations of the ISA.
 
 ```sh
-docker compose run --rm physical bash /workspace/scripts/run_openroad_program_pair.sh
-docker compose run --rm physical bash /workspace/scripts/run_openroad_drc.sh program_request program_baseline
-docker compose run --rm physical bash /workspace/scripts/export_nangate_models.sh
-docker compose run --rm eda python3 scripts/check_program_pair.py build/openroad/program_pair_sim --nangate build/openroad
-docker compose run --rm eda python3 scripts/check_program_pair.py build/openroad/program_pair_latency --nangate build/openroad --latency-workload
-docker compose run --rm physical bash /workspace/scripts/measure_program_pair_power.sh
-docker compose run --rm physical bash /workspace/scripts/run_openroad_measurements.sh program_sweep
-docker compose run --rm eda python3 scripts/collect_openroad_evidence.py
-docker compose run --rm eda python3 scripts/compare_testcpu.py
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_program_pair.sh
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_drc.sh program_request program_baseline
+docker compose run --rm physical bash /workspace/scripts/openroad/export_nangate_models.sh
+docker compose run --rm eda python3 scripts/rtl/check_program_pair.py build/openroad/program_pair_sim --nangate build/openroad
+docker compose run --rm eda python3 scripts/rtl/check_program_pair.py build/openroad/program_pair_latency --nangate build/openroad --latency-workload
+docker compose run --rm physical bash /workspace/scripts/openroad/measure_program_pair_power.sh
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_measurements.sh program_sweep
+docker compose run --rm eda python3 scripts/openroad/collect_openroad_evidence.py
+docker compose run --rm eda python3 scripts/evaluation/compare_testcpu.py
 ```
 
 Before capturing activity, the testbench initializes every program word,

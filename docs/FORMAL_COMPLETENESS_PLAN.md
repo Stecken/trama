@@ -53,7 +53,7 @@ rising edge, including stalls. The proof includes the invariant that x0 is
 always zero after reset. Cover traces reach a nonzero store followed by a
 stall and resumed issue, a dependent load and branch that skips a store,
 and the end of a 256-instruction image. Use
-`bash scripts/run_testcpu_program_formal.sh` inside the EDA container for
+`bash scripts/formal/run_testcpu_program_formal.sh` inside the EDA container for
 the instruction-step core and the two programmable issue variants.
 
 The same ISA proof checks the wrapper that gates the execution clock. Its
@@ -75,7 +75,7 @@ skips a `Store`, and an extra request after halt. A separate cover reaches PC
 256 by falling through from address 255 in a full program.
 
 ```sh
-docker compose run --rm eda bash scripts/run_testcpu_program_formal.sh
+docker compose run --rm eda bash scripts/formal/run_testcpu_program_formal.sh
 ```
 
 The reproduction manifest records the two `PASS` markers and the witness VCD.
@@ -105,7 +105,7 @@ removes its token from the pipeline. A later fetch of the same PC has a fresh
 ID. The simulator also checks the architectural PC and sequence at commit and
 requires the authorized committed ID for register and memory writeback.
 
-`scripts/check_testcpu_commit_induction.py` calls those production transition
+`scripts/formal/check_testcpu_commit_induction.py` calls those production transition
 methods. Its invariant relates the live IDs, last fetched ID, last committed
 ID, and an arbitrary watched ID. A watched ID that has been canceled cannot
 be live. A committed head equals the last committed ID, and every uncommitted
@@ -125,7 +125,7 @@ single-issue simulator with one prefetch slot. ISA equivalence between TNet
 and RTL for arbitrary programs remains a separate obligation.
 
 ```sh
-python3 scripts/check_testcpu_commit_induction.py
+python3 scripts/formal/check_testcpu_commit_induction.py
 ```
 
 The reproduction publishes `build/testcpu_tnet_commit_proof.json`.

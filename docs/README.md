@@ -5,6 +5,15 @@ compiler. The [claims matrix](CLAIMS_MATRIX.md) gives the current evidence
 boundary. Documents titled with an older version describe that version of the
 prototype.
 
+## Illustrated guides
+
+| Question | Diagram |
+| --- | --- |
+| What does a source file produce? | [Compilation flow](figures/compilation_flow.md) |
+| Who owns each token and who can write state? | [Token and resource discipline](figures/token_resource_discipline.md) |
+| Where does a TestCPU instruction commit? | [TestCPU pipeline](figures/testcpu_pipeline.md) |
+| How do simulation, synthesis and proof relate? | [Validation paths](figures/validation_stack.md) |
+
 ## Language and compiler
 
 - [Specification](../SPEC.md)
@@ -34,10 +43,12 @@ prototype.
 - [Artifact reproduction](ARTIFACT_EVALUATION.md), [OpenROAD layouts](tooling/OPENROAD_EDA.md),
   and [benchmark protocol](EVALUATION_PROTOCOL.md)
 - [Benchmark suite](BENCHMARK_SUITE.md), [activity and energy](ACTIVITY_AND_ENERGY_EVALUATION.md),
-  and [paper draft](PAPER_DRAFT.md) ([Português](PAPER_PT.md))
+  and [TestCPU paper draft](PAPER_DRAFT.md)
+- [Resource-language paper](RESOURCE_LANGUAGE_PAPER.md) — the original language design, case studies and evaluation
 
 ## Project maintenance
 
 - [Contributing](../CONTRIBUTING.md)
+- [Repository scripts by task](../scripts/README.md)
 - [Release workflow](RELEASING.md) and [changelog](../CHANGELOG.md)
 - [Release notes for 2.12.0](releases/v2.12.0.md)

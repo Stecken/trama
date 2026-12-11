@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.evaluation.collect_artifact_summary import collect_summary
 from trama.cli import main
 from trama.graph_invariants import check_graph_invariants
 from trama.lower import lower_program
@@ -216,15 +217,6 @@ class GraphInvariantTests(unittest.TestCase):
         self.assertIn("ARCH_STATE_WRITE_CONSTRAINTS", _failed_check_ids(result))
 
     def test_artifact_summary_includes_graph_invariants(self) -> None:
-        import importlib.util
-
-        path = ROOT / "scripts" / "collect_artifact_summary.py"
-        spec = importlib.util.spec_from_file_location("collect_artifact_summary", path)
-        self.assertIsNotNone(spec)
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp)
             (build / "testcpu").mkdir(parents=True)
@@ -238,7 +230,7 @@ class GraphInvariantTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            summary = module.collect_summary(build)
+            summary = collect_summary(build)
 
         self.assertEqual(summary["graph_invariants"]["status"], "passed")
         self.assertEqual(summary["graph_invariants"]["failed_checks"], 0)

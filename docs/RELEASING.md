@@ -4,6 +4,17 @@ The project version is set in `trama/__init__.py` and is read by both the
 CLI and the package builder. Keep that value, the changelog heading, and the
 intended `vX.Y.Z` tag aligned.
 
+```mermaid
+flowchart TD
+    changes["Unreleased changelog entries"] --> prepare["Prepare the next version on a branch"]
+    prepare --> merge["Review and merge the version PR into main"]
+    merge --> run["Run Release artifacts on main with create_draft enabled"]
+    run --> build["Test and build the wheel and source archive"]
+    build --> tag["Create or verify the tag at the tested commit"]
+    tag --> draft["Upload packages and checksums to a draft"]
+    draft --> publish["Review and publish on GitHub"]
+```
+
 ## Prepare the next version
 
 Record the user-facing changes under `Unreleased` in [CHANGELOG.md](../CHANGELOG.md).
@@ -11,7 +22,7 @@ On a branch for the version update, run the preparation command with `patch`,
 `minor`, or `major`. Use `--dry-run` to preview the resulting version.
 
 ```sh
-python scripts/prepare_release.py patch
+python scripts/maintenance/prepare_release.py patch
 ```
 
 The command updates the package version, moves the unreleased entries into
@@ -29,7 +40,7 @@ python -m unittest discover -s tests
 docker compose build eda
 docker compose run --rm eda bash scripts/reproduce_testcpu.sh
 python -m pip install build twine
-python scripts/build_release.py
+python scripts/maintenance/build_release.py
 ```
 
 The builder writes a wheel, a source archive, and `SHA256SUMS` under

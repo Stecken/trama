@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.parse_yosys_stats import parse_stats
+from scripts.rtl.parse_yosys_stats import parse_stats
 from trama.cli import main
 from trama.synchronous_baseline import emit_synchronous_testcpu_rtl, emit_synchronous_testcpu_tb
 

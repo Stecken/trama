@@ -1,6 +1,6 @@
 # Benchmark, breakdown, and sensitivity suite
 
-`python3 scripts/run_benchmark_suite.py` writes
+`python3 scripts/evaluation/run_benchmark_suite.py` writes
 `build/benchmark_suite.json`. The suite deterministically generates five public
 TestCPU workloads: dense arithmetic, sparse arithmetic, burst memory,
 branch/flush-heavy control, and a mixed burst. Every case is checked against

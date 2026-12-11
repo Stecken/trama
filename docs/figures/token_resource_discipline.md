@@ -1,29 +1,16 @@
-# Token And Resource Discipline Diagram
+# Token ownership and architectural writes
 
-```text
-Plain token
-    |
-    +--> map/filter/buffer/join/merge/fork/drop
-    |
-    +--> speculative(value)
-            |
-            v
-       Speculative<T>
-            |
-            v
-       commit_in_order
-            |
-            v
-       Committed<T>
-            |
-            v
-       RegFile.write
-
-Rules:
-
-- implicit fanout is rejected
-- implicit discard is rejected
-- implicit many-to-one merge is rejected
-- RegFile write requires Committed<T>
-- TestCPU x0 is fixed zero
+```mermaid
+flowchart LR
+    input["One input token"] --> fork["Explicit fork"]
+    fork --> a["Copy A"]
+    fork --> b["Copy B"]
+    a --> drop["Explicit drop"]
+    b --> map["Pure computation"]
+    map --> spec["Speculative result"]
+    spec --> commit["commit_in_order"]
+    commit --> value["Committed result"]
+    value --> write["RegFile.write"]
 ```
+
+Each edge has one consumer. In this example the fork accounts for two copies, the drop consumes one copy and the remaining result crosses the commit boundary before a register write. Multiple producers require an explicit merge policy. TestCPU also keeps x0 fixed at zero. See [linear token discipline](../LINEAR_TOKEN_DISCIPLINE.md) and [effects and services](../EFFECTS_AND_SERVICES.md).

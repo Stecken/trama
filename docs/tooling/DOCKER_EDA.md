@@ -58,8 +58,8 @@ preserve them. Each profile retires nine instructions. Dense takes 9 cycles,
 sparse takes 72 and burst takes 33.
 
 ```sh
-docker compose run --rm eda bash scripts/run_program_pair_ecp5.sh
-docker compose run --rm eda python3 scripts/sweep_program_pair_ecp5.py
+docker compose run --rm eda bash scripts/fpga/run_program_pair_ecp5.sh
+docker compose run --rm eda python3 scripts/fpga/sweep_program_pair_ecp5.py
 ```
 
 All ten placements met the 12 MHz constraint on ECP5-85K CABGA381 speed

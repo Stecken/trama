@@ -9,7 +9,7 @@ from .effects import validate_effects_and_services
 from .linearity import validate_linear_stream_usage
 from .model import Channel, FunctionDef, Graph, Node, Param, PortRef, Program
 from .parser_utils import parse_call, split_pipeline, split_top_level
-from .scalar_uint import PREDICATE_OPERATORS, parse_scalar_uint_map, parse_scalar_uint_operation
+from .scalar_uint import parse_scalar_uint_map, parse_scalar_uint_predicate
 
 
 DEFAULT_PROTOCOL = "Bundled4Phase"
@@ -245,7 +245,8 @@ def _lower_statement(
         source = _lower_expression(builder, args[0], env)
         node = builder.add_node(
             "Route", inputs=["in"], outputs=["true", "false"],
-            metadata={"semantics": "route.v1.0", "predicate": _compact_expr(args[1])},
+            metadata={"semantics": "route.v1.0", "predicate": _compact_expr(args[1]),
+                      **_named_scalar_map_body(builder, args[1].strip(), source.payload_type)},
         )
         builder.connect(source, node.id, "in")
         env[left_name] = Endpoint(node.id, "true", source.payload_type)
@@ -442,6 +443,7 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
             outputs=["out"],
             metadata={
                 "predicate": _compact_expr(predicate),
+                **_named_scalar_map_body(builder, predicate.strip(), current.payload_type),
                 "discard": "explicit",
                 "semantics": "filter.v0.1",
             },
@@ -699,7 +701,7 @@ def _named_scalar_map_body(builder: GraphBuilder, name: str, input_type: str) ->
     expression = _compact_expr(f"fn {param.name} => {function.body}")
     if function.return_type == input_type and parse_scalar_uint_map(expression, input_type) is not None:
         return {"scalar_body": expression}
-    if function.return_type == "Bool" and parse_scalar_uint_operation(expression, input_type, PREDICATE_OPERATORS):
+    if function.return_type == "Bool" and parse_scalar_uint_predicate(expression, input_type):
         return {"scalar_body": expression}
     return {}
 
@@ -715,7 +717,7 @@ def _infer_map_output(builder: GraphBuilder, function_ref: str, input_type: str)
         if callee in builder.program.functions:
             return builder.program.functions[callee].return_type
 
-    if parse_scalar_uint_operation(function_ref, input_type, PREDICATE_OPERATORS) is not None:
+    if parse_scalar_uint_predicate(function_ref, input_type) is not None:
         return "Bool"
     return input_type
 

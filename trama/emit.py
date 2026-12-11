@@ -4,7 +4,6 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Collection
 from dataclasses import asdict, replace
 
 from .analysis import AnalysisReport
@@ -20,10 +19,9 @@ from .effects import counter_call_chains
 from .obligations import list_obligations_for_node
 from .parser_utils import split_top_level
 from .scalar_uint import (
-    PREDICATE_OPERATORS,
     ScalarUIntPairOperation,
     parse_scalar_uint_map,
-    parse_scalar_uint_operation,
+    parse_scalar_uint_predicate,
     parse_scalar_uint_pair_operation,
 )
 from .semantics import ObligationSpec, semantics_for_node, semantics_for_node_all
@@ -1347,7 +1345,7 @@ def rtl_unsupported_nodes(graph: Graph) -> list[str]:
             if _map_rtl(node, inputs[0], outputs[0]) is not None:
                 continue
         if node.kind in {"Filter", "Route"} and len(inputs) == 1 and outputs:
-            if _scalar_lambda_rtl(str(node.metadata.get("predicate", "")), inputs[0], PREDICATE_OPERATORS):
+            if _predicate_rtl(node, inputs[0]):
                 continue
         if node.kind == "Delay" and len(inputs) == len(outputs) == 1:
             if _rtl_initial_literal(graph, node, outputs[0]) is not None:
@@ -1616,7 +1614,7 @@ def _emit_component_instance(
     if component == "async_filter_shell" and len(input_channels) == 1 and len(output_channels) == 1:
         width = _channel_width(graph, input_channels[0])
         incoming, outgoing = input_channels[0], output_channels[0]
-        predicate = _scalar_lambda_rtl(str(node.metadata.get("predicate", "")), incoming, PREDICATE_OPERATORS)
+        predicate = _predicate_rtl(node, incoming)
         if predicate is not None and incoming.payload_type == outgoing.payload_type:
             selected = f"{instance_name}_pass"
             return lines + [
@@ -1766,7 +1764,7 @@ def _emit_route(graph: Graph, node: Node) -> list[str]:
     if len(inputs) != 1 or outputs.keys() != {"true", "false"}:
         return []
     channel = inputs[0]
-    predicate = _scalar_lambda_rtl(str(node.metadata.get("predicate", "")), channel, PREDICATE_OPERATORS)
+    predicate = _predicate_rtl(node, channel)
     if predicate is None:
         return []
     selected = f"{_sv_ident(node.id)}_true"
@@ -1781,11 +1779,12 @@ def _emit_route(graph: Graph, node: Node) -> list[str]:
     ]
 
 
-def _scalar_lambda_rtl(expression: str, channel: Channel, operators: Collection[str]) -> str | None:
-    operation = parse_scalar_uint_operation(expression, channel.payload_type, operators)
+def _predicate_rtl(node: Node, channel: Channel) -> str | None:
+    expression = str(node.metadata.get("scalar_body", node.metadata.get("predicate", node.metadata.get("function", ""))))
+    operation = parse_scalar_uint_predicate(expression, channel.payload_type)
     if operation is None:
         return None
-    return f"{channel.id}_data {operation.operator} {operation.width}'d{operation.literal}"
+    return operation.systemverilog(f"{channel.id}_data")
 
 
 def _map_rtl(node: Node, incoming: Channel, outgoing: Channel) -> str | None:
@@ -1797,7 +1796,7 @@ def _map_rtl(node: Node, incoming: Channel, outgoing: Channel) -> str | None:
         if operation is not None:
             return operation.systemverilog(f"{incoming.id}_data")
     if outgoing.payload_type == "Bool":
-        return _scalar_lambda_rtl(expression, incoming, PREDICATE_OPERATORS)
+        return _predicate_rtl(node, incoming)
     return None
 
 

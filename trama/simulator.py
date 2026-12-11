@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 from .diagnostics import TramaError
 from .model import Channel, Graph, Node
-from .scalar_uint import parse_scalar_uint_map, parse_scalar_uint_pair_operation
+from .scalar_uint import parse_scalar_uint_map, parse_scalar_uint_pair_operation, parse_scalar_uint_predicate
 from .reference import (
     ReferenceError,
     decode_instruction,
@@ -745,6 +745,8 @@ def _fire_map(
     operation = None
     if incoming.payload_type == outgoing.payload_type and function_ref not in functions and type(token.value) is int:
         operation = parse_scalar_uint_map(function_ref, incoming.payload_type)
+    elif outgoing.payload_type == "Bool" and function_ref not in functions and type(token.value) is int:
+        operation = parse_scalar_uint_predicate(function_ref, incoming.payload_type)
     value = operation.map_value(token.value) if operation is not None else _eval_map(function_ref, token.value, functions)
     out_channel.push(_new_token(state, value))
     return True
@@ -798,8 +800,7 @@ def _fire_filter(
         return False
 
     token = in_channel.queue[0]
-    predicate_ref = str(node.metadata.get("predicate", ""))
-    keep = _eval_predicate(predicate_ref, token.value, predicates)
+    keep = _eval_predicate(node, token.value, predicates, _input_channels(graph, node)[0].payload_type)
     if keep and not out_channel.can_push():
         return False
 
@@ -910,7 +911,7 @@ def _fire_route(graph: Graph, state: SimulationState, node: Node, predicates: Fu
     if not in_channel.can_pop():
         return False
     token = in_channel.queue[0]
-    port = "true" if _eval_predicate(str(node.metadata.get("predicate")), token.value, predicates) else "false"
+    port = "true" if _eval_predicate(node, token.value, predicates, inputs[0].payload_type) else "false"
     output = _channel_for_source_port(graph, state, node, port)
     if output is None or not output.can_push():
         return False
@@ -1104,12 +1105,18 @@ def _eval_map(
 
 
 def _eval_predicate(
-    predicate_ref: str,
+    node: Node,
     value: Any,
     predicates: FunctionRegistry,
+    payload_type: str,
 ) -> bool:
+    predicate_ref = str(node.metadata.get("predicate", ""))
     if predicate_ref in predicates:
         return bool(predicates[predicate_ref](value))
+    predicate_ref = str(node.metadata.get("scalar_body", predicate_ref))
+    operation = parse_scalar_uint_predicate(predicate_ref, payload_type)
+    if operation is not None and type(value) is int:
+        return operation.map_value(value)
     if predicate_ref == "fn e => classify(e) != Drop":
         return _builtin_classify(value) != "Drop"
     if predicate_ref.startswith("fn "):

@@ -124,6 +124,15 @@ def workloads(rng: random.Random):
         "  input |> map(adjust) |> buffer(depth=2) |> map(high)\n}\n"
     ), {"input": list(range(256))}
 
+    yield "modular_predicates", (
+        "fn wraps(x: UInt<8>) -> Bool pure { x + 25 < x }\n"
+        "fn selected(x: UInt<8>) -> Bool pure { (x & 3) != ((x + 4) & 1) }\n"
+        "fn trial(input: Stream<UInt<8>>) -> Stream<Bool> {\n"
+        "  let (yes, no) = route(input, wraps)\n"
+        "  drop(no)\n"
+        "  yes |> filter(selected) |> map(fn x => (x + 1) * 3 < (x ^ 128))\n}\n"
+    ), {"input": list(range(256))}
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compare generated RTL and Yosys netlists with TNet")

@@ -48,6 +48,20 @@ class SourceLanguageTests(unittest.TestCase):
         custom = simulate_tnet(graph, fixture, functions={"flip": lambda word: word})
         self.assertEqual(custom.outputs["output"], fixture["input"])
 
+    def test_modular_predicates_on_both_sides_of_a_comparison(self) -> None:
+        source = parse_source_program("""
+            fn wraps(x: UInt<8>) -> Bool pure { x + 25 < x }
+            fn trial(input: Stream<UInt<8>>) -> Stream<Bool> {
+                input |> filter(wraps) |> map(fn x => (x + 1) * 3 < (x ^ 128))
+            }
+        """)
+        graph = lower_program(source.legacy_program, entry="trial")
+        fixture = {"input": list(range(256))}
+        expected = [((x + 1) * 3) % 256 < (x ^ 128) for x in range(231, 256)]
+        self.assertEqual(simulate_tnet(graph, fixture, max_steps=3000).outputs["output"], expected)
+        override = simulate_tnet(graph, fixture, predicates={"wraps": lambda x: x == 0}, max_steps=3000)
+        self.assertEqual(override.outputs["output"], [True])
+
     def test_parser_reads_type_and_function_declarations(self) -> None:
         program = parse_source_program(
             (SOURCE / "execute.trama").read_text(encoding="utf-8"),

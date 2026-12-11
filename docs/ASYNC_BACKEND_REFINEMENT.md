@@ -53,7 +53,10 @@ transaction is accepted.
    every supported operator preserves equality modulo the declared width.
    A direct `map(name)` can use the body of a declared unary pure function on
    `UInt<W>` with the same-width arithmetic result or a supported comparison
-   returning `Bool`. Named maps keep their declared name in TNet metadata.
+   returning `Bool`. Either side of a comparison may be an unsigned arithmetic
+   expression. Both operands wrap to the declared width before comparison in
+   `map`, `filter` and `route`. A named pure predicate can also drive the last
+   two operators. Named calls keep their declared name in TNet metadata.
 2. A fork sends one copy to each arm. Its acknowledgment advances once both
    consumers have advanced. It returns low once both acknowledge signals are
    low. A rendezvous raises request after all input words are present and

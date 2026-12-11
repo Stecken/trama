@@ -5,7 +5,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Collection
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from .analysis import AnalysisReport
 from .components import (
@@ -1683,8 +1683,20 @@ def _emit_component_instance(
         width = _channel_width(graph, output_channels[0])
         policy = node.metadata.get("policy")
         parameters = f"#(.WIDTH({width}), .PREFER_RIGHT(1'b{int(policy == 'PriorityRight')}), .FAIR(1'b{int(policy == 'Fair')}))"
-        in0, in1 = input_channels
-        out = output_channels[0]
+        # The producer-side merge owns a shared merge-to-merge channel FIFO.
+        merge_ids = {actor.id for actor in graph.nodes if actor.kind == "Merge"}
+        buffered_inputs = []
+        for channel in input_channels:
+            if channel.source.node in merge_ids:
+                buffered_inputs.append(channel)
+            else:
+                internal = replace(channel, id=f"{instance_name}_{channel.target.port}")
+                lines.extend(_merge_fifo_lines(width, channel, internal, at_input=True))
+                buffered_inputs.append(internal)
+        in0, in1 = buffered_inputs
+        outgoing = output_channels[0]
+        out = replace(outgoing, id=f"{instance_name}_out")
+        lines.extend(_merge_fifo_lines(width, outgoing, out, at_input=False))
         lines.extend(
             [
                 f"  {component} {parameters} {instance_name} (",
@@ -1707,6 +1719,20 @@ def _emit_component_instance(
     lines.append(f"  // component emission skipped for malformed {node.kind} node.")
     lines.append("")
     return lines
+
+
+def _merge_fifo_lines(
+    width: int, edge: Channel, internal: Channel, *, at_input: bool,
+) -> list[str]:
+    incoming, outgoing = (edge, internal) if at_input else (internal, edge)
+    return [
+        f"  wire [{width - 1}:0] {internal.id}_data;",
+        f"  wire {internal.id}_req, {internal.id}_ack;",
+        f"  async_elastic_buffer #(.WIDTH({width}), .DEPTH({edge.capacity})) {edge.id}_fifo (",
+        "    .reset_n(reset_n),",
+        *_single_input_output_ports(incoming, outgoing),
+        "  );",
+    ]
 
 
 def _rtl_initial_literal(graph: Graph, node: Node, channel: Channel) -> str | None:

@@ -55,6 +55,20 @@ class AsyncComponentLibraryTests(unittest.TestCase):
         self.assertIn("TRAMA_COMPONENT_INSTANCE: merge_0_inst", top)
         self.assertIn("async_merge2_transactional", top)
 
+    def test_adjacent_merges_share_one_fifo_per_channel_at_declared_depth(self) -> None:
+        graph = lower_program(parse_program("""
+            fn trial(a: Stream<UInt<8>>, b: Stream<UInt<8>>, c: Stream<UInt<8>>) -> Stream<UInt<8>> {
+              let ab = merge(a, b, policy=Fair)
+              merge(ab, c, policy=PriorityRight)
+            }
+        """), entry="trial")
+        for depth, channel in enumerate(graph.channels, start=1):
+            channel.capacity = depth
+        top = emit_systemverilog(graph)
+        self.assertEqual(top.count("async_elastic_buffer #"), len(graph.channels))
+        for channel in graph.channels:
+            self.assertEqual(top.count(f".DEPTH({channel.capacity})) {channel.id}_fifo ("), 1)
+
     def test_report_lists_component_instances(self) -> None:
         graph = compile_example("merge.trama", entry="merge_example")
         report = emit_report(graph, analyze_graph(graph))

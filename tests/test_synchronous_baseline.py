@@ -1,18 +1,35 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from scripts.parse_yosys_stats import parse_stats
 from trama.cli import main
+from trama.synchronous_baseline import emit_synchronous_testcpu_rtl, emit_synchronous_testcpu_tb
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class SynchronousBaselineTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("iverilog") and shutil.which("vvp"), "Icarus required")
+    def test_full_image_falls_through_to_pc_256_with_zero_initialized_memory(self) -> None:
+        fixture = {"instrs": [{"op": "Nop"}] * 254 + [
+            {"op": "Load", "rd": 1, "base": 0, "offset": 8},
+            {"op": "AddImm", "rd": 2, "rs1": 1, "imm": 17},
+        ]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "core.sv").write_text(emit_synchronous_testcpu_rtl(fixture), encoding="utf-8")
+            (path / "tb.sv").write_text(emit_synchronous_testcpu_tb(fixture), encoding="utf-8")
+            subprocess.run(["iverilog", "-g2012", "-o", "run.vvp", "core.sv", "tb.sv"], cwd=path, check=True)
+            run = subprocess.run(["vvp", "run.vvp"], cwd=path, check=True, capture_output=True, text=True, timeout=30)
+            self.assertIn("SYNC_BASELINE_PASS", run.stdout)
+
     def test_synthesis_stats_support_current_and_legacy_yosys_formats(self) -> None:
         for stats in (
             "  12 wires\n  32 wire bits\n  3 cells\n  3 $_DFFE_PP_\n",

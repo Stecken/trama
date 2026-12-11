@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .testcpu_reference import execute_testcpu_fixture_state, normalize_testcpu_instruction
+from .testcpu_reference import execute_testcpu_fixture_state, normalize_testcpu_instruction, parse_testcpu_fixture_state
 from .toolchain import runtime_metadata
 
 
@@ -48,6 +48,7 @@ SYNC_OPCODES = {
 
 def emit_synchronous_testcpu_rtl(fixture: dict[str, Any]) -> str:
     program = [normalize_testcpu_instruction(item) for item in fixture.get("instrs", [])]
+    pc_width = max(8, len(program).bit_length())
     rom_lines: list[str] = []
     for index, instr in enumerate(program):
         op = str(instr.get("op"))
@@ -57,9 +58,9 @@ def emit_synchronous_testcpu_rtl(fixture: dict[str, Any]) -> str:
         rs2 = instr.get("rs2", instr.get("rs", 0))
         imm = instr.get("imm", instr.get("offset", 0))
         rom_lines.append(
-            f"      8'd{index}: begin instr_op=4'd{SYNC_OPCODES[op]}; instr_rd=5'd{int(instr.get('rd', 0))}; "
+            f"      {pc_width}'d{index}: begin instr_op=4'd{SYNC_OPCODES[op]}; instr_rd=5'd{int(instr.get('rd', 0))}; "
             f"instr_rs1=5'd{int(rs1)}; instr_rs2=5'd{int(rs2)}; "
-            f"instr_imm=32'h{int(imm) & 0xFFFFFFFF:08x}; instr_target=8'd{int(instr.get('target', 0))}; end"
+            f"instr_imm=32'h{int(imm) & 0xFFFFFFFF:08x}; instr_target={pc_width}'d{int(instr.get('target', 0))}; end"
         )
     rom = "\n".join(rom_lines)
     return f"""// Generated synchronous single-issue comparison baseline for TestCPU.
@@ -74,11 +75,11 @@ module trama_sync_testcpu(
   logic [3:0] instr_op;
   logic [4:0] instr_rd, instr_rs1, instr_rs2;
   logic [31:0] instr_imm;
-  logic [7:0] instr_target;
-  logic [7:0] pc;
+  logic [{pc_width - 1}:0] instr_target;
+  logic [{pc_width - 1}:0] pc;
   logic running;
   integer i;
-  localparam [7:0] PROGRAM_LEN = 8'd{len(program)};
+  localparam [{pc_width - 1}:0] PROGRAM_LEN = {pc_width}'d{len(program)};
   assign debug_r1=regs[1]; assign debug_r2=regs[2]; assign debug_r3=regs[3];
   assign debug_r4=regs[4]; assign debug_r5=regs[5]; assign debug_r6=regs[6]; assign debug_r7=regs[7];
   always_comb begin
@@ -124,7 +125,7 @@ endmodule
 
 def emit_synchronous_testcpu_tb(fixture: dict[str, Any]) -> str:
     reference = execute_testcpu_fixture_state(fixture)
-    program = [normalize_testcpu_instruction(item) for item in fixture.get("instrs", [])]
+    _, initial_regs, initial_mem = parse_testcpu_fixture_state(fixture)
     lines = [
         "module tb_trama_sync_testcpu;",
         "logic clk=0, reset_n=0, start=0; logic done; logic [31:0] cycles; logic [31:0] r1,r2,r3,r4,r5,r6,r7;",
@@ -132,9 +133,7 @@ def emit_synchronous_testcpu_tb(fixture: dict[str, Any]) -> str:
         "always #5 clk=~clk;",
         'initial begin $dumpfile("sync_baseline.vcd"); $dumpvars(0,tb_trama_sync_testcpu); repeat(2) @(negedge clk); reset_n=1;',
     ]
-    services = fixture.get("services", {})
-    initial_regs = ((services.get("regs0") or {}).get("registers") or {})
-    initial_mem = ((services.get("mem0") or {}).get("memory", (services.get("mem0") or {}).get("words", {})) or {})
+    lines.append("for (integer i=0; i<256; i=i+1) dut.dmem[i]=0;")
     for reg, value in sorted(initial_regs.items(), key=lambda item: int(item[0])):
         lines.append(f"dut.regs[{int(reg)}]=32'h{int(value) & 0xFFFFFFFF:08x};")
     for address, value in sorted(initial_mem.items(), key=lambda item: int(item[0])):
@@ -146,7 +145,9 @@ def emit_synchronous_testcpu_tb(fixture: dict[str, Any]) -> str:
         lines.append(f"if (dut.dmem[{int(address) >> 2}] !== 32'h{int(value) & 0xFFFFFFFF:08x}) $fatal(1, \"mem[{address}]\");")
     lines.extend([
         f"if (cycles !== 32'd{int(reference['steps'])}) $fatal(1, \"cycles\");",
+        f"if (dut.pc !== {int(reference['final_pc'])}) $fatal(1, \"final PC\");",
         '$display("SYNC_BASELINE_PASS"); $finish; end',
+        f'initial begin repeat ({int(reference["steps"]) + 10}) @(posedge clk); $fatal(1, "baseline watchdog expired"); end',
         "endmodule",
         "",
     ])

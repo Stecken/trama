@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Generated merge channels now use their declared FIFO capacities, fixing a
+  handshake deadlock when a fork drives both inputs. RTL and synthesized
+  trace comparisons can report a replayable TNet merge schedule.
+- The compiler supports named pure scalar maps. The generated direct
+  fork/merge has an exhaustive digital order and drain check for every policy.
+- The 32-bit two-slot FIFO passed layout DRC on compact Nangate45 and
+  Sky130HD floorplans and LVS on Sky130HD.
+
 - The asynchronous backend synthesizes compound arithmetic and bitwise
   expressions in unsigned `map` operators with fixed-width results.
 - A version preparation command updates the changelog and release notes, and

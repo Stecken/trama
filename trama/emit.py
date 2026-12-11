@@ -937,6 +937,14 @@ def emit_report(graph: Graph, report: AnalysisReport) -> str:
     lines.extend(["", "Checks:"])
     lines.append(f"  boundedness: {report.boundedness_status}")
     lines.append(f"  deadlock structural check: {report.structural_deadlock_status}")
+    for join in report.join_rates:
+        lines.append(f"  {join['node']} input cardinality: {join['status']}")
+    if report.simulation is not None and report.simulation.stuck:
+        queues = report.simulation.remaining_channel_queues
+        for join in report.join_rates:
+            lanes = {c.target.port: len(queues.get(c.id, [])) for c in graph.channels if c.target.node == join["node"]}
+            if lanes and min(lanes.values()) == 0 and max(lanes.values()) > 0:
+                lines.append(f"  stuck fixture: {join['node']} cannot fire with input occupancies {lanes}")
 
     if report.notes:
         lines.extend(["", "Notes:"])

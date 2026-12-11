@@ -1,11 +1,17 @@
 set orfs /OpenROAD-flow-scripts/flow
 set liberty $orfs/platforms/nangate45/lib/NangateOpenCellLibrary_typical.lib
+if {[info exists ::env(TRAMA_LIBERTY)]} {
+    set liberty $::env(TRAMA_LIBERTY)
+}
 set results $::env(TRAMA_RESULTS)
 set report $::env(TRAMA_REPORT)
 
 read_liberty $liberty
 read_db $results/6_final.odb
 set sdc $results/6_final.sdc
+if {[info exists ::env(TRAMA_SIGNOFF_SDC)]} {
+    set sdc $::env(TRAMA_SIGNOFF_SDC)
+}
 if {[info exists ::env(TRAMA_PERIOD_NS)]} {
     set period $::env(TRAMA_PERIOD_NS)
     if {![string is double -strict $period] || $period <= 0} {
@@ -37,6 +43,17 @@ if {[info exists ::env(TRAMA_PERIOD_NS)]} {
     read_vcd -scope $scope $::env(TRAMA_ACTIVITY)
     report_activity_annotation > $report/activity_annotation.txt
     report_power -digits 9 > $report/power.txt
+} elseif {[info exists ::env(TRAMA_PC_TIMING)]} {
+    set pcs [get_ports -quiet {debug_pc[*]}]
+    if {[llength $pcs] != 8} { error "expected eight observable programmable PC bits" }
+    foreach port $pcs {
+        set name [get_full_name $port]
+        if {![regexp {^debug_pc\[([0-7])\]$} $name _ bit]} { error "unexpected PC port $name" }
+        foreach delay {min max} {
+            report_checks -from [all_registers -output_pins] -to $port -path_delay $delay \
+                -format json > "$report/pc_${bit}_${delay}.json"
+        }
+    }
 } elseif {[info exists ::env(TRAMA_SDF_ONLY)]} {
     write_sdf $report/routed.sdf
 } elseif {[info exists ::env(TRAMA_BUNDLED)]} {

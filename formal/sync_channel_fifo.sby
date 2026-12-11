@@ -1,0 +1,22 @@
+[tasks]
+prove_one proof
+prove_three proof depth_three
+cover_three trace depth_three
+
+[options]
+proof: mode prove
+trace: mode cover
+trace: depth 18
+
+[engines]
+proof: abc pdr
+trace: smtbmc boolector
+
+[script]
+read -formal -sv sync_channel_fifo.sv sync_channel_fifo_formal.sv
+depth_three: chparam -set DEPTH 3 sync_channel_fifo_formal
+prep -top sync_channel_fifo_formal
+
+[files]
+trama/rtl/sync_channel_fifo.sv
+formal/sync_channel_fifo_formal.sv

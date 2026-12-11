@@ -9,13 +9,13 @@ from .effects import validate_effects_and_services
 from .linearity import validate_linear_stream_usage
 from .model import Channel, FunctionDef, Graph, Node, Param, PortRef, Program
 from .parser_utils import parse_call, split_pipeline, split_top_level
+from .resource_types import SERVICE_TYPES, is_identity, resource_kinds
 from .scalar_uint import parse_scalar_uint_map, parse_scalar_uint_predicate
 
 
 DEFAULT_PROTOCOL = "Bundled4Phase"
 MERGE_POLICIES = {"PriorityLeft", "PriorityRight", "Fair"}
 RESERVED_MERGE_POLICIES = {"RoundRobin"}
-SERVICE_TYPES = {"Counter", "RegFile", "MemoryService"}
 
 
 @dataclass
@@ -111,8 +111,15 @@ def lower_program(program: Program, entry: str | None = None) -> Graph:
         raise LoweringError(f"entry function {function.name} must return a Stream")
 
     builder = GraphBuilder(program, function)
+    for param in [*stream_params, Param("output", function.return_type)]:
+        if resource_kinds(stream_payload(param.type), program.types) & SERVICE_TYPES:
+            raise LoweringError("service handles are parameters and cannot travel in a stream")
     inputs = _create_input_nodes(builder, stream_params)
     current = _lower_body(builder, function.body, inputs)
+    declared = stream_payload(function.return_type)
+    same_payload = re.sub(r"\s+", "", declared) == re.sub(r"\s+", "", current.payload_type)
+    if not same_payload and (resource_kinds(current.payload_type, program.types) or resource_kinds(declared, program.types)):
+        raise LoweringError("entry return type changes a protected payload")
 
     output_node = builder.add_node(
         "Output",
@@ -239,7 +246,7 @@ def _lower_statement(
     )
     if route_match:
         left_name, right_name, args_text = route_match.groups()
-        args = split_top_level(args_text, ",")
+        args = split_top_level(args_text, ",", type_arguments=False)
         if len(args) != 2:
             raise LoweringError("route expects one stream and one predicate")
         source = _lower_expression(builder, args[0], env)
@@ -274,6 +281,8 @@ def _lower_fork(
     env: dict[str, Endpoint],
 ) -> tuple[Endpoint, Endpoint]:
     source = _lower_expression(builder, source_expr, env)
+    if resource_kinds(source.payload_type, builder.program.types):
+        raise LoweringError("fork requires a copyable payload")
     node = builder.add_node(
         "Fork",
         inputs=["in"],
@@ -399,8 +408,13 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
         raise LoweringError(f"unsupported pipeline step: {step}")
 
     name, args = call
+    protected = resource_kinds(current.payload_type, builder.program.types)
+    if protected and name in {"delay", "scan", "feedback", "reduce", "iterate"}:
+        raise LoweringError(f"{name} cannot create or update a protected payload")
     if name == "map":
         function_ref = args[0] if args else "<missing>"
+        if protected and not is_identity(function_ref):
+            raise LoweringError("pure map cannot convert a protected payload")
         if _contains_service_call(function_ref):
             raise LoweringError(
                 "service call inside pure map is forbidden; use map_effect for effects"
@@ -423,6 +437,8 @@ def _lower_step(builder: GraphBuilder, current: Endpoint, step: str) -> Endpoint
         output_type = _infer_map_output(builder, function_ref, current.payload_type)
         if is_effect_type(output_type):
             raise LoweringError("Effect<T> cannot be treated as a plain T; use map_effect")
+        if not protected and resource_kinds(output_type, builder.program.types):
+            raise LoweringError("pure map cannot manufacture a protected payload")
         node = builder.add_node(
             "Map",
             inputs=["in"],
@@ -692,17 +708,29 @@ def _lower_execute_alu(builder: GraphBuilder, current: Endpoint) -> Endpoint:
 
 
 def _named_scalar_map_body(builder: GraphBuilder, name: str, input_type: str) -> dict[str, str]:
-    function = builder.program.functions.get(name)
-    if function is None or not function.is_pure or len(function.params) != 1:
-        return {}
-    param = function.params[0]
-    if param.type != input_type:
-        return {}
-    expression = _compact_expr(f"fn {param.name} => {function.body}")
-    if function.return_type == input_type and parse_scalar_uint_map(expression, input_type) is not None:
-        return {"scalar_body": expression}
-    if function.return_type == "Bool" and parse_scalar_uint_predicate(expression, input_type):
-        return {"scalar_body": expression}
+    # Follow typed unary forwarding calls without expanding arbitrary source text.
+    forwarded = re.fullmatch(r"fn\s+(\w+)\s*=>\s*(\w+)\s*\(\s*\1\s*\)", name.strip())
+    name = forwarded[2] if forwarded else name
+    seen = set()
+    result_type = None
+    while name not in seen:
+        seen.add(name)
+        function = builder.program.functions.get(name)
+        if function is None or not function.is_pure or len(function.params) != 1:
+            break
+        param = function.params[0]
+        if param.type != input_type or (result_type is not None and result_type != function.return_type):
+            break
+        result_type = function.return_type
+        expression = _compact_expr(f"fn {param.name} => {function.body}")
+        if result_type == input_type and parse_scalar_uint_map(expression, input_type) is not None:
+            return {"scalar_body": expression}
+        if result_type == "Bool" and parse_scalar_uint_predicate(expression, input_type):
+            return {"scalar_body": expression}
+        call = parse_call(function.body.strip())
+        if not call or call[1] != [param.name]:
+            break
+        name = call[0]
     return {}
 
 
@@ -743,7 +771,7 @@ def _parse_effect_service_call(
         )
 
     param_name, service_id, method, args_text = match.groups()
-    args = split_top_level(args_text, ",")
+    args = split_top_level(args_text, ",", type_arguments=False)
     if service_id not in builder.service_instances:
         raise LoweringError(
             f"service_call uses undeclared service {service_id!r}"
@@ -759,6 +787,8 @@ def _parse_effect_service_call(
     }
 
     if service_type == "Counter" and method == "inc":
+        if input_type != "UInt<32>":
+            raise LoweringError("counter.inc requires a UInt<32> delta")
         if args != [param_name]:
             raise LoweringError("counter.inc expects exactly the input token as its delta")
         return (
@@ -835,6 +865,8 @@ def _parse_effect_service_call(
         if len(args) != 1:
             raise LoweringError("mem0.read expects exactly one address")
         address_metadata = _parse_memory_address_arg(args[0], param_name)
+        if address_metadata["address_source"] == "token" and input_type != "UInt<32>":
+            raise LoweringError("memory address token must be UInt<32>")
         return (
             common
             | {

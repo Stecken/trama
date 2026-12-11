@@ -47,6 +47,9 @@ class ScalarUIntMap:
     def systemverilog(self, signal: str) -> str:
         return _render_term(self.term, self.width, {self.parameter: signal})
 
+    def chp(self, signal: str) -> str:
+        return _render_term(self.term, self.width, {self.parameter: signal}, chp=True)
+
 
 def _unsigned_lambda(expression: str, payload_type: str) -> tuple[int, str, ast.expr] | None:
     type_match = re.fullmatch(r"UInt<([1-9][0-9]*)>", payload_type)
@@ -127,12 +130,15 @@ def _evaluate_term(term: UIntTerm, values: Mapping[str, int], mask: int) -> int:
     return values[term] if isinstance(term, str) else term
 
 
-def _render_term(term: UIntTerm, width: int, signals: Mapping[str, str]) -> str:
+def _render_term(term: UIntTerm, width: int, signals: Mapping[str, str], *, chp: bool = False) -> str:
     if isinstance(term, UIntBinaryExpression):
-        left = _render_term(term.left, width, signals)
-        right = _render_term(term.right, width, signals)
-        return f"({left} {term.operator} {right})"
-    return signals[term] if isinstance(term, str) else f"{width}'d{term}"
+        left = _render_term(term.left, width, signals, chp=chp)
+        right = _render_term(term.right, width, signals, chp=chp)
+        body = f"({left} {term.operator} {right})"
+        return f"int({body},{width})" if chp else body
+    if isinstance(term, str):
+        return signals[term]
+    return str(term) if chp else f"{width}'d{term}"
 
 
 @dataclass(frozen=True)
@@ -148,6 +154,9 @@ class ScalarUIntPairOperation:
 
     def systemverilog(self, state: str, value: str) -> str:
         return _render_term(self.term, self.width, {self.state_name: state, self.value_name: value})
+
+    def chp(self, state: str, value: str) -> str:
+        return _render_term(self.term, self.width, {self.state_name: state, self.value_name: value}, chp=True)
 
 
 def parse_scalar_uint_pair_operation(expression: str, payload_type: str) -> ScalarUIntPairOperation | None:

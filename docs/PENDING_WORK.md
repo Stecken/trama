@@ -17,6 +17,14 @@ Of the previous nine open items, EVAL-01, EVAL-05 and EVAL-06 met their criteria
 
 Compiler tests, formal proofs, simulation and layout checks run without a board. An FPGA can validate the FPGA implementation. Calibrating the Nangate45 energy estimates requires a reference compatible with the modeled circuit and technology.
 
+### Evidence added after the design review
+
+- **COMP-02.** A SAT checker proves the settled port relation of a supported stateless UInt pipeline against its complete TNet truth table, before and after synthesis. Independent merge trees with identical input heads now use an exact prefix-state relation within a stated search budget. The accepted assignment replays through the TNet actors. General networks with reconvergent forks and shared effects still need composition rules. [Refinement argument](ASYNC_BACKEND_REFINEMENT.md#compositional-argument)
+- **COMP-03.** The asynchronous backend lowers chains of forwarding unary UInt helpers. Clocked ready/valid RTL and ACT implement the same linear map/filter/buffer/scan fragment. The ACT behavioral model and the synthesized production rules deliver the expected output words. The production-rule simulator reports internal interference and unstable transitions that still require investigation. [Backend comparison](STREAM_BACKENDS.md)
+- **PHY-02 and PHY-05.** A fast-cell corner exposed a request path that missed its 5 ns target. A guardbanded scalar layout passes the same timing constraints across three Sky130HD libraries, plus independent DRC and LVS. Transistor-level arbitration and the programmable CPU antenna violations remain open. [Post-route results](tooling/OPENROAD_EDA.md#three-sky130hd-cell-corners)
+- **EVAL-03.** Extracted clock-to-PC timing covers eight outputs on both programmable CPUs. Workload-dependent physical latency distributions, sustainable throughput and peak power remain open. [PC visibility](tooling/OPENROAD_EDA.md#routed-programmable-pc-visibility)
+- **EVAL-02.** The routed energy estimates still need an independent physical reference. Neither the new clocked pipeline nor the ACT CHP comparison supplies a power measurement.
+
 ## How to read the catalog
 
 P0 items block a central claim or reliable reproduction. P1 items support a scientific evaluation. P2 items extend scope. **Code** covers missing behavior or tooling, **Proof** covers the argument for the stated domain, **Experiment** requires measurement against a reference, and **Documentation** specifies assumptions, limits or procedures.

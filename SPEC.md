@@ -4,6 +4,11 @@ Typed Resource Asynchronous Mesh Architecture
 
 Status: initial research and prototype specification
 
+The [implemented semantics](docs/SEMANTICS.md) define the current core and
+its evidence categories. The compiler uses TNet directly. TIR and THIR below
+describe the target design. The [stream backend comparison](docs/STREAM_BACKENDS.md)
+shows the supported clocked and ACT experiments.
+
 TRAMA is a functional, resource-oriented language that compiles typed dataflow
 programs into formally constrained asynchronous hardware networks. It is not a
 traditional HDL. A TRAMA programmer describes computation, streams, resources,

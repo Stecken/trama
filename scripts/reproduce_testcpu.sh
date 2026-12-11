@@ -33,9 +33,13 @@ run_step() {
 
 run_step "unit tests" python3 -m unittest discover -s tests
 run_step "compileall" python3 -m compileall -q trama
+run_step "clocked stream RTL and netlist traces under backpressure" python3 scripts/rtl/check_stream_backends.py sync
+run_step "clocked FIFO safety and reachability" sby -f --prefix build/sync_fifo formal/sync_channel_fifo.sby
+run_step "stateless TNet to RTL and netlist port relation" python3 scripts/formal/check_scalar_stream_relation.py
 
 run_step "TestCPU simulation" \
   python3 -m trama examples/testcpu.trama \
+    --prove-commit-order \
     --simulate examples/testcpu.inputs.json \
     -o build/testcpu
 

@@ -1,0 +1,8 @@
+fn increment(x: UInt<8>) -> UInt<8> pure { x + 1 }
+fn advance(x: UInt<8>) -> UInt<8> pure { increment(x) }
+fn clocked_stream(input: Stream<UInt<8>>) -> Stream<UInt<8>> {
+  input |> map(fn word => advance(word))
+        |> filter(fn word => word != 0)
+        |> buffer(depth = 3)
+        |> scan(init = 251, fn = fn (state, word) => state + word)
+}

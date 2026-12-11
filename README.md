@@ -9,6 +9,9 @@ flowchart TD
     source["TRAMA source"] --> tnet["Type-check and lower to TNet"]
     tnet --> sim["Simulate tokens and service state"]
     tnet --> rtl["Generate SystemVerilog"]
+    tnet --> act["Generate ACT CHP for supported linear streams"]
+    act --> prs["Synthesize bundled-data production rules"]
+    prs --> compare
     rtl --> dut["Simulate RTL or a Yosys netlist"]
     sim --> compare["Compare accepted output transactions"]
     dut --> compare
@@ -77,6 +80,8 @@ and the [OpenROAD workflow](docs/tooling/OPENROAD_EDA.md).
 | --- | --- |
 | [Documentation index](docs/README.md) | Language, model, hardware backend, and tool guides |
 | [Specification](SPEC.md) | Architectural goals and semantic conventions |
+| [Implemented semantics](docs/SEMANTICS.md) | Which values can be copied, when a join can block, and how to read a proof result |
+| [Alternative stream backends](docs/STREAM_BACKENDS.md) | Compile one unsigned stream pipeline to asynchronous RTL, clocked RTL and ACT CHP |
 | [Asynchronous backend](docs/ASYNC_BACKEND_REFINEMENT.md) | Implemented operator cases and their verification scope |
 | [Matched programmable CPUs](docs/tooling/OPENROAD_EDA.md#matched-programmable-asics) | Routed ASIC area, timing and workload energy estimates for both issue mechanisms |
 | [Claims matrix](docs/CLAIMS_MATRIX.md) | Evidence required for correctness, timing, energy, and silicon claims |

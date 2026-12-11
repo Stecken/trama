@@ -46,12 +46,18 @@ if [[ "$target" == all || "$target" == sweep || "$target" == program_sweep ]]; t
   periods=(50 35 30 29 28 25 20 15 12 10 8 7 6)
   if [[ "$target" == program_sweep ]]; then
     prefix=program
-    periods=(50 35 30 29 28 25 20 16 12 10 8 7 6 5)
+    periods=(50 35 30 29 28 25 20 16 12 10 9 8.55 8.5 8 7 6 5)
     case "${2:-both}" in
       both) ;;
       request|baseline) variants=("$2") ;;
       *) echo 'expected request, baseline or both' >&2; exit 2 ;;
     esac
+    if (( $# > 2 )); then
+      periods=("${@:3}")
+      for period in "${periods[@]}"; do
+        [[ "$period" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo 'expected numeric periods in ns' >&2; exit 2; }
+      done
+    fi
   fi
   for variant in "${variants[@]}"; do
     report="$work/measurements/${prefix}_$variant/sweep"

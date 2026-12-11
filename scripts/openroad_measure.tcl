@@ -30,7 +30,11 @@ if {[info exists ::env(TRAMA_PERIOD_NS)]} {
     report_worst_slack -max > $report/period_${period}_setup.txt
     report_worst_slack -min > $report/period_${period}_hold.txt
 } elseif {[info exists ::env(TRAMA_ACTIVITY)]} {
-    read_vcd -scope tb_asic_issue/dut $::env(TRAMA_ACTIVITY)
+    set scope tb_asic_issue/dut
+    if {[info exists ::env(TRAMA_ACTIVITY_SCOPE)]} {
+        set scope $::env(TRAMA_ACTIVITY_SCOPE)
+    }
+    read_vcd -scope $scope $::env(TRAMA_ACTIVITY)
     report_activity_annotation > $report/activity_annotation.txt
     report_power -digits 9 > $report/power.txt
 } elseif {[info exists ::env(TRAMA_SDF_ONLY)]} {

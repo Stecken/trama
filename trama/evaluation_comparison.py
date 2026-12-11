@@ -7,6 +7,40 @@ from typing import Any
 from .activity import parse_vcd_activity
 
 
+def matched_programmable_results(build_dir: Path) -> dict[str, Any]:
+    fpga = _read_json(build_dir / "program_pair_ecp5/report.json")
+    seeds = _read_json(build_dir / "program_pair_ecp5/seed_sweep.json")
+    physical = _read_json(build_dir / "openroad/evidence.json")
+    pair = physical.get("matched_program_pair", {})
+    names = ("request", "baseline")
+    layouts = {n: physical.get("layouts", {}).get(f"program_{n}", {}) for n in names}
+    routed = all(row.get("platform") == "nangate45" and row.get("status") == "routed" for row in layouts.values())
+    sim = pair.get("routed_simulation", {})
+    profiles = {}
+    if routed and sim.get("passed") is True:
+        for profile, sample in pair.get("power", {}).items():
+            request, baseline = (sample.get(name, {}) for name in names)
+            if not all(r.get("status") == "estimated" and r.get("energy_pj_per_instruction", 0) > 0
+                       for r in (request, baseline)):
+                continue
+            workload = sim.get("profiles", {}).get(profile, {})
+            retired = workload.get("retirements", 0)
+            elapsed = workload.get("cycles", 0) * workload.get("period_ns", 0)
+            if retired > 0 and elapsed > 0 and all(r.get("instructions") == retired and r.get("elapsed_ns") == elapsed
+                                                    for r in (request, baseline)):
+                profiles[profile] = {"energy_ratio_request_over_baseline":
+                                     request["energy_pj_per_instruction"] / baseline["energy_pj_per_instruction"],
+                                     "retirements": retired, "elapsed_ns": elapsed}
+    return {
+        "fpga_device": fpga.get("device"), "fpga_mapped_workload_passed": fpga.get("passed") is True,
+        "fpga_seed_range_mhz": {n: [s["min_mhz"], s["max_mhz"]] for n, s in seeds.items()},
+        "nangate45_both_routed": routed, "nangate45_mapped_workload_passed": sim.get("passed") is True,
+        "standard_cell_area_um2": {n: row.get("standard_cell_area_um2") for n, row in layouts.items()},
+        "profiles": profiles,
+        "power_method": "Nangate45 typical Liberty, extracted SPEF and workload VCD",
+    }
+
+
 def build_testcpu_comparison(build_dir: Path) -> dict[str, Any]:
     simulation = _read_json(build_dir / "testcpu" / "simulation.json")
     activity = _read_json(build_dir / "testcpu_energy" / "activity.json")
@@ -47,6 +81,7 @@ def build_testcpu_comparison(build_dir: Path) -> dict[str, Any]:
         },
         "checks": checks,
         "metric_validity": valid,
+        "matched_programmable": matched_programmable_results(build_dir),
         "trama": {
             "instruction_count": instruction_count,
             "abstract_tnet_steps": activity.get("total_node_firings"),
@@ -80,6 +115,20 @@ def build_testcpu_comparison(build_dir: Path) -> dict[str, Any]:
 def render_comparison_markdown(result: dict[str, Any]) -> str:
     lines = ["# TRAMA versus synchronous baseline", "", f"Overall status: `{result['status']}`", "", "| Check | Result |", "|---|---:|"]
     lines.extend(f"| {name} | `{value}` |" for name, value in result["checks"].items())
+    pair = result["matched_programmable"]
+    if pair["fpga_mapped_workload_passed"] or pair["nangate45_both_routed"]:
+        lines.extend(["", "## Matched programmable CPUs", "",
+                      f"ECP5 mapped workload passed: `{pair['fpga_mapped_workload_passed']}`. "
+                      f"Nangate45 routed workload passed: `{pair['nangate45_mapped_workload_passed']}`.", ""])
+        if pair["nangate45_both_routed"]:
+            lines.extend(["| Implementation | Routed standard-cell area (µm²) |", "|---|---:|"])
+            lines.extend(f"| {name} | {area} |" for name, area in pair["standard_cell_area_um2"].items())
+        if pair["profiles"]:
+            lines.extend(["", "| Profile | Retirements | Duration (ns) | Estimated energy ratio (request/synchronous) |",
+                          "|---|---:|---:|---:|"])
+            for profile, sample in pair["profiles"].items():
+                lines.append(f"| {profile} | {sample['retirements']} | {sample['elapsed_ns']} | "
+                             f"{sample['energy_ratio_request_over_baseline']:.4f} |")
     lines.extend(["", "## Claim boundary", "", result["claim"]["reason"], "", f"Functional prototype supported: `{result['claim']['functional_prototype_supported']}`  ", f"Better-than-current-methods supported: `{result['claim']['better_than_current_methods_supported']}`", "", "The abstract energy score is intentionally not divided by, ranked against, or converted into the synchronous VCD toggle count.", ""])
     return "\n".join(lines)
 

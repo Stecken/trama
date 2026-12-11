@@ -13,7 +13,7 @@ requires the checker to reject the resulting output trace.
 
 For a graph with a merge, the simulator's usual firing order supplies the
 first candidate trace. If the observed trace differs, the checker can search
-the pure-dataflow TNet for a complete schedule. Each step fires one enabled
+the TNet for a complete schedule. Each step fires one enabled
 actor by the simulator's own rules, including queue capacities, atomic forks,
 and the declared merge policy. An output must extend the observed prefix at
 that port. A witness consumes every fixture input, empties the queues and actor
@@ -22,7 +22,10 @@ record the witness as an ordered list of actor IDs. Exhausting all possible
 schedules rejects the trace. Reaching the 4,096-state search limit leaves the
 comparison incomplete and causes required validation to fail. This comparison
 uses payload order at each port and abstracts the relative timing of external
-inputs. Alternate schedules involving service state are outside the search.
+inputs. The search supports explicit `Counter.inc` services and requires the
+same complete schedule to reproduce both the payloads and every final counter
+value, including wraparound. Register files and memory services use the
+separate TestCPU checks.
 
 The TestCPU request-stream driver packs the fixture instructions in original
 order. It observes acknowledgments, all 32 registers, and all 256 aligned

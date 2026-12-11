@@ -99,18 +99,18 @@ def compare_fixture_trace(
         return result | {"merge_schedule": {"status": "simulator_order"}}
     if fixture is None or not supports_schedule_search(graph):
         return result | {"match": None, "reason": "alternate merge schedule was not checked"}
-    if any(d["observable"] not in {"outputs", "produced_output_counts"} for d in differences):
+    if any(d["observable"] not in {"outputs", "produced_output_counts", "final_service_state"} for d in differences):
         return result
     outputs = hdl["outputs"]
     if hdl["produced_output_counts"] != {port: len(words) for port, words in outputs.items()}:
         return result
-    schedule = find_merge_schedule(graph, fixture, outputs)
+    schedule = find_merge_schedule(graph, fixture, outputs, final_services=hdl.get("final_service_state"))
     result["merge_schedule"] = schedule
     if schedule["status"] == "witness":
         return result | {"match": True, "differences": []}
     if schedule["status"] == "state_limit":
         return result | {"match": None, "reason": "TNet merge schedule search reached its state limit"}
-    return result | {"reason": "no complete TNet schedule produces the observed outputs"}
+    return result | {"reason": "no complete TNet schedule produces the observed outputs and service state"}
 
 
 def run_hdl_equivalence(

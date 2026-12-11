@@ -31,6 +31,20 @@ class MergeScheduleTests(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 self.assertEqual(find_merge_schedule(graph, fixture, {"output": invalid})["status"], "unreachable")
 
+    def test_merged_counter_checks_responses_and_state_in_the_same_schedule(self):
+        graph = lower_program(parse_program("""
+            fn trial(a: Stream<UInt<32>>, b: Stream<UInt<32>>, count: Counter) -> Stream<UInt<32>> {
+              merge(a, b, policy=PriorityLeft) |> map_effect(fn x => count.inc(x))
+            }"""), entry="trial")
+        fixture = {"a": [1], "b": [9], "services": {"count": {"initial": 0xffffffff}}}
+        reference = normalize_tnet_observables(simulate_tnet(graph, fixture))
+        other = {"output": [8, 9]} if reference["outputs"]["output"][0] == 0 else {"output": [0, 9]}
+        observed = reference | {"outputs": other}
+        self.assertEqual(compare_fixture_trace(graph, fixture, reference, observed)["merge_schedule"]["status"], "witness")
+        corrupted = observed | {"final_service_state": {"count": 8}}
+        self.assertFalse(compare_fixture_trace(graph, fixture, reference, corrupted)["match"])
+        self.assertFalse(compare_fixture_trace(graph, fixture, reference, observed | {"outputs": {"output": [1, 9]}})["match"])
+
     def test_atomic_fork_and_channel_capacity_constrain_the_merge(self):
         graph = lower_program(parse_program("""
             fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> {

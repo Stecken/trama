@@ -1,4 +1,4 @@
-"""Find a complete TNet firing sequence for observed pure-dataflow outputs."""
+"""Find a complete TNet firing sequence for observed outputs and counter states."""
 from __future__ import annotations
 
 import copy
@@ -12,13 +12,16 @@ from .simulator import SimulationState, _initial_state, _is_quiesced, _try_fire_
 def supports_schedule_search(graph: Graph) -> bool:
     pure = {"Input", "Output", "Merge", "Map", "Filter", "Route", "Fork", "Drop",
             "Buffer", "Delay", "Scan", "Feedback", "Reduce", "Window"}
-    return not graph.service_instances and all(
-        node.kind in pure or node.kind.startswith("Join") for node in graph.nodes
+    return all(kind == "Counter" for kind in graph.service_instances.values()) and all(
+        node.kind in pure or node.kind.startswith("Join") or (
+            node.kind == "ServiceCall" and node.metadata.get("method") == "inc"
+            and graph.service_instances.get(node.metadata.get("service_id")) == node.metadata.get("service_type") == "Counter"
+        ) for node in graph.nodes
     )
 
 
 def _state_key(state: SimulationState) -> str:
-    # Pure actors cannot inspect token identity. Every retained output is
+    # These actors cannot inspect token identity. Every retained output is
     # already a prefix of its fixed target, so its length determines the prefix.
     return json.dumps((
         list(state.input_offsets.values()),
@@ -26,16 +29,19 @@ def _state_key(state: SimulationState) -> str:
         [(node.initialized, node.accumulator, node.merge_next, node.firing_count,
           [token.value for token in node.storage]) for node in state.nodes.values()],
         [len(tokens) for tokens in state.outputs.values()],
+        state.service_states,
     ), separators=(",", ":"))
 
 
 def find_merge_schedule(
-    graph: Graph, fixture: dict[str, Any], outputs: dict[str, list[Any]], *, state_limit: int = 4096,
+    graph: Graph, fixture: dict[str, Any], outputs: dict[str, list[Any]], *,
+    final_services: dict[str, Any] | None = None, state_limit: int = 4096,
 ) -> dict[str, Any]:
     if not supports_schedule_search(graph):
-        raise ValueError("schedule search requires pure dataflow actors")
+        raise ValueError("schedule search requires supported dataflow actors and Counter services")
     initial = _initial_state(graph, fixture)
-    if set(initial.outputs) != set(outputs):
+    final_services = {} if final_services is None else final_services
+    if set(initial.outputs) != set(outputs) or set(initial.service_states) != set(final_services):
         return {"status": "unreachable", "states": 0}
     # Comparing JSON words also normalizes tuple payloads into their port encoding.
     target = {port: [json.dumps(word) for word in words] for port, words in outputs.items()}
@@ -46,7 +52,7 @@ def find_merge_schedule(
     while pending:
         key, state = pending.pop()
         if _is_quiesced(graph, state):
-            if all(len(tokens) == len(target[port]) for port, tokens in state.outputs.items()):
+            if state.service_states == final_services and all(len(tokens) == len(target[port]) for port, tokens in state.outputs.items()):
                 path = []
                 while (parent := parents[key]) is not None:
                     key, actor = parent

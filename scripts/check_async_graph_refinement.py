@@ -93,6 +93,11 @@ def workloads(rng: random.Random):
         "  input |> map_effect(fn x => count.inc(x)) |> buffer(depth=2)\n}\n"
     ), {"input": [2, 0, 1, 0xFFFFFFFF], "services": {"count": {"initial": 0xFFFFFFFF}}}
 
+    yield "merged_counter", (
+        "fn trial(a: Stream<UInt<32>>, b: Stream<UInt<32>>, count: Counter) -> Stream<UInt<32>> {\n"
+        "  merge(a, b, policy=PriorityRight) |> map_effect(fn x => count.inc(x))\n}\n"
+    ), {"a": [1, 2], "b": [9, 10], "services": {"count": {"initial": 0xFFFFFFFF}}}
+
     yield "boolean_map", (
         "fn trial(input: Stream<UInt<8>>) -> Stream<Bool> {\n"
         "  input |> map(fn x => x) |> map(fn x => x >= 128) |> buffer(depth=2)\n}\n"

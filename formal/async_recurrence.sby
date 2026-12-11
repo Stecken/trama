@@ -1,0 +1,32 @@
+[tasks]
+prove_scan proof scan
+cover_scan trace scan
+prove_feedback proof feedback
+cover_feedback trace feedback
+prove_reduce proof reduce
+cover_reduce trace reduce
+prove_singleton proof singleton
+cover_singleton trace singleton
+
+[options]
+proof: mode prove
+trace: mode cover
+trace: depth 190
+
+[engines]
+proof: abc pdr
+trace: smtbmc boolector
+
+[script]
+read -formal -sv -D TRAMA_ELASTIC_EVENT_STEPS async_elastic_buffer.sv async_scan.sv async_group.sv
+read -formal -sv async_recurrence_formal.sv
+feedback: chparam -set LIMIT 4 async_recurrence_formal
+reduce: chparam -set GROUP_SIZE 3 async_recurrence_formal
+singleton: chparam -set GROUP_SIZE 1 async_recurrence_formal
+prep -top async_recurrence_formal
+
+[files]
+trama/rtl/async_elastic_buffer.sv
+trama/rtl/async_scan.sv
+trama/rtl/async_group.sv
+formal/async_recurrence_formal.sv

@@ -72,7 +72,10 @@ transaction is accepted.
    the same output and state at the next boundary. Window and reduce consume
    groups of the declared size. The group publishes one result only after its
    final member has been stored. Unsigned arithmetic on a scalar backend
-   operation is modulo the declared width.
+   operation is modulo the declared width. The update in scan, bounded
+   feedback and reduce may combine both parameters and constants using the
+   same arithmetic and bitwise operators as a map. Reduce seeds each group
+   from its first input, including groups of size one.
 
 ### Consecutive calls to one counter
 
@@ -168,6 +171,17 @@ the same fixture at both RTL and netlist level.
 - `formal/scalar_dataflow.sby` proves the generated scalar composition. The
   [OpenROAD workflow](tooling/OPENROAD_EDA.md) records extracted timing and
   layout checks for that circuit.
+- `formal/async_recurrence.sby` checks the storage instantiated for scan,
+  feedback limited to four updates, and reductions of size one and three.
+  A symbolic bit stands for each raw input and each result of the pure
+  update function. At every accepted input the proof checks the previous
+  accumulator, and at every offered output it checks the expected result.
+  The control is independent of data, so checking any result bit covers
+  every bit of the word. The environment allows arbitrary stalls between
+  settled four-phase observations following reset. Four PDR proofs and nine
+  cover witnesses check output order, stalled offers and exhaustion of the
+  feedback limit. Separate RTL and netlist comparisons exercise the compiled
+  arithmetic on all 256 byte inputs for scan, feedback and reduce.
 
 For the direct byte-wide fork feeding both inputs of one merge, TNet's two
 depth-one arm queues force both copies of one word to leave the arms before

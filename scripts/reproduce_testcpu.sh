@@ -96,6 +96,9 @@ run_step "bundled-data protocol proof" bash scripts/run_bundled_data_formal.sh
 run_step "elastic stage event safety and reachability" \
   sby -f --prefix build/async_elastic_stage formal/async_elastic_stage.sby
 
+run_step "stateful recurrence and output order under stalls" \
+  sby -f --prefix build/async_recurrence formal/async_recurrence.sby
+
 run_step "transactional merge policy and handshake refinement" \
   sby -f --prefix build/async_merge2_transaction formal/async_merge2_transactional.sby
 

@@ -77,6 +77,8 @@ ARTIFACTS = (
     "build/async_elastic_stage_cover/PASS",
     "build/async_elastic_stage_prove_sr/PASS",
     "build/async_elastic_stage_cover_sr/PASS",
+    *(f"build/async_recurrence_{task}_{operator}/PASS" for operator in
+      ("scan", "feedback", "reduce", "singleton") for task in ("prove", "cover")),
     "build/async_merge2_transaction_prove/PASS",
     "build/async_merge2_transaction_cover/PASS",
     "build/async_merge_fifo_prove/PASS",

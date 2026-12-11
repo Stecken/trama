@@ -1549,26 +1549,36 @@ def _emit_component_instance(
         if parameters is None:
             return lines + ["  // Unsupported scan operation or initial value.", ""]
         operation, literal = parameters
+        state = f"{instance_name}_state"
+        updated = operation.systemverilog(state, f"{incoming.id}_data")
         return lines + [
-            f"  async_scan #(.WIDTH({operation.width}), .INITIAL({literal}), .OPERATION(\"{operation.operator}\"),",
-            f"    .REVERSE(1'b{int(operation.reverse)}), .LIMIT({int(node.metadata.get('limit', 0))})) {instance_name} (",
-            "    .reset_n(reset_n),",
-            *_single_input_output_ports(incoming, outgoing),
+            f"  wire [{operation.width - 1}:0] {state};",
+            f"  async_scan_state #(.WIDTH({operation.width}), .INITIAL({literal}),",
+            f"    .LIMIT({int(node.metadata.get('limit', 0))})) {instance_name} (",
+            f"    .reset_n(reset_n), .state({state}),",
+            *_single_input_output_ports(incoming, outgoing, input_data=updated),
             "  );",
             "",
         ]
 
     if component == "async_group" and len(input_channels) == len(output_channels) == 1:
         incoming, outgoing = input_channels[0], output_channels[0]
-        operation_args = ""
+        size = int(node.metadata["size"])
         if node.kind == "Reduce":
             operation = _reduce_operation(node, incoming, outgoing)
             if operation is None:
                 return lines + ["  // Unsupported reduce operation.", ""]
-            operation_args = f", .REDUCE(1'b1), .OPERATION(\"{operation.operator}\"), .REVERSE(1'b{int(operation.reverse)})"
-        size = int(node.metadata["size"])
+            data = f"{incoming.id}_data"
+            reduced = operation.systemverilog(f"{outgoing.id}_data", data)
+            return lines + [
+                f"  async_reduce_state #(.WIDTH({operation.width}), .SIZE({size})) {instance_name} (",
+                f"    .reset_n(reset_n), .reduced({reduced}),",
+                *_single_input_output_ports(incoming, outgoing),
+                "  );",
+                "",
+            ]
         return lines + [
-            f"  async_group #(.WIDTH({_channel_width(graph, incoming)}), .SIZE({size}){operation_args}) {instance_name} (",
+            f"  async_group #(.WIDTH({_channel_width(graph, incoming)}), .SIZE({size})) {instance_name} (",
             "    .reset_n(reset_n),",
             *_single_input_output_ports(incoming, outgoing),
             "  );",
@@ -1800,9 +1810,12 @@ def _map_rtl(node: Node, incoming: Channel, outgoing: Channel) -> str | None:
     return None
 
 
-def _single_input_output_ports(input_channel: Channel, output_channel: Channel) -> list[str]:
+def _single_input_output_ports(
+    input_channel: Channel, output_channel: Channel, *, input_data: str | None = None,
+) -> list[str]:
+    data = input_data if input_data is not None else f"{input_channel.id}_data"
     return [
-        f"    .in_data({input_channel.id}_data),",
+        f"    .in_data({data}),",
         f"    .in_req({input_channel.id}_req),",
         f"    .in_ack({input_channel.id}_ack),",
         f"    .out_data({output_channel.id}_data),",

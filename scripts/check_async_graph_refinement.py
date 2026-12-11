@@ -72,6 +72,13 @@ def workloads(rng: random.Random):
             f"  input |> window(size={size})\n}}\n"
         ), {"input": words()}
 
+    for operator in ("scan(init=250", "feedback(init=250, limit=256", "reduce(size=4"):
+        name = operator.split("(")[0]
+        yield f"compound_{name}", (
+            "fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> {\n"
+            f"  input |> {operator}, fn=fn (s, x) => ((s + x) * 3) ^ (x - s)) |> buffer(depth=2)\n}}\n"
+        ), {"input": list(range(256))}
+
     for policy in ("Fair", "PriorityLeft", "PriorityRight"):
         yield f"fork_merge_{policy}", (
             "fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> {\n"

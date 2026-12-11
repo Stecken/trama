@@ -33,6 +33,8 @@ if {[info exists ::env(TRAMA_PERIOD_NS)]} {
     read_vcd -scope tb_asic_issue/dut $::env(TRAMA_ACTIVITY)
     report_activity_annotation > $report/activity_annotation.txt
     report_power -digits 9 > $report/power.txt
+} elseif {[info exists ::env(TRAMA_SDF_ONLY)]} {
+    write_sdf $report/routed.sdf
 } elseif {[info exists ::env(TRAMA_BUNDLED)]} {
     set data_input [get_ports -quiet {c0_ext_data[*]}]
     set data_output [get_ports -quiet {c6_ext_data[*]}]

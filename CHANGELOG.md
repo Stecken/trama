@@ -9,6 +9,10 @@
   fork/merge has an exhaustive digital order and drain check for every policy.
 - The 32-bit two-slot FIFO passed layout DRC on compact Nangate45 and
   Sky130HD floorplans and LVS on Sky130HD.
+- An ASIC set/reset option fixes premature FIFO acknowledgment in the tested
+  Nangate45 layout. Routed delay simulations cover backpressure and reset.
+- The synchronous baseline now reaches the end of a full 256-instruction
+  image and initializes fixture memory for reference comparisons.
 
 - The asynchronous backend synthesizes compound arithmetic and bitwise
   expressions in unsigned `map` operators with fixed-width results.

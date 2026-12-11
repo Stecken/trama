@@ -170,13 +170,45 @@ uses the original floorplan for the four-depth area comparison.
 |---|---:|---:|---:|---|
 | Nangate45, 96 × 96 µm | 479.332 | 0 | 0 | Deck unavailable |
 | Sky130HD, 160 × 160 µm | 2,457.36 | 0 | 0 | Extracted and schematic netlists match |
+| Nangate45, 96 × 96 µm, set/reset control | 483.056 | 0 | 0 | Deck unavailable |
+| Sky130HD, 160 × 160 µm, set/reset control | 2,426.08 | 0 | 0 | Extracted and schematic netlists match |
 
 ```sh
 docker compose run --rm physical bash /workspace/scripts/run_openroad_fifo_layouts.sh
+docker compose run --rm physical bash /workspace/scripts/export_nangate_models.sh
+docker compose run --rm eda python3 scripts/check_fifo_routed_timing.py
 docker compose run --rm eda python3 scripts/collect_openroad_evidence.py
 ```
 
-The `layouts` entries for `elastic_depth_2_compact` and `elastic_depth_2_sky130`
-record the route, independent deck results and GDS paths. Both builds use the
-same virtual 50 ns interface constraint. Local handshake timing requires a
-separate check on extracted paths.
+The four `layouts` entries record route results, independent deck checks and
+GDS paths. All builds use the same virtual 50 ns interface constraint.
+
+### Timed FIFO backpressure and reset
+
+In the compact Nangate45 layout with inferred transparent latches, a blocked
+request can reach the latch data before its enable closes. The routed
+simulation observed the output change before the consumer acknowledged it.
+To reproduce the failing comparison, pass `elastic_depth_2_compact` to
+`scripts/check_fifo_routed_timing.py`.
+
+The ASIC option `-DTRAMA_ASIC_SR_CONTROL` selects cross-coupled NOR equations
+with separate set and clear conditions for the local request and acknowledgment.
+The routed test presents 256 distinct 32-bit words per case. It checks the
+data at the request edge, monitors the complete stall interval, then holds
+two more words pending, resets the FIFO and verifies delivery of a fresh word.
+
+| Receiver delay before acknowledgment (ns) | p99 request-to-offer latency, SDF minimum (ns) | p99, SDF maximum (ns) |
+|---:|---:|---:|
+| 1 | 0.715 | 0.718 |
+| 8 | 15.268 | 15.277 |
+| 24 | 47.268 | 47.277 |
+
+Latency runs from the producer raising the input request to the corresponding
+output request. Each p99 is the nearest-rank percentile of 256 observations
+from one deterministic layout run. The six logs and `latency.json` live under
+`build/openroad/measurements/elastic_depth_2_sr`. The timing run uses the two
+delay entries from a typical Nangate45 extraction with cell and interconnect
+delays annotated. Icarus skips 68 sequential `TIMINGCHECK` blocks per run.
+Setup, hold, recovery, removal, other PVT conditions and metastability still
+require independent verification. Sky130HD evidence here covers layout DRC
+and LVS.

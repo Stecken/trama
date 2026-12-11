@@ -118,6 +118,10 @@ the same fixture at both RTL and netlist level.
   The harness gives transitions time to settle between arbitrary legal
   environment decisions. This proof models digital event order and excludes
   physical timing, analog metastability, and delay hazards.
+  Its `prove_sr` and `cover_sr` tasks also model the two feedback gates of the
+  ASIC set/reset implementation as separate event steps. The [routed FIFO
+  experiment](tooling/OPENROAD_EDA.md#timed-fifo-backpressure-and-reset)
+  checks timing-dependent behavior on the two-slot Nangate45 layout.
 - `formal/async_merge2_transactional.sby` proves that the 8-bit event model of
   the generated merge follows an independent reservation contract for
   `PriorityLeft`, `PriorityRight`, and `Fair`, with arbitrary producer and

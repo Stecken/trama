@@ -32,6 +32,11 @@ config="$work/config/$case_name.mk"
 candidate_config="$(mktemp "$work/config/$case_name.XXXXXX")"
 trap 'rm -f -- "$candidate_config"' EXIT
 parameters="${TRAMA_ORFS_TOP_PARAMETERS:-}"
+define="${TRAMA_ORFS_VERILOG_DEFINE:-}"
+if [[ -n "$define" && ! "$define" =~ ^[a-zA-Z_][a-zA-Z_0-9]*$ ]]; then
+  echo 'TRAMA_ORFS_VERILOG_DEFINE must be a Verilog identifier' >&2
+  exit 2
+fi
 die_area="${TRAMA_ORFS_DIE_AREA:-}"
 core_area="${TRAMA_ORFS_CORE_AREA:-}"
 if [[ -n "$parameters" && ! "$parameters" =~ ^[a-zA-Z_][a-zA-Z_0-9]*\ [0-9]+$ ]]; then
@@ -51,6 +56,9 @@ fi
   fi
   printf 'export SYNTH_REPEATABLE_BUILD = 1\n'
   printf 'export SYNTH_MEMORY_MAX_BITS = 16384\n'
+  if [[ -n "$define" ]]; then
+    printf 'export VERILOG_DEFINES = -D%s\n' "$define"
+  fi
   if [[ -n "$parameters" || -n "$die_area" ]]; then
     printf 'export VERILOG_TOP_PARAMS = %s\n' "$parameters"
   fi

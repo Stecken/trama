@@ -193,7 +193,13 @@ def collect(root: Path) -> dict[str, Any]:
             ("nangate45", "request_core"), ("nangate45", "scalar_dataflow"), ("sky130hd", "scalar_sky130"),
             ("nangate45", "issue_request"), ("nangate45", "issue_baseline"),
             ("nangate45", "elastic_depth_2_compact"), ("sky130hd", "elastic_depth_2_sky130"),
+            ("nangate45", "elastic_depth_2_sr"), ("sky130hd", "elastic_depth_2_sr_sky130"),
         )},
+        "fifo_routed_timing": {
+            design: json.loads(path.read_text(encoding="utf-8"))
+            for design in ("elastic_depth_2_compact", "elastic_depth_2_sr")
+            if (path := root / "measurements" / design / "latency.json").is_file()
+        },
         "scalar_bundled_data": {
             "data_max": data, "request_min": req, "observed_margin_ns": scalar_margin,
             "constraints_met": bool(data and req and data["slack_ns"] >= 0 and req["slack_ns"] >= 0),

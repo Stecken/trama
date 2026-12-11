@@ -212,3 +212,166 @@ delays annotated. Icarus skips 68 sequential `TIMINGCHECK` blocks per run.
 Setup, hold, recovery, removal, other PVT conditions and metastability still
 require independent verification. Sky130HD evidence here covers layout DRC
 and LVS.
+
+## Area of complete designs
+
+The matched programmable TestCPUs have a 256 × 59-bit instruction store,
+256 × 32-bit data store, and the same architectural interface. The generated
+`merged_counter` stream pipeline arbitrates two 32-bit producers, buffers
+the declared channels, and returns the updated shared counter. Both CPU
+variants and the complete generated stream pipeline are mapped using the
+same Nangate45 typical Liberty file and Yosys/ABC settings.
+
+```sh
+docker compose run --rm eda python3 scripts/check_async_graph_refinement.py
+docker compose run --rm physical bash /workspace/scripts/measure_program_pair_area.sh
+docker compose run --rm eda python3 scripts/collect_openroad_evidence.py
+```
+
+The default reproduction already generates the merged-counter workload.
+The area runner reads its `top.sv` and component bundle under
+`build/async_graph_refinement/merged_counter`.
+
+| Design | Hierarchical area (µm²) | Flat area (µm²) | Hierarchical / flat mapping time (s) |
+|---|---:|---:|---:|
+| Programmable request edge | 208,538.148 | 189,351.036 | 18.82 / 60.05 |
+| Programmable synchronous enable | 208,535.488 | 189,363.006 | 17.09 / 58.22 |
+| Two inputs, merge and counter | 1,197.798 | 1,186.892 | 0.55 / 0.33 |
+
+In the generated pipeline, the three channel FIFOs use 656.754 µm², the
+arbiter uses 68.362 µm² and the counter with its response slot uses
+472.682 µm². These sum to the complete hierarchical design. The CPU memory
+module uses 79,936.990 µm² in each variant, the register-state module's own
+logic uses 10,371.872 µm², the ALU uses 644.518 µm², its instruction-step
+wrapper adds 246.316 µm², and branch control uses 127.680 µm². The remaining
+area includes program storage, fetch, redirects and clock or issue control.
+The two CPUs use single-issue execution and instantiate no transactional
+merge or stream FIFOs. All values here are mapped cell area before placement.
+`build/openroad/evidence.json` includes peak memory, CPU time, tool version,
+library digest, exclusive module area and the independent flat mapping.
+
+## Contention between two producers
+
+The 32-bit merge test drives two different payloads and skews the right
+request relative to the left by −2000, −500, −100, −25, 0, 25, 100, 500 or
+2000 ps. Each case runs 32 pairs, stalls the consumer for 8 ns per offer,
+and checks the data at the output request edge and throughout the stall.
+It checks for overlapping input acknowledgments, wrong-source acknowledgment,
+duplicates and loss. The two original area layouts completed 7 of 36 cases.
+The other cases exposed an output request that preceded the selected data.
+
+The Nangate45 option `TRAMA_NANGATE45_MERGE_DELAY` places 24 inverters on the
+output request path. The three layouts below use the same 80 × 80 µm die.
+Each passed all 18 combinations of skew and minimum/maximum delay entries
+from the typical extracted SDF, with zero routing and deck DRC violations.
+The p99 values are nearest-rank statistics over 64 request-to-offer times
+per case and include waiting behind the other producer.
+
+| Policy | Standard-cell area (µm²) | Range of per-case p99 (ns) |
+|---|---:|---:|
+| PriorityLeft | 195.510 | 9.594–11.713 |
+| PriorityRight | 195.510 | 9.601–11.648 |
+| Fair | 202.426 | 9.597–11.721 |
+
+For the maximum-delay entries, advancing the right request by 500 ps made
+it win the first grant in all 32 pairs for every policy. At simultaneous
+pin arrival, PriorityLeft and Fair granted the left first and PriorityRight
+granted the right first. Both sources drained in every round. These samples
+characterize digital arrival skew under this traffic pattern. Analog
+metastability, simultaneous-contender resolution time and other PVT corners
+remain unmeasured. The JSON reports record omitted sequential timing checks.
+
+```sh
+docker compose run --rm physical bash /workspace/scripts/run_openroad_merge_layouts.sh
+docker compose run --rm physical bash /workspace/scripts/export_nangate_models.sh
+docker compose run --rm eda python3 scripts/check_merge_routed_contention.py --matched
+```
+
+The report is `build/openroad/measurements/merge_contention_matched.json`.
+To reproduce the original failures, run the isolated component flow, then
+`scripts/run_openroad_measurements.sh merge` in the physical service and
+`scripts/check_merge_routed_contention.py` in the EDA service. The checker
+returns a failing exit status for the original layouts.
+
+## Matched programmable ASICs
+
+Both designs load the same program into their own instruction memory, fetch
+by PC, execute two taken branches, and read back the two data words written
+by the mixed workload. They use the same Nangate45 typical library, Yosys
+mapping effort, ORFS flow, 35% target utilization and two 50 ns clocks.
+The program loader operates while reset is asserted and is idle during
+execution. The constraints put it in a separate clock group. The source
+clock runs for every offered issue slot in both variants. One implementation
+gates the execution clock and the other uses an issue enable on state
+updates. This experiment compares those two implementations of the ISA.
+
+```sh
+docker compose run --rm physical bash /workspace/scripts/run_openroad_program_pair.sh
+docker compose run --rm physical bash /workspace/scripts/run_openroad_drc.sh program_request program_baseline
+docker compose run --rm physical bash /workspace/scripts/export_nangate_models.sh
+docker compose run --rm eda python3 scripts/check_program_pair.py build/openroad/program_pair_sim --nangate build/openroad
+docker compose run --rm eda python3 scripts/check_program_pair.py build/openroad/program_pair_latency --nangate build/openroad --latency-workload
+docker compose run --rm physical bash /workspace/scripts/measure_program_pair_power.sh
+docker compose run --rm physical bash /workspace/scripts/run_openroad_measurements.sh program_sweep
+docker compose run --rm eda python3 scripts/collect_openroad_evidence.py
+docker compose run --rm eda python3 scripts/compare_testcpu.py
+```
+
+Before capturing activity, the testbench initializes every program word,
+uses ordinary instructions to initialize all data words, resets the registers,
+and installs the mixed program. The three captures include only the program
+execution and the two memory readback instructions. Both routed netlists run
+in the same Icarus testbench. A software reference checks the visible
+registers, PC and redirect count at every retirement. The checker also
+requires a stalled cycle to preserve the observed state. OpenSTA combines
+each run's VCD with that variant's extracted parasitics and Liberty power
+model. The functional VCD uses zero-delay gates, so the power estimate
+excludes delay-induced glitches.
+
+| Implementation | Routed standard-cell area (µm²) | Setup / hold slack at 50 ns (ns) | Shortest passing sampled period (ns) |
+|---|---:|---:|---:|
+| Request edge | 216,080 | 21.393 / 0.094 | 9.00 |
+| Synchronous enable | 229,112 | 21.253 / 0.094 | 8.55 |
+
+Across 17 fixed-layout STA samples, both pass at 9 ns. At 8.55 ns the
+synchronous design has 0.04 ns setup slack and the request-edge design
+has −0.05 ns. Both fail setup at 8.50 ns. These are samples of source-clock
+timing with the loader at 50 ns. Routing completed with zero detailed-router
+violations on both designs. KLayout found 24 antenna violations on the
+request-edge layout (11 on metal 2, 7 on metal 3 and 2 each on metals 4–6).
+The baseline had 31 (12 on metal 2, 15 on metal 3 and 2 each on metals 5–6).
+The router reported that the library had no diode with LEF class
+`CORE ANTENNACELL` for automatic repair. The Nangate45 platform supplies
+no LVS deck.
+
+| Profile | Nine retirements in | Throughput (M instr/s) | Mean power, request / sync (mW) | Energy, request / sync (pJ/instr) |
+|---|---:|---:|---:|---:|
+| Dense | 450 ns | 20.00 | 9.758 / 10.407 | 487.90 / 520.37 |
+| Sparse | 3,600 ns | 2.50 | 7.523 / 9.892 | 3,009.05 / 3,956.67 |
+| Burst | 1,650 ns | 5.45 | 7.895 / 9.981 | 1,447.49 / 1,829.79 |
+
+Each VCD annotates 321,110 request-edge pins or 372,346 synchronous pins.
+OpenSTA reports 2,834 and 2,668 unannotated pins respectively. The loader
+clock has zero transitions during each window. Estimated energy per
+instruction falls by 6.2%, 24.0% and 20.9% for the request-edge design
+across those profiles. The 10% energy threshold is crossed in the sparse and
+burst samples. The experiment has one ASIC placement per variant.
+
+The separate load/store loop runs 64 iterations with a dependent branch.
+The testbench checks 260 retirements per profile, including two final
+readbacks. For the first instruction it starts the timer after reset and
+program loading. For each later instruction it measures from the previous
+verified retirement. Both netlists see the same issue signal, run at 50 ns,
+and produce the expected state at the same sample. The intervals include
+waiting for issue and use the routed netlists with zero gate delays.
+
+| Issue profile | Intervals | Median (ns) | p99 (ns) | Maximum (ns) |
+|---|---:|---:|---:|---:|
+| Dense | 260 | 50 | 50 | 50 |
+| Sparse | 260 | 400 | 400 | 400 |
+| Burst | 260 | 50 | 650 | 650 |
+
+The burst trace contains 196 intervals of 50 ns and 64 of 650 ns.
+The report records every interval and uses the nearest-rank percentile.
+Physical propagation latency, maximum sustainable throughput, instantaneous
+peak power, replicated ASIC statistics and energy calibration remain open.

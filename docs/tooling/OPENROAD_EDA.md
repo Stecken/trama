@@ -158,3 +158,25 @@ had zero detailed-router violations. Each runtime is one observed mapping
 stage. The experiment uses a virtual timing reference and does not establish
 closure for local event clocks, physical arbitration, or power of the
 stateful components in a composed pipeline.
+
+### Depth-two FIFO layout verification
+
+In the 120 × 120 µm Nangate45 floorplan, a 60.085 µm metal-5 segment
+produced an antenna ratio of 320.45 against a deck limit of 300. Rerouting
+the same 32-bit RTL on a 96 × 96 µm die cleared the violation. The table above
+uses the original floorplan for the four-depth area comparison.
+
+| Platform and die | Standard-cell area (µm²) | Detailed-route violations | Independent DRC items | LVS |
+|---|---:|---:|---:|---|
+| Nangate45, 96 × 96 µm | 479.332 | 0 | 0 | Deck unavailable |
+| Sky130HD, 160 × 160 µm | 2,457.36 | 0 | 0 | Extracted and schematic netlists match |
+
+```sh
+docker compose run --rm physical bash /workspace/scripts/run_openroad_fifo_layouts.sh
+docker compose run --rm eda python3 scripts/collect_openroad_evidence.py
+```
+
+The `layouts` entries for `elastic_depth_2_compact` and `elastic_depth_2_sky130`
+record the route, independent deck results and GDS paths. Both builds use the
+same virtual 50 ns interface constraint. Local handshake timing requires a
+separate check on extracted paths.

@@ -192,6 +192,7 @@ def collect(root: Path) -> dict[str, Any]:
         "layouts": {design: layout(root, platform, design) for platform, design in (
             ("nangate45", "request_core"), ("nangate45", "scalar_dataflow"), ("sky130hd", "scalar_sky130"),
             ("nangate45", "issue_request"), ("nangate45", "issue_baseline"),
+            ("nangate45", "elastic_depth_2_compact"), ("sky130hd", "elastic_depth_2_sky130"),
         )},
         "scalar_bundled_data": {
             "data_max": data, "request_min": req, "observed_margin_ns": scalar_margin,

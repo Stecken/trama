@@ -64,6 +64,8 @@ ARTIFACTS = (
     "build/scalar_dataflow_formal/PASS",
     "build/async_elastic_stage_prove/PASS",
     "build/async_elastic_stage_cover/PASS",
+    "build/async_elastic_stage_prove_sr/PASS",
+    "build/async_elastic_stage_cover_sr/PASS",
     "build/async_merge2_transaction_prove/PASS",
     "build/async_merge2_transaction_cover/PASS",
     "build/async_merge_fifo_prove/PASS",

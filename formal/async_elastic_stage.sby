@@ -1,18 +1,22 @@
 [tasks]
-prove
-cover
+prove proof latch
+cover trace latch
+prove_sr proof sr
+cover_sr trace sr
 
 [options]
-prove: mode prove
-cover: mode cover
-cover: depth 128
+proof: mode prove
+trace: mode cover
+trace: depth 128
 
 [engines]
-prove: abc pdr
-cover: smtbmc boolector
+proof: abc pdr
+trace: smtbmc boolector
 
 [script]
-read -formal -sv -D TRAMA_ELASTIC_EVENT_STEPS async_elastic_buffer.sv async_elastic_stage_formal.sv
+latch: read -formal -sv -D TRAMA_ELASTIC_EVENT_STEPS async_elastic_buffer.sv
+sr: read -formal -sv -D TRAMA_ELASTIC_EVENT_STEPS -D TRAMA_ASIC_SR_CONTROL async_elastic_buffer.sv
+read -formal -sv async_elastic_stage_formal.sv
 prep -top async_elastic_stage_formal
 
 [files]

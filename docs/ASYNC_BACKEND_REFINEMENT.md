@@ -51,6 +51,25 @@ redirections. The request stream has a fixed 1 KiB memory window.
 
 ## Compositional argument
 
+For a connected, stateless pipeline of supported unsigned maps and filters,
+the [SAT checker](../scripts/formal/check_scalar_stream_relation.py) derives a
+truth table by executing one complete TNet transaction for each input word.
+It checks the request, acknowledgment and offered payload against both the
+emitted RTL and the flattened Yosys netlist. A retained word forwards the
+request and receives downstream acknowledgment. A dropped word acknowledges
+its input request locally. Each retained output carries the TNet result.
+Settled ports have no memory in this fragment, so applying the checked
+relation successively covers any finite sequence of completed transactions.
+External protocol compliance and settled data at capture are premises.
+
+~~~sh
+docker compose run --rm eda python3 scripts/formal/check_scalar_stream_relation.py examples/scalar_composition.trama
+~~~
+
+The [example](../examples/scalar_composition.trama) retains 192 of 256 words.
+SAT checks all four request/acknowledgment combinations for each byte.
+The checker accepts widths one through eight and rejects stateful operators.
+
 Consider a finite run of an acyclic graph of the implemented operators. The
 environment follows the four-phase contract, starts channels in their return-to-zero
 state, and presents representable payloads. Assume the execution completes and
@@ -150,9 +169,14 @@ length, tree depth, positive capacity or combination of the three policies.
 This proof compares per-port sequences, with input arrival times abstracted.
 
 The checker constructs and replays this schedule using the production actor
-rules. When equal payloads obscure provenance, it tries the next matching
-source head. If this assignment blocks, the general search can try other
-assignments. A regression replays over 4,096 firings and rejects a swap within
+rules. When equal payloads obscure provenance, it first tries a matching
+source head. If that assignment blocks, it searches vectors of consumed
+prefix lengths at the leaves. An edge consumes the next equal target word
+from one matching leaf. Induction on the prefix length gives exactly the
+possible shuffle assignments. Each complete assignment replays through the
+real actors. Exhaustion rules out that trace, while hitting the budget leaves
+the verdict open. This construction also works when several producers carry
+identical words. A regression replays over 4,096 firings and rejects a swap within
 one producer. The RTL and synthesized four-source case checks 256 words
 through all three policies.
 

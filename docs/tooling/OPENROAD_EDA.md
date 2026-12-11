@@ -43,6 +43,64 @@ The Nangate45 flow reports LVS as unsupported. The Sky130HD result uses the
 platform's DRC and LVS decks. Pass design names to the DRC runner to check
 only those layouts.
 
+## Three Sky130HD cell corners
+
+The original scalar layout meets the 5 ns minimum request delay at the
+typical corner. At fast silicon, −40 °C and 1.95 V, request propagation drops
+to 3.48 ns. The request still trails the slowest data path by 2.814 ns, but it
+misses the specified request minimum by 1.52 ns. A second placement and route
+uses an 8.5 ns implementation target at typical conditions. Both layouts are
+verified against the original 4 ns maximum data delay and 5 ns minimum request
+delay. The guardbanded layout has zero KLayout DRC markers and matching LVS.
+
+| Cell corner | Original request slack (ns) | Revised max data (ns) | Revised min request (ns) | Revised request slack (ns) |
+| --- | ---: | ---: | ---: | ---: |
+| FF, −40 °C, 1.95 V | −1.52 | 0.667 | 6.11 | 1.11 |
+| TT, 25 °C, 1.80 V | 0.17 | 1.03 | 9.08 | 4.08 |
+| SS, 100 °C, 1.60 V | 5.07 | 1.97 | 17.70 | 12.70 |
+
+Each run uses its layout's extracted nominal SPEF. This is a forward timing
+check under the fixture's interface assumptions. Receiver hold time, hazards,
+local variation, interconnect corners and analog arbitration require other
+checks. The minimum revised request-minus-data separation is 5.443 ns.
+
+First generate the scalar RTL and the original Sky130HD layout using the
+commands above. On the host, extract the three Liberty files with a
+zstd-capable tar. The runner checks the SHA-256 of each Liberty file before
+starting OpenROAD. The pinned archive comes from the [Ciel Sky130 release](https://github.com/fossi-foundation/ciel-releases/releases/tag/sky130-ff08c23db8359afce3f134c454e7930586d0641c).
+
+```sh
+out=build/openroad/measurements/scalar_sky130_pvt
+lib=sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__
+mkdir -p "$out"
+curl -fL https://github.com/fossi-foundation/ciel-releases/releases/download/sky130-ff08c23db8359afce3f134c454e7930586d0641c/sky130_fd_sc_hd.tar.zst -o build/openroad/sky130_hd_corners.tar.zst
+tar -xf build/openroad/sky130_hd_corners.tar.zst -C "$out" "${lib}ff_n40C_1v95.lib" "${lib}tt_025C_1v80.lib" "${lib}ss_100C_1v60.lib"
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_layouts.sh sky130_guardband
+docker compose run --rm physical bash /workspace/scripts/openroad/run_scalar_pvt.sh
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_drc.sh scalar_sky130_guardband
+python scripts/openroad/check_scalar_pvt.py
+```
+
+## Routed programmable PC visibility
+
+With the two programmable Nangate45 layouts available, the following commands
+measure the eight observable PC outputs and record their bounds in
+`program_pc_visibility` in `build/openroad/evidence.json`.
+
+```sh
+docker compose run --rm physical bash /workspace/scripts/openroad/run_openroad_measurements.sh program_outputs
+python scripts/openroad/collect_openroad_evidence.py
+```
+
+For an enabled retirement that changes the PC, OpenSTA times the rising source
+clock at the input port through its propagated clock tree, the register and
+the path to each debug output. Across the eight bits, earliest and latest
+arrival are **0.561–0.720 ns** for request-edge issue and **0.546–0.675 ns**
+for synchronous issue. The 32 min/max path reports use the typical library
+and each routed design's SPEF. These bounds describe when a PC change becomes
+visible after the clock edge. The workload retirement intervals below also
+include waiting for issue and execution of the instruction sequence.
+
 ## Generated bundled-data circuit
 
 The example filters out zero, forks a byte, applies modular addition and XOR,

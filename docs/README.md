@@ -16,6 +16,8 @@ prototype.
 
 ## Language and compiler
 
+- [Implemented semantics](SEMANTICS.md) and [stream backend comparison](STREAM_BACKENDS.md)
+
 - [Specification](../SPEC.md)
 - [Source language](SOURCE_LANGUAGE.md), [compiler](SOURCE_COMPILER.md), and
   [example programs](examples/SOURCE_EXAMPLES.md)

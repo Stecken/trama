@@ -25,6 +25,11 @@ This is the normative boundary between implemented evidence and future claims.
 | Gated issue affects energy in a matched implementation | OpenSTA Liberty and VCD power with routed Nangate45 parasitics at three issue rates, including on complete programmable CPUs | estimated for the [matched CPU workload](tooling/OPENROAD_EDA.md#matched-programmable-asics) | hardware calibration, switching glitches and replicated ASIC statistics |
 | TRAMA uses less energy or is better than current methods | comparison matrix rejects incompatible metrics | not supported | full matched CPU study and evaluation protocol guardrails |
 | Silicon-ready or production-ready | no tapeout or physical prototype | not supported | full physical validation and measured hardware |
+| Independent merge trees preserve per-source order | constructive replay for accepted shuffles, including equal payloads, with an explicit search budget | supported under the [digital transfer assumptions](ASYNC_BACKEND_REFINEMENT.md#trees-of-independent-producers) | reconvergent sources, services and relative external arrival times |
+| A copied stream can reach a stuck acyclic join | executable filter/fork/zip counterexample, lane occupancies and a draining control input | supported for the [published fixture](SEMANTICS.md#rates-and-progress) | arbitrary variable-rate graph liveness |
+| A stateless byte map/filter composition implements its complete TNet port relation | [SAT checks](ASYNC_BACKEND_REFINEMENT.md#compositional-argument) over 256 inputs and four control combinations on the emitted RTL and synthesized netlist | proved for the example's settled digital ports | physical capture timing and stateful graphs |
+| Clocked RTL and ACT produce the reference unsigned pipeline stream | accepted outputs in clocked RTL, Yosys netlist, ACT CHP and bundled production rules, plus separate clocked FIFO proofs | supported for the [tested pipeline](STREAM_BACKENDS.md) | general graph refinement, ACT internal interference warnings and target layout |
+| The revised Sky130HD scalar layout satisfies its forward timing constraints at three cell corners | pinned Liberty files, nominal extracted SPEF per layout, independent DRC and LVS | supported for the [specified paths and corners](tooling/OPENROAD_EDA.md#three-sky130hd-cell-corners) | interconnect variation, receiver hold, hazards and silicon |
 
 The machine-readable verdict is `build/testcpu_comparison.json`. If it says
 `inconclusive_physical_comparison`, no cell-count ratio, abstract energy ratio,
@@ -32,4 +37,3 @@ or VCD-toggle ratio may be presented as superiority.
 
 The separately scoped [OpenROAD experiment](tooling/OPENROAD_EDA.md) produces
 `build/openroad/evidence.json`.
-| A tree of independent sources, positive-capacity FIFOs and binary merges preserves per-source order | constructive TNet schedule for any completed output shuffle, plus RTL and netlist replay of a four-source trace | supported under the [digital transfer assumptions](ASYNC_BACKEND_REFINEMENT.md#trees-of-independent-producers) | forks with shared inputs, services and relative external arrival times |

@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- The compiler diagnoses join rate obligations, protects commit and service
+  capabilities, and reports the scope of generated assertions and executed proofs.
+- Linear unsigned map/filter/buffer/scan pipelines have clocked RTL and ACT
+  CHP targets. The ACT test also synthesizes bundled-data production rules and
+  reports their observed outputs and interference warnings. Async RTL can lower pure unary forwarding calls. Independent
+  merge trees can replay ambiguous equal-valued inputs with a prefix search.
+- Less-than comparisons in filters now preserve the following pipeline stages.
+- A SAT checker compares every input and control combination of a supported
+  stateless UInt pipeline with the TNet semantics before and after synthesis.
+- Post-route checks reproduce and repair a fast-corner Sky130HD request-delay
+  violation. Extracted timing reports cover PC output visibility on both
+  programmable Nangate45 cores.
 - Repository scripts are grouped by [workflow](scripts/README.md). The
   top-level TestCPU reproduction command still runs the complete suite.
 - The README and technical guides include diagrams for the compiler, TNet,

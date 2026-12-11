@@ -4,6 +4,9 @@ import importlib.util
 import io
 import json
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -193,6 +196,42 @@ class ArtifactReleaseTests(unittest.TestCase):
             main(["--version"])
         self.assertEqual(exit_code.exception.code, 0)
         self.assertEqual(output.getvalue().strip(), f"trama {__version__}")
+
+    def test_prepare_release_preserves_history_and_moves_unreleased_entries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for directory in ("scripts", "trama", "docs/releases"):
+                (root / directory).mkdir(parents=True)
+            for script in ("prepare_release.py", "check_doc_links.py"):
+                shutil.copyfile(ROOT / "scripts" / script, root / "scripts" / script)
+            version = root / "trama/__init__.py"
+            version.write_text('__version__ = "2.12.3"\n', encoding="utf-8")
+            changelog = root / "CHANGELOG.md"
+            entries = "- Document the [quick start](README.md#quick-start)."
+            history = "## [2.12.3] — 2026-12-01\n\n- Previous release.\n"
+            original = f"# Changelog\n\n## [Unreleased]\n\n{entries}\n\n{history}"
+            changelog.write_text(original, encoding="utf-8")
+            command = [sys.executable, str(root / "scripts/prepare_release.py")]
+
+            for bump, expected in (("major", "3.0.0"), ("minor", "2.13.0"), ("patch", "2.12.4")):
+                preview = subprocess.check_output([*command, bump, "--dry-run"], text=True)
+                self.assertIn(expected, preview)
+            self.assertEqual(changelog.read_text(encoding="utf-8"), original)
+            self.assertEqual(list((root / "docs/releases").iterdir()), [])
+
+            subprocess.run([*command, "patch"], check=True, capture_output=True)
+            self.assertEqual(version.read_text(encoding="utf-8"), '__version__ = "2.12.4"\n')
+            updated = changelog.read_text(encoding="utf-8")
+            self.assertIn("## [Unreleased]\n\n## [2.12.4]", updated)
+            self.assertIn(entries, updated)
+            self.assertIn(history, updated)
+            self.assertIn("[2.12.4]: docs/releases/v2.12.4.md", updated)
+            notes = (root / "docs/releases/v2.12.4.md").read_text(encoding="utf-8")
+            self.assertIn("https://github.com/Stecken/trama/blob/v2.12.4/README.md#quick-start", notes)
+
+            retry = subprocess.run([*command, "patch"], capture_output=True, text=True)
+            self.assertNotEqual(retry.returncode, 0)
+            self.assertEqual(changelog.read_text(encoding="utf-8"), updated)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      create_draft:
+        description: Create the version tag and release draft from main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -11,6 +16,8 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -18,7 +25,21 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - name: Read release version
+        id: metadata
+        env:
+          CREATE_DRAFT: ${{ inputs.create_draft }}
+        run: |
+          if [[ "$CREATE_DRAFT" == true && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo 'Run with create_draft enabled on main.' >&2
+            exit 1
+          fi
+          version=$(python -c 'from trama import __version__; print(__version__)')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -s "docs/releases/v$version.md"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: python -m pip install build twine
+      - run: python -m unittest discover -s tests
       - run: python scripts/check_doc_links.py
       - name: Build and verify distributions
         env:
@@ -27,5 +48,52 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: trama-release-package
-          path: dist/*/*
+          path: dist/${{ steps.metadata.outputs.version }}/
           if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'workflow_dispatch' && inputs.create_draft
+    needs: package
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-v${{ needs.package.outputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: trama-release-package
+          path: release-files
+      - name: Create or refresh the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          ref="refs/tags/$tag"
+          (cd release-files && sha256sum --check SHA256SUMS)
+          if git show-ref --verify --quiet "$ref"; then
+            if [[ "$(git rev-parse "$ref^{commit}")" != "$GITHUB_SHA" ]]; then
+              echo "$tag points to a different commit. Prepare a new version on main first." >&2
+              exit 1
+            fi
+          else
+            gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=$ref" -f "sha=$GITHUB_SHA" >/dev/null
+          fi
+          if state=$(gh release view "$tag" --json isDraft --jq '.isDraft'); then
+            if [[ "$state" == true ]]; then
+              gh release upload "$tag" release-files/*.whl release-files/*.tar.gz release-files/SHA256SUMS --clobber
+            else
+              echo "Release $tag is already published."
+            fi
+          else
+            gh release create "$tag" --verify-tag --draft --title "TRAMA $VERSION" \
+              --notes-file "docs/releases/$tag.md" \
+              release-files/*.whl release-files/*.tar.gz release-files/SHA256SUMS
+          fi

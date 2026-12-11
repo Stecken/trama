@@ -22,3 +22,14 @@ services:
     volumes:
       - .:/workspace:ro
       - ./build/openroad:/work
+  act:
+    image: rajitmanohar/act_tech@sha256:7e61c606ed757a1fbd88fa8a06679f3b605c850cfddc252a14bf230754398559
+    working_dir: /workspace
+    network_mode: none
+    tmpfs:
+      - /usr/local/cad/shared_cache/expropt
+    environment:
+      PATH: /usr/local/cad/bin:/usr/local/bin:/usr/bin:/bin
+    volumes:
+      - .:/workspace:ro
+      - ./build:/workspace/build

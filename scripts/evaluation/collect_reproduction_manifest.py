@@ -15,6 +15,11 @@ ARTIFACTS = (
     "build/testcpu/reset_recovery.json",
     "build/testcpu/reset_recovery.vcd",
     "build/testcpu/traceability.json",
+    "build/testcpu/commit_order_proof.json",
+    "build/stream_backends/sync/comparison.json",
+    "build/stream_backends/act/comparison.json",
+    "build/scalar_stream_relation/proof.json",
+    *(f"build/sync_fifo_{task}/PASS" for task in ("prove_one", "prove_three", "cover_three")),
     "build/testcpu_energy/activity.json",
     "build/testcpu_energy/energy.json",
     "build/testcpu_baseline/sync_baseline.json",
@@ -94,6 +99,7 @@ ARTIFACTS = (
     "build/lowering_certificates.json",
     "build/benchmark_suite.json",
     "build/openroad/evidence.json",
+    "build/openroad/measurements/scalar_sky130_pvt/report.json",
 )
 
 

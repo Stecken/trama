@@ -10,6 +10,7 @@ from .ast import CallExpr, FunctionDecl, PipelineExpr, SourceProgram, TypeRef
 from .diagnostics import TramaError
 from .lower import is_stream_type, stream_payload
 from .parser_utils import parse_call, split_top_level
+from .resource_types import SERVICE_TYPES, is_identity, resource_kinds
 from .source_parser import parse_type_ref
 
 
@@ -172,6 +173,8 @@ class SourceTypeChecker:
             rendered = param.type_ref.render()
             if _is_stream_ref(param.type_ref):
                 env[param.name] = _stream_payload_ref(param.type_ref).render()
+                if resource_kinds(env[param.name], self.program.legacy_program.types) & SERVICE_TYPES:
+                    self._error("service handles cannot travel in a stream", code="E_RESOURCE")
                 self._register_stream(param.name)
             elif rendered in {"Counter", "RegFile", "MemoryService"}:
                 service_env[param.name] = rendered
@@ -229,6 +232,8 @@ class SourceTypeChecker:
         if fork_match:
             left, right, source_expr = fork_match.groups()
             payload = self._infer_pipeline(source_expr, env, service_env)
+            if resource_kinds(payload, self.program.legacy_program.types):
+                self._error("fork requires a copyable payload", code="E_RESOURCE")
             env[left] = payload
             env[right] = payload
             self._register_stream(left)
@@ -241,7 +246,7 @@ class SourceTypeChecker:
         )
         if route_match:
             left, right, args_text = route_match.groups()
-            args = split_top_level(args_text, ",")
+            args = split_top_level(args_text, ",", type_arguments=False)
             if len(args) != 2:
                 self._error("route expects a stream and one predicate", code="E_ARITY")
             payload = self._infer_pipeline(args[0], env, service_env)
@@ -332,7 +337,15 @@ class SourceTypeChecker:
         if name == "map":
             if len(args) != 1:
                 self._error("map expects one function", code="E_ARITY")
-            return self._infer_map(args[0], payload)
+            if resource_kinds(payload, self.program.legacy_program.types) and not is_identity(args[0]):
+                self._error("pure map cannot convert a protected payload", code="E_RESOURCE")
+            result = self._infer_map(args[0], payload)
+            if (not _is_speculative_lambda(args[0]) and not is_identity(args[0])
+                    and resource_kinds(result, self.program.legacy_program.types)):
+                self._error("pure map cannot manufacture a protected payload", code="E_RESOURCE")
+            return result
+        if name in {"delay", "scan", "feedback", "reduce", "iterate"} and resource_kinds(payload, self.program.legacy_program.types):
+            self._error(f"{name} cannot create or update a protected payload", code="E_RESOURCE")
         if name == "filter":
             if len(args) != 1:
                 self._error("filter expects one predicate", code="E_ARITY")
@@ -426,7 +439,7 @@ class SourceTypeChecker:
             if callee not in self.program.functions:
                 self._error(f"unknown function {callee}", code="E_UNKNOWN_IDENTIFIER")
             function = self.program.functions[callee]
-            args = split_top_level(args_text, ",")
+            args = split_top_level(args_text, ",", type_arguments=False)
             if len(args) != len(function.params):
                 self._error(
                     f"{callee} expects {len(function.params)} args, found {len(args)}",
@@ -481,13 +494,15 @@ class SourceTypeChecker:
         if not match:
             self._error("map_effect requires fn x => service.method(...)", code="E_EFFECT")
         param_name, service_id, method, args_text = match.groups()
-        call_args = split_top_level(args_text, ",")
+        call_args = split_top_level(args_text, ",", type_arguments=False)
         if service_id not in service_env:
             self._error(f"unknown service {service_id}", code="E_SERVICE")
         service_type = service_env[service_id]
         if service_type == "Counter" and method == "inc":
             if len(call_args) != 1:
                 self._error("Counter.inc expects one delta", code="E_ARITY")
+            if payload != "UInt<32>" or call_args[0] != param_name:
+                self._error("Counter.inc requires the UInt<32> input delta", code="E_STREAM_TYPE")
             return "UInt<32>"
         if service_type == "RegFile" and method == "write":
             if len(call_args) != 2:
@@ -512,6 +527,8 @@ class SourceTypeChecker:
         if service_type == "MemoryService" and method == "read":
             if len(call_args) != 1:
                 self._error("MemoryService.read expects one address", code="E_ARITY")
+            if call_args[0] == param_name and payload != "UInt<32>":
+                self._error("memory address token must be UInt<32>", code="E_STREAM_TYPE")
             return "UInt<32>"
         if service_type == "MemoryService" and method == "write":
             if len(call_args) != 2:
@@ -657,8 +674,8 @@ def _unwrap(type_name: str, wrapper: str) -> str | None:
 
 
 def _compatible_value(found: str, expected: str) -> bool:
-    return found == expected or expected.startswith("(") or found.startswith("(")
+    return re.sub(r"\s+", "", found) == re.sub(r"\s+", "", expected)
 
 
 def _compatible_stream_payload(found: str, expected: str) -> bool:
-    return found == expected or expected.startswith("(") or found.startswith("(")
+    return _compatible_value(found, expected)

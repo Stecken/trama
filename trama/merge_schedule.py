@@ -70,8 +70,38 @@ def _merge_tree_paths(graph: Graph) -> dict[str, list[Node]] | None:
     return paths if covered == nodes.keys() else None
 
 
+def _assign_equal_heads(inputs: dict[str, list[str]], expected: list[str], limit: int) -> tuple[list[str] | None, str, int]:
+    """Decide shuffle membership by consumed prefix lengths at independent leaves."""
+    names = list(inputs)
+    start = (0,) * len(names)
+    parents = {start: None}
+    pending = [start]
+    limited = False
+    while pending:
+        offsets = pending.pop()
+        index = sum(offsets)
+        if index == len(expected):
+            assignment = []
+            while (edge := parents[offsets]) is not None:
+                offsets, lane = edge
+                assignment.append(names[lane])
+            return assignment[::-1], "witness", len(parents)
+        for lane, (name, offset) in enumerate(zip(names, offsets)):
+            if offset == len(inputs[name]) or inputs[name][offset] != expected[index]:
+                continue
+            child = offsets[:lane] + (offset + 1,) + offsets[lane + 1:]
+            if child in parents:
+                continue
+            if len(parents) >= limit:
+                limited = True
+                continue
+            parents[child] = offsets, lane
+            pending.append(child)
+    return None, "state_limit" if limited else "unreachable", len(parents)
+
+
 def _merge_tree_schedule(
-    graph: Graph, state: SimulationState, target: dict[str, list[str]],
+    graph: Graph, state: SimulationState, target: dict[str, list[str]], state_limit: int,
 ) -> dict[str, Any] | None:
     if len(target) != 1 or state.program is not None or graph.service_instances:
         return None
@@ -86,13 +116,18 @@ def _merge_tree_schedule(
         return unreachable
     leaves = []
     ambiguous = False
+    prefix_states = 0
     for word in expected:
         candidates = [name for name, words in inputs.items()
                       if offsets[name] < len(words) and words[offsets[name]] == word]
         if not candidates:
-            # Equal heads may need a different assignment. Leave the initial
-            # state untouched so the general schedule search can decide it.
-            return None if ambiguous else unreachable
+            if not ambiguous:
+                return unreachable
+            assignment, status, prefix_states = _assign_equal_heads(inputs, expected, state_limit)
+            if assignment is None:
+                return {"status": status, "strategy": "merge_tree_prefixes", "states": prefix_states}
+            leaves = assignment
+            break
         ambiguous |= len(candidates) > 1
         leaf = candidates[0]
         leaves.append(leaf)
@@ -106,7 +141,8 @@ def _merge_tree_schedule(
             firings.append(node.id)
     if not _is_quiesced(graph, state) or [json.dumps(token.value) for token in state.outputs[port]] != expected:
         raise RuntimeError("serial merge tree replay disagrees with the observed trace")
-    return {"status": "witness", "strategy": "serial_merge_tree", "states": len(firings) + 1, "firings": firings}
+    return {"status": "witness", "strategy": "merge_tree_prefixes" if prefix_states else "serial_merge_tree",
+            "states": prefix_states or len(firings) + 1, "firings": firings}
 
 
 def find_merge_schedule(
@@ -121,7 +157,7 @@ def find_merge_schedule(
         return {"status": "unreachable", "states": 0}
     # Comparing JSON words also normalizes tuple payloads into their port encoding.
     target = {port: [json.dumps(word) for word in words] for port, words in outputs.items()}
-    tree = _merge_tree_schedule(graph, initial, target)
+    tree = _merge_tree_schedule(graph, initial, target, state_limit)
     if tree is not None:
         return tree
     initial_key = _state_key(initial)

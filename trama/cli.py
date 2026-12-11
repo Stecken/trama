@@ -26,6 +26,7 @@ from .parser import parse_program
 from .rtl_simbench import emit_testbench
 from .simulator import simulate_tnet
 from .source_parser import parse_source_program
+from .stream_backends import emit_act_chp, emit_sync_stream
 from .source_types import source_report, typecheck_source_program, write_source_report_json
 from .synthesis import (
     run_synthesis_validation,
@@ -34,6 +35,7 @@ from .synthesis import (
 )
 from .synchronous_baseline import evaluate_synchronous_baseline, emit_synchronous_fpga_wrapper, emit_synchronous_testcpu_rtl, emit_synchronous_testcpu_tb, emit_synchronous_yosys_script, write_synchronous_baseline_json
 from .testcpu_rtl import emit_testcpu_program_testbench, emit_testcpu_request_testbench
+from .testcpu_order_proof import prove as prove_commit_window
 from .token_accounting import token_accounting_for_graph, write_token_accounting_json
 from .traceability import build_traceability_matrix, write_traceability_matrix
 from .toolchain import discover_toolchain, render_toolchain_summary, write_toolchain_report
@@ -96,6 +98,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--activity", action="store_true", help="Compute activity metrics from traced TNet simulation")
     parser.add_argument("--energy", action="store_true", help="Estimate abstract energy units from activity metrics")
     parser.add_argument("--sync-baseline", action="store_true", help="Emit a synchronous TestCPU reference baseline")
+    parser.add_argument("--sync-rtl", action="store_true", help="Also emit a clocked ready/valid unsigned stream pipeline")
+    parser.add_argument("--act-chp", action="store_true", help="Also emit an experimental ACT CHP unsigned stream pipeline")
+    parser.add_argument("--prove-commit-order", action="store_true", help="Run the inductive executable TestCPU commit-window proof")
     parser.add_argument("--energy-model", help="Path to a JSON file overriding default abstract energy weights")
     parser.add_argument("--vcd", help="Optional VCD file to parse for basic signal toggle activity")
     parser.add_argument("--trace", action="store_true", help="Include abstract simulation trace entries")
@@ -135,6 +140,25 @@ def main(argv: list[str] | None = None) -> int:
     else:
         program = parse_program(source, filename=str(source_path))
     graph = lower_program(program, entry=args.entry)
+    commit_proof = None
+    if args.prove_commit_order:
+        if not any(n.kind == "Commit" and n.metadata.get("demonstrator") == "TestCPU" for n in graph.nodes):
+            print("--prove-commit-order requires a TestCPU commit window")
+            return 1
+        try:
+            commit_proof = prove_commit_window()
+        except (ValueError, OSError) as exc:
+            commit_proof = {"status": "failed", "failure": str(exc)}
+    sync_rtl = None
+    act_chp = None
+    try:
+        if args.sync_rtl:
+            sync_rtl = emit_sync_stream(graph)
+        if args.act_chp:
+            act_chp = emit_act_chp(graph)
+    except ValueError as exc:
+        print(str(exc))
+        return 1
     if source_result is not None:
         source_result["lowering_status"] = "passed"
     report = analyze_graph(graph)
@@ -189,6 +213,12 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    if sync_rtl is not None:
+        (out_dir / "sync_top.sv").write_text(sync_rtl, encoding="utf-8")
+    if act_chp is not None:
+        (out_dir / "stream.act").write_text(act_chp, encoding="utf-8")
+    if commit_proof is not None:
+        (out_dir / "commit_order_proof.json").write_text(json.dumps(commit_proof, indent=2) + "\n", encoding="utf-8")
     (out_dir / "tnet.json").write_text(emit_json(graph), encoding="utf-8")
     (out_dir / "graph.dot").write_text(emit_dot(graph), encoding="utf-8")
     (out_dir / "top.sv").write_text(emit_systemverilog(graph), encoding="utf-8")
@@ -349,8 +379,12 @@ def main(argv: list[str] | None = None) -> int:
         emit_sva(graph),
         simulation.to_dict() if simulation is not None else None,
         formal_result,
+        commit_proof=commit_proof,
     )
     write_traceability_matrix(out_dir / "traceability.json", traceability)
+    if commit_proof is not None and commit_proof["status"] != "passed":
+        print(f"TestCPU commit proof failed: {commit_proof.get('failure', commit_proof)}")
+        return 1
 
     print(f"compiled {graph.name} -> {out_dir}")
     print(f"nodes: {len(graph.nodes)}, channels: {len(graph.channels)}")

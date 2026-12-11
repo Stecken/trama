@@ -1,0 +1,7 @@
+fn advance(x: UInt<8>) -> UInt<8> pure { (x + 13) ^ 165 }
+fn scalar_composition(input: Stream<UInt<8>>) -> Stream<UInt<8>> {
+  input |> map(advance)
+        |> filter(fn x => x < 193)
+        |> map(fn x => x * 3 + 1)
+        |> filter(fn x => x != 0)
+}

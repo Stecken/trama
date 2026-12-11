@@ -176,7 +176,7 @@ def _convert_function(function: FunctionDef, filename: str) -> FunctionDecl:
 
 def _parse_binary(raw: str, filename: str) -> BinaryOp | None:
     for op in ("!=", "==", ">=", "<=", "&&", "||", "+", "-", "*", "&", "|", ">", "<"):
-        parts = split_top_level(raw, op)
+        parts = split_top_level(raw, op, type_arguments=False)
         if len(parts) == 2 and all(part.strip() for part in parts):
             return BinaryOp(
                 raw=raw,

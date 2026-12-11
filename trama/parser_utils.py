@@ -31,7 +31,7 @@ def find_matching(source: str, start: int, opener: str, closer: str) -> int:
     raise ParseError(f"unclosed {opener!r} starting at offset {start}")
 
 
-def split_top_level(text: str, delimiter: str) -> list[str]:
+def split_top_level(text: str, delimiter: str, *, type_arguments: bool = True) -> list[str]:
     parts: list[str] = []
     start = 0
     paren = brace = bracket = angle = 0
@@ -51,7 +51,7 @@ def split_top_level(text: str, delimiter: str) -> list[str]:
             bracket += 1
         elif char == "]":
             bracket -= 1
-        elif char == "<":
+        elif type_arguments and char == "<":
             angle += 1
         elif char == ">" and angle > 0:
             angle -= 1
@@ -74,7 +74,7 @@ def split_top_level(text: str, delimiter: str) -> list[str]:
 
 
 def split_pipeline(text: str) -> list[str]:
-    return split_top_level(text, "|>")
+    return split_top_level(text, "|>", type_arguments=False)
 
 
 def parse_call(expr: str) -> tuple[str, list[str]] | None:
@@ -84,5 +84,5 @@ def parse_call(expr: str) -> tuple[str, list[str]] | None:
         return None
     name = match.group(1)
     args_text = match.group(2)
-    return name, split_top_level(args_text, ",")
+    return name, split_top_level(args_text, ",", type_arguments=False)
 

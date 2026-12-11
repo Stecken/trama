@@ -1,0 +1,6 @@
+fn unbalanced_zip(input: Stream<UInt<8>>) -> Stream<(UInt<8>, UInt<8>)> {
+  let (left, right) = fork(input)
+  let kept = left |> filter(fn x => x != 0)
+  let queued = right |> buffer(depth = 2)
+  zip(kept, queued)
+}

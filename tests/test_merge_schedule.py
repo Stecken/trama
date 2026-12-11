@@ -55,8 +55,13 @@ class MergeScheduleTests(unittest.TestCase):
             }"""), entry="trial")
         fixture = {"a": [1, 3], "b": [1, 2]}
         output = {"output": [1, 2, 1, 3]}
-        self.assertEqual(find_merge_schedule(graph, fixture, output)["status"], "witness")
+        witness = find_merge_schedule(graph, fixture, output)
+        self.assertEqual(witness["status"], "witness")
+        self.assertEqual(witness["strategy"], "merge_tree_prefixes")
         self.assertEqual(find_merge_schedule(graph, fixture, output, state_limit=1)["status"], "state_limit")
+        impossible = find_merge_schedule(graph, fixture, {"output": [1, 2, 3, 1]})
+        self.assertEqual(impossible["status"], "unreachable")
+        self.assertEqual(impossible["strategy"], "merge_tree_prefixes")
 
     def test_merged_counter_checks_responses_and_state_in_the_same_schedule(self):
         graph = lower_program(parse_program("""

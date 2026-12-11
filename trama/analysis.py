@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Set
 from .effects import EffectsReport, analyze_effects_and_services
 from .linearity import LinearityReport, analyze_linear_stream_usage
 from .model import Graph
+from .progress import join_rate_contracts
 from .obligations import ObligationCoverage, list_obligations_for_node, validate_obligation_coverage
 from .semantics import semantics_for_node
 
@@ -13,6 +14,7 @@ from .semantics import semantics_for_node
 @dataclass
 class AnalysisReport:
     cycles: List[List[str]] = field(default_factory=list)
+    join_rates: list[dict] = field(default_factory=list)
     capacity_errors: List[str] = field(default_factory=list)
     arbitration_points: List[str] = field(default_factory=list)
     formal_properties: List[str] = field(default_factory=list)
@@ -37,6 +39,8 @@ class AnalysisReport:
     def structural_deadlock_status(self) -> str:
         if self.cycles:
             return "requires proof or explicit buffering"
+        if any(join["status"] != "equal_by_construction" for join in self.join_rates):
+            return "acyclic; join input balance requires a progress contract"
         return "passed"
 
     @property
@@ -56,6 +60,7 @@ def analyze_graph(graph: Graph) -> AnalysisReport:
             )
 
     report.cycles = _find_cycles(graph)
+    report.join_rates = join_rate_contracts(graph)
     report.linearity = analyze_linear_stream_usage(graph)
     report.effects = analyze_effects_and_services(graph)
     report.obligation_coverage = validate_obligation_coverage(graph)
@@ -89,7 +94,7 @@ def analyze_graph(graph: Graph) -> AnalysisReport:
         report.notes.append("deterministic graph: no explicit arbitration points")
 
     if not report.cycles:
-        report.notes.append("acyclic graph: no feedback progress proof required")
+        report.notes.append("the cycle scan checks topology; complete progress also depends on token rates and the environment")
 
     return report
 

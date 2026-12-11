@@ -149,7 +149,7 @@ def collect_tnet_rtl_refinement(
         "program_core_refinement": {
             "status": "passed" if program_proof_complete else "incomplete",
             "claim": "inductive_architectural_refinement_of_the_program_driven_rtl",
-            "scope": "packed programs of 0 through 255 instructions; PC, redirect count, done, all registers and both memories",
+            "scope": "packed programs of 0 through 256 instructions, including architectural PC 256, redirect count, done, all registers and both memories",
             "proof": str(program_pass_path),
             "mixed_sequence_cover": str(program_cover_path),
             "mixed_sequence_vcd": str(program_trace_path),

@@ -71,6 +71,23 @@ def workloads(rng: random.Random):
             f"  input |> window(size={size})\n}}\n"
         ), {"input": words()}
 
+    for policy in ("Fair", "PriorityLeft", "PriorityRight"):
+        yield f"fork_merge_{policy}", (
+            "fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> {\n"
+            "  let (a, b) = fork(input)\n"
+            f"  merge(a, b, policy={policy})\n}}\n"
+        ), {"input": [5, 1, 255, 0, 5]}
+        yield f"independent_merge_{policy}", (
+            "fn trial(a: Stream<UInt<8>>, b: Stream<UInt<8>>) -> Stream<UInt<8>> {\n"
+            f"  merge(a, b, policy={policy})\n}}\n"
+        ), {"a": [1, 2, 3], "b": [128, 129, 130]}
+
+    yield "chained_merge", (
+        "fn trial(a: Stream<UInt<8>>, b: Stream<UInt<8>>, c: Stream<UInt<8>>) -> Stream<UInt<8>> {\n"
+        "  let ab = merge(a, b, policy=Fair)\n"
+        "  merge(ab, c, policy=PriorityRight)\n}\n"
+    ), {"a": [1, 2], "b": [3, 4], "c": [5, 6]}
+
     yield "counter_effect", (
         "fn trial(input: Stream<UInt<32>>, count: Counter) -> Stream<UInt<32>> {\n"
         "  input |> map_effect(fn x => count.inc(x)) |> buffer(depth=2)\n}\n"

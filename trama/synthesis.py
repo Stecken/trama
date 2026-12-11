@@ -9,7 +9,7 @@ from typing import Any
 from . import __version__
 from .hdl_sim import (
     HDL_SIM_TIMEOUT_SECONDS,
-    compare_observables,
+    compare_fixture_trace,
     discover_hdl_simulator,
     normalize_hdl_observables,
     normalize_tnet_observables,
@@ -48,6 +48,7 @@ def run_synthesis_validation(
     require_post_synth_sim: bool = False,
     eda_backend: str | None = None,
     testbench_error: str | None = None,
+    fixture: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     asic_dir = out_dir / "asic"
     synth_dir = asic_dir / "synth"
@@ -168,6 +169,7 @@ def run_synthesis_validation(
             netlist_path=netlist if netlist.exists() else None,
             eda_backend=eda_backend,
             testbench_error=testbench_error,
+            fixture=fixture,
         )
 
     return result
@@ -221,6 +223,7 @@ def run_post_synth_equivalence(
     netlist_path: Path | None,
     eda_backend: str | None = None,
     testbench_error: str | None = None,
+    fixture: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if netlist_path is None or not netlist_path.exists():
         return post_synth_equivalence_skipped(
@@ -270,7 +273,7 @@ def run_post_synth_equivalence(
     run_result: dict[str, Any] | None = None
     raw_hdl: dict[str, Any] | None = None
     hdl_observables: dict[str, Any] = {}
-    differences: list[dict[str, Any]] = []
+    comparison: dict[str, Any] = {"differences": []}
     match = False
     status = "failed"
     reason = "post-synthesis HDL compile failed"
@@ -292,10 +295,12 @@ def run_post_synth_equivalence(
             hdl_observables = normalize_hdl_observables(raw_hdl)
             run_ok = raw_hdl is not None and run_result["returncode"] == 0
             tnet_observables = normalize_tnet_observables(simulation)
-            differences = compare_observables(tnet_observables, hdl_observables)
-            match = not differences and run_ok
-            status = "post_synth_sim_passed" if match else "failed"
-            reason = "" if match else "post-synthesis observable mismatch or simulation failure"
+            reason = "post-synthesis simulation did not yield a complete trace"
+            if run_ok:
+                comparison = compare_fixture_trace(graph, fixture, tnet_observables, hdl_observables)
+                match = comparison["match"]
+                status = "skipped" if match is None else ("post_synth_sim_passed" if match else "failed")
+                reason = comparison.get("reason", "" if match else "post-synthesis observable mismatch")
         if run_result.get("timed_out"):
             reason = "post-synthesis simulation exceeded the wall-clock limit"
 
@@ -314,7 +319,7 @@ def run_post_synth_equivalence(
         "run": run_result,
         "match": match,
         "observables": hdl_observables,
-        "differences": differences,
+        **comparison,
         "limitations": SYNTHESIS_LIMITATIONS,
         "metadata": runtime_metadata(eda_backend, include_tools=False),
     }

@@ -8,5 +8,13 @@ module testcpu_pair_clock(
 );
   reg step_clk = 0;
   always @($global_clock) step_clk <= !step_clk;
+`ifdef TRAMA_GATED_PAIR
+  // The gated-clock interface requires reset to settle before a rising
+  // source edge. A reset change coincident with issue has no ordered edge.
+  reg sampled_reset_n = 0;
+  always @(negedge step_clk) sampled_reset_n <= reset_n;
+  testcpu_program_formal check_core(.reset_n(sampled_reset_n), .*);
+`else
   testcpu_program_formal check_core(.*);
+`endif
 endmodule

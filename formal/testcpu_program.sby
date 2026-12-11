@@ -1,17 +1,21 @@
 [tasks]
 prove request proof
 cover request trace
-sync_prove synchronous proof
-sync_cover synchronous trace
+sync_prove synchronous paired pair_proof proof
+sync_cover synchronous paired pair_cover trace
+gated_prove gated paired pair_proof proof
+gated_cover gated paired pair_cover trace
+gated_reset_collision collision paired trace
 
 [options]
 proof: mode prove
 prove: depth 3
-sync_prove: depth 6
+pair_proof: depth 6
 trace: mode cover
 cover: depth 8
-sync_cover: depth 18
-synchronous: multiclock on
+pair_cover: depth 18
+collision: depth 8
+paired: multiclock on
 
 [engines]
 smtbmc boolector
@@ -19,10 +23,14 @@ smtbmc boolector
 [script]
 plugin -i slang
 request: read_slang --top testcpu_program_formal testcpu_alu.sv testcpu_step.sv testcpu_memory.sv testcpu_arch_state.sv testcpu_control.sv testcpu_program_core.sv testcpu_program_formal.sv
-synchronous: read_slang -DTRAMA_SYNC_PAIR_PROOF --top testcpu_program_formal testcpu_alu.sv testcpu_step.sv testcpu_memory.sv testcpu_arch_state.sv testcpu_control.sv testcpu_program_core.sv testcpu_program_pair.sv testcpu_program_formal.sv
+synchronous: read_slang -DTRAMA_PAIR_PROOF --top testcpu_program_formal testcpu_alu.sv testcpu_step.sv testcpu_memory.sv testcpu_arch_state.sv testcpu_control.sv testcpu_program_core.sv testcpu_program_pair.sv testcpu_program_formal.sv
+gated: read_slang -DTRAMA_PAIR_PROOF -DTRAMA_GATED_PAIR --top testcpu_program_formal testcpu_alu.sv testcpu_step.sv testcpu_memory.sv testcpu_arch_state.sv testcpu_control.sv testcpu_program_core.sv testcpu_program_pair.sv testcpu_program_formal.sv
+collision: read_slang -DTRAMA_PAIR_PROOF -DTRAMA_GATED_PAIR -DTRAMA_RESET_COLLISION --top testcpu_program_formal testcpu_alu.sv testcpu_step.sv testcpu_memory.sv testcpu_arch_state.sv testcpu_control.sv testcpu_program_core.sv testcpu_program_pair.sv testcpu_program_formal.sv
 request: prep -top testcpu_program_formal
 synchronous: read -formal -sv testcpu_pair_clock.sv
-synchronous: prep -top testcpu_pair_clock -flatten
+collision: read -formal -sv testcpu_pair_clock.sv
+gated: read -formal -sv -DTRAMA_GATED_PAIR testcpu_pair_clock.sv
+paired: prep -top testcpu_pair_clock -flatten
 
 [files]
 trama/rtl/testcpu_alu.sv

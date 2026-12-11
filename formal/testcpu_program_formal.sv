@@ -14,8 +14,15 @@ module testcpu_program_formal(
   wire done;
   wire [7:0] pc;
   wire [15:0] redirects;
-`ifdef TRAMA_SYNC_PAIR_PROOF
-  testcpu_program_pair #(.REQUEST_EDGE(0)) dut(
+`ifdef TRAMA_PAIR_PROOF
+`ifdef TRAMA_GATED_PAIR
+  localparam REQUEST_EDGE = 1;
+  `define PROGRAM_STATE dut.request_core.core
+`else
+  localparam REQUEST_EDGE = 0;
+  `define PROGRAM_STATE dut.synchronous_core
+`endif
+  testcpu_program_pair #(.REQUEST_EDGE(REQUEST_EDGE)) dut(
     .clk(step_clk), .reset_n(reset_n), .issue_enable(issue_enable), .program_length(program_length),
     .program_write_clock(step_clk), .program_write_enable(program_write_enable),
     .program_write_address(program_write_address), .program_write_data(program_write_data),
@@ -27,7 +34,6 @@ module testcpu_program_formal(
     if (!reset_n) issued <= 1'b0;
     else issued <= issue_enable;
   end
-  `define PROGRAM_STATE dut.synchronous_core
 `else
   testcpu_program_core dut(
     .reset_n(reset_n), .step_req(step_clk), .program_length(program_length),
@@ -117,11 +123,16 @@ module testcpu_program_formal(
       assert(`PROGRAM_STATE.pc == reference_pc);
       assert(pc == reference_pc[7:0]);
       assert(redirects == reference_redirects);
+`ifdef TRAMA_RESET_COLLISION
+      cover($past(store && observed_data_word == word_address) && data_cell != $past(next_data_cell));
+`else
       assert(data_cell == $past(next_data_cell));
+`endif
       assert(instruction_cell == $past(next_instruction_cell));
     end
   end
 
+`ifndef TRAMA_RESET_COLLISION
   // Write and reload nonzero data. The branch uses the loaded register to
   // skip an in-range store, and the request after halt also sees a store.
   wire [58:0] wrong_path_instruction = `PROGRAM_STATE.imem[fallthrough[7:0]];
@@ -137,10 +148,11 @@ module testcpu_program_formal(
           $past(word_address, 3) == $past(word_address, 4) && $past(store && b != 0, 4));
     cover(past_valid && reset_n && done && program_length == 9'd256 && `PROGRAM_STATE.pc == 9'd256 &&
           $past(issued && active && reference_pc == 9'd255 && !take_target));
-`ifdef TRAMA_SYNC_PAIR_PROOF
+`ifdef TRAMA_PAIR_PROOF
     cover((&valid_history) && issued && active && $past(!issued && active) &&
           $past(issued && store, 2) && $past(b != 0, 2));
 `endif
   end
+`endif
 `undef PROGRAM_STATE
 endmodule

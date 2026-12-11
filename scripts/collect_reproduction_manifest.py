@@ -31,6 +31,10 @@ ARTIFACTS = (
     "build/testcpu_program_ecp5/core.sdf",
     "build/testcpu_program_ecp5/gate_equivalence.vcd",
     "build/testcpu_program_ecp5/gate_equivalence.log",
+    "build/program_pair_ecp5/report.json",
+    "build/program_pair_ecp5/comparison.log",
+    *(f"build/program_pair_ecp5/{variant}/{name}" for variant in ("request", "baseline")
+      for name in ("core.config", "route.json")),
     "build/testcpu_synth/asic/reports/synthesis.json",
     "build/testcpu_synth/asic/constraints/async_constraints.json",
     "build/testcpu_formal/formal.json",

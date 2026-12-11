@@ -141,6 +141,8 @@ run_step "TestCPU programmable FPGA fit measurement" python3 scripts/check_testc
 
 run_step "TestCPU programmable ECP5 route and mapped equivalence" bash scripts/run_testcpu_program_ecp5.sh
 
+run_step "Matched programmable ECP5 cores" bash scripts/run_program_pair_ecp5.sh
+
 run_step "TestCPU request-stream HDL equivalence" \
   python3 -m trama examples/testcpu.trama \
     --simulate examples/testcpu.inputs.json \

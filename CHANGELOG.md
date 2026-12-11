@@ -15,6 +15,8 @@
   image and initializes fixture memory for reference comparisons.
 - Adjacent calls can share a 32-bit counter. The RTL comparison checks the
   responses and the final counter value against a single TNet firing schedule.
+- The complete programmable request-edge CPU and a synchronous baseline run
+  the same loaded program on ECP5 cell models, with five placement seeds.
 
 - The asynchronous backend synthesizes compound arithmetic and bitwise
   expressions in unsigned `map` operators with fixed-width results.

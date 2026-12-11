@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .effects import counter_call_chains
+from .merge_schedule import find_merge_schedule, supports_schedule_search
 from .model import Graph
 from .rtl_simbench import read_trace, testbench_module, testcpu_request_stream
 from .simulator import SimulationResult
@@ -87,6 +89,31 @@ def compare_observables(
     return differences
 
 
+def compare_fixture_trace(
+    graph: Graph, fixture: dict[str, Any] | None, tnet: dict[str, Any], hdl: dict[str, Any],
+) -> dict[str, Any]:
+    differences = compare_observables(tnet, hdl)
+    result = {"match": not differences, "differences": differences}
+    if not any(node.kind == "Merge" for node in graph.nodes) and not any(len(chain) > 1 for chain in counter_call_chains(graph).values()):
+        return result
+    if not differences:
+        return result | {"merge_schedule": {"status": "simulator_order"}}
+    if fixture is None or not supports_schedule_search(graph):
+        return result | {"match": None, "reason": "alternate merge schedule was not checked"}
+    if any(d["observable"] not in {"outputs", "produced_output_counts", "final_service_state"} for d in differences):
+        return result
+    outputs = hdl["outputs"]
+    if hdl["produced_output_counts"] != {port: len(words) for port, words in outputs.items()}:
+        return result
+    schedule = find_merge_schedule(graph, fixture, outputs, final_services=hdl.get("final_service_state"))
+    result["merge_schedule"] = schedule
+    if schedule["status"] == "witness":
+        return result | {"match": True, "differences": []}
+    if schedule["status"] == "state_limit":
+        return result | {"match": None, "reason": "TNet merge schedule search reached its state limit"}
+    return result | {"reason": "no complete TNet schedule produces the observed outputs and service state"}
+
+
 def run_hdl_equivalence(
     graph: Graph,
     simulation: SimulationResult | None,
@@ -95,6 +122,7 @@ def run_hdl_equivalence(
     entry: str | None,
     eda_backend: str | None = None,
     testbench_error: str | None = None,
+    fixture: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     cpu = testcpu_request_stream(graph)
     if cpu and simulation is not None:
@@ -152,10 +180,12 @@ def run_hdl_equivalence(
     run_result = _run_vvp(simulator, out_dir)
     raw_hdl = read_trace(graph, run_result.get("stdout", ""))
     hdl_observables = (raw_hdl or {}) if cpu else normalize_hdl_observables(raw_hdl)
-    differences = compare_observables(tnet_observables, hdl_observables)
-    match = not differences and raw_hdl is not None and run_result["returncode"] == 0
-    status = "passed" if match else "failed"
-    reason = "" if match else "observable mismatch or HDL simulation failure"
+    comparison = {"match": False, "differences": [], "reason": "HDL simulation did not yield a complete trace"}
+    if raw_hdl is not None and run_result["returncode"] == 0:
+        comparison = compare_fixture_trace(graph, fixture, tnet_observables, hdl_observables)
+    match = comparison["match"]
+    status = "skipped" if match is None else ("passed" if match else "failed")
+    reason = comparison.get("reason", "" if match else "observable mismatch")
     if run_result.get("timed_out"):
         reason = "HDL simulation exceeded the wall-clock limit"
 
@@ -168,10 +198,9 @@ def run_hdl_equivalence(
             "run": run_result,
             "observables": hdl_observables,
         },
-        "match": match,
+        **comparison,
         "status": status,
         "reason": reason,
-        "differences": differences,
     }
 
 

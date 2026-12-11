@@ -96,6 +96,9 @@ run_step "bundled-data protocol proof" bash scripts/run_bundled_data_formal.sh
 run_step "elastic stage event safety and reachability" \
   sby -f --prefix build/async_elastic_stage formal/async_elastic_stage.sby
 
+run_step "stateful recurrence and output order under stalls" \
+  sby -f --prefix build/async_recurrence formal/async_recurrence.sby
+
 run_step "transactional merge policy and handshake refinement" \
   sby -f --prefix build/async_merge2_transaction formal/async_merge2_transactional.sby
 
@@ -106,6 +109,9 @@ run_step "async FIFO and handshake RTL" bash scripts/run_transactional_async_rtl
 
 run_step "generated asynchronous RTL and synthesized graph equivalence" \
   python3 scripts/check_async_graph_refinement.py
+
+run_step "generated fork and merge order and draining under all three policies" \
+  python3 scripts/check_fork_merge_formal.py
 
 run_step "TNet to request-edge RTL refinement" python3 scripts/check_tnet_rtl_refinement.py
 
@@ -137,6 +143,8 @@ run_step "TestCPU synchronous FPGA mapped and routed equivalence" \
 run_step "TestCPU programmable FPGA fit measurement" python3 scripts/check_testcpu_program_fpga.py
 
 run_step "TestCPU programmable ECP5 route and mapped equivalence" bash scripts/run_testcpu_program_ecp5.sh
+
+run_step "Matched programmable ECP5 cores" bash scripts/run_program_pair_ecp5.sh
 
 run_step "TestCPU request-stream HDL equivalence" \
   python3 -m trama examples/testcpu.trama \

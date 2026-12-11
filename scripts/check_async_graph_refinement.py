@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import json
 import random
 import sys
@@ -71,10 +72,53 @@ def workloads(rng: random.Random):
             f"  input |> window(size={size})\n}}\n"
         ), {"input": words()}
 
+    for operator in ("scan(init=250", "feedback(init=250, limit=256", "reduce(size=4"):
+        name = operator.split("(")[0]
+        yield f"compound_{name}", (
+            "fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> {\n"
+            f"  input |> {operator}, fn=fn (s, x) => ((s + x) * 3) ^ (x - s)) |> buffer(depth=2)\n}}\n"
+        ), {"input": list(range(256))}
+
+    for policy in ("Fair", "PriorityLeft", "PriorityRight"):
+        yield f"fork_merge_{policy}", (
+            "fn trial(input: Stream<UInt<8>>) -> Stream<UInt<8>> {\n"
+            "  let (a, b) = fork(input)\n"
+            f"  merge(a, b, policy={policy})\n}}\n"
+        ), {"input": [5, 1, 255, 0, 5]}
+        yield f"independent_merge_{policy}", (
+            "fn trial(a: Stream<UInt<8>>, b: Stream<UInt<8>>) -> Stream<UInt<8>> {\n"
+            f"  merge(a, b, policy={policy})\n}}\n"
+        ), {"a": [1, 2, 3], "b": [128, 129, 130]}
+
+    yield "chained_merge", (
+        "fn trial(a: Stream<UInt<8>>, b: Stream<UInt<8>>, c: Stream<UInt<8>>) -> Stream<UInt<8>> {\n"
+        "  let ab = merge(a, b, policy=Fair)\n"
+        "  merge(ab, c, policy=PriorityRight)\n}\n"
+    ), {"a": [1, 2], "b": [3, 4], "c": [5, 6]}
+
+    yield "independent_merge_tree", (
+        "fn trial(a: Stream<UInt<16>>, b: Stream<UInt<16>>, c: Stream<UInt<16>>, d: Stream<UInt<16>>) -> Stream<UInt<16>> {\n"
+        "  let ab = merge(a, b, policy=PriorityLeft) |> buffer(depth=2)\n"
+        "  let cd = merge(c, d, policy=PriorityRight)\n"
+        "  merge(ab, cd, policy=Fair)\n}\n"
+    ), {name: list(range(base, base + 64)) for name, base in zip("abcd", (0, 256, 512, 768))}
+
     yield "counter_effect", (
         "fn trial(input: Stream<UInt<32>>, count: Counter) -> Stream<UInt<32>> {\n"
         "  input |> map_effect(fn x => count.inc(x)) |> buffer(depth=2)\n}\n"
     ), {"input": [2, 0, 1, 0xFFFFFFFF], "services": {"count": {"initial": 0xFFFFFFFF}}}
+
+    yield "merged_counter", (
+        "fn trial(a: Stream<UInt<32>>, b: Stream<UInt<32>>, count: Counter) -> Stream<UInt<32>> {\n"
+        "  merge(a, b, policy=PriorityRight) |> map_effect(fn x => count.inc(x))\n}\n"
+    ), {"a": [1, 2], "b": [9, 10], "services": {"count": {"initial": 0xFFFFFFFF}}}
+
+    for calls in (2, 3, 33):
+        increments = " |> map_effect(fn x => count.inc(x))" * calls
+        yield f"chained_counter_{calls}", (
+            "fn trial(input: Stream<UInt<32>>, count: Counter) -> Stream<UInt<32>> {\n"
+            f"  input{increments}\n}}\n"
+        ), {"input": [0xFFFFFFFF, 3, 5], "services": {"count": {"initial": 17}}}
 
     yield "boolean_map", (
         "fn trial(input: Stream<UInt<8>>) -> Stream<Bool> {\n"
@@ -87,11 +131,37 @@ def workloads(rng: random.Random):
         "        |> buffer(depth=2) |> map(fn x => x * x + 1)\n}\n"
     ), {"input": list(range(256))}
 
+    yield "named_scalar_maps", (
+        "fn adjust(word: UInt<8>) -> UInt<8> pure { (word * 3 + 1) ^ 128 }\n"
+        "fn high(word: UInt<8>) -> Bool pure { word >= 128 }\n"
+        "fn trial(input: Stream<UInt<8>>) -> Stream<Bool> {\n"
+        "  input |> map(adjust) |> buffer(depth=2) |> map(high)\n}\n"
+    ), {"input": list(range(256))}
+
+    yield "modular_predicates", (
+        "fn wraps(x: UInt<8>) -> Bool pure { x + 25 < x }\n"
+        "fn selected(x: UInt<8>) -> Bool pure { (x & 3) != ((x + 4) & 1) }\n"
+        "fn trial(input: Stream<UInt<8>>) -> Stream<Bool> {\n"
+        "  let (yes, no) = route(input, wraps)\n"
+        "  drop(no)\n"
+        "  yes |> filter(selected) |> map(fn x => (x + 1) * 3 < (x ^ 128))\n}\n"
+    ), {"input": list(range(256))}
+
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Compare generated RTL and Yosys netlists with TNet")
+    parser.add_argument("--case", action="append", help="run this named workload (repeatable)")
+    parser.add_argument("--output", type=Path, default=ROOT)
+    args = parser.parse_args()
+    cases = list(workloads(random.Random(SEED)))
+    if args.case:
+        missing = set(args.case) - {name for name, _, _ in cases}
+        if missing:
+            parser.error(f"unknown cases: {', '.join(sorted(missing))}")
+        cases = [case for case in cases if case[0] in args.case]
     results = []
-    for name, source, fixture in workloads(random.Random(SEED)):
-        directory = ROOT / name
+    for name, source, fixture in cases:
+        directory = args.output / name
         directory.mkdir(parents=True, exist_ok=True)
         source_path, fixture_path = directory / "trial.trama", directory / "inputs.json"
         source_path.write_text(source, encoding="utf-8")
@@ -102,7 +172,7 @@ def main() -> int:
         ])
         results.append({"case": name, "passed": status == 0, "artifacts": str(directory)})
     report = {"seed": SEED, "passed": all(case["passed"] for case in results), "cases": results}
-    path = ROOT / "report.json"
+    path = args.output / "report.json"
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"Async graph RTL and netlist comparison -> {path}")
     return 0 if report["passed"] else 1

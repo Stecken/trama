@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from trama.evaluation_comparison import build_testcpu_comparison, write_testcpu_comparison
+from trama.evaluation_comparison import build_testcpu_comparison, matched_programmable_results, write_testcpu_comparison
 
 
 class EvaluationComparisonTests(unittest.TestCase):
@@ -32,6 +32,34 @@ class EvaluationComparisonTests(unittest.TestCase):
             json_path, markdown_path = write_testcpu_comparison(Path(tmp))
             self.assertTrue(json_path.exists())
             self.assertIn("Claim boundary", markdown_path.read_text(encoding="utf-8"))
+
+    def test_physical_ratios_require_two_matching_validated_capture_windows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp)
+            sample = {"status": "estimated", "instructions": 9, "elapsed_ns": 450, "energy_pj_per_instruction": 10}
+            power = {"request": sample, "baseline": sample | {"energy_pj_per_instruction": 20}}
+            pair = {"routed_simulation": {"passed": True, "profiles": {"dense": {
+                        "retirements": 9, "cycles": 9, "period_ns": 50}}},
+                    "power": {"dense": power}}
+            evidence = {"matched_program_pair": pair, "layouts": {f"program_{v}": {"status": "routed", "platform": "nangate45"}
+                                                                  for v in ("request", "baseline")}}
+            path = build / "openroad/evidence.json"
+            self._write(path, evidence)
+            self.assertEqual(matched_programmable_results(build)["profiles"]["dense"]["energy_ratio_request_over_baseline"], 0.5)
+            power["baseline"]["elapsed_ns"] = 500
+            self._write(path, evidence)
+            self.assertEqual(matched_programmable_results(build)["profiles"], {})
+
+            intervals = [50] * 257 + [650] * 3
+            run = {"retirements": 260, "period_ns": 50, "cycles": sum(intervals) // 50,
+                   "retirement_latency_ns": {"intervals": intervals}}
+            pair["retirement_latency"] = {"passed": True, "fixture": "testcpu_latency.inputs.json",
+                                          "profiles": {"burst": run}}
+            self._write(path, evidence)
+            self.assertEqual(matched_programmable_results(build)["retirement_latency"]["burst"]["p99_ns"], 650)
+            intervals.pop()
+            self._write(path, evidence)
+            self.assertEqual(matched_programmable_results(build)["retirement_latency"], {})
 
     @staticmethod
     def _write(path: Path, value: dict[str, object]) -> None:

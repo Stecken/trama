@@ -59,7 +59,18 @@ module async_merge2_transactional #(
   end
 
   assign out_data = grant[1] ? in1_data : in0_data;
+`ifdef TRAMA_NANGATE45_MERGE_DELAY
+  // This Nangate45 implementation delays the public offer while the selected
+  // data settles. The extracted skew sweep checks this specific mapping.
+  wire [24:0] request_path;
+  assign request_path[0] = |(grant & requests);
+  for (genvar i=0; i<24; i=i+1) begin : offer_delay
+    (* keep, dont_touch *) INV_X1 phase_delay (.A(request_path[i]), .ZN(request_path[i+1]));
+  end
+  assign out_req = request_path[24];
+`else
   assign out_req = |(grant & requests);
+`endif
   assign in0_ack = grant[0] && out_ack;
   assign in1_ack = grant[1] && out_ack;
 endmodule

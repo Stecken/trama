@@ -111,8 +111,6 @@ def emit_testbench(graph: Graph, fixture: dict[str, Any] | None) -> tuple[str, s
     unsupported = [] if cpu else rtl_unsupported_nodes(graph)
     if unsupported:
         return smoke, f"fixture includes nodes without implemented RTL: {', '.join(unsupported)}"
-    if any(node.kind == "Merge" for node in graph.nodes):
-        return smoke, "fixture requires comparison over legal merge schedules"
     inputs, outputs = external_channels(graph)
     declarations, connections, drivers, flags = [], [], [], []
     words = 0

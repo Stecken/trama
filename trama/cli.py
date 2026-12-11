@@ -158,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     report.token_accounting = token_accounting_result
     report.graph_invariants = graph_invariant_result
     simulation = None
+    inputs = None
     equivalence = None
     formal_result = None
     asic_flow = None
@@ -265,6 +266,7 @@ def main(argv: list[str] | None = None) -> int:
             entry=args.entry or graph.function,
             eda_backend=args.eda_backend,
             testbench_error=testbench_error,
+            fixture=inputs,
         )
         report.hdl_equivalence = equivalence
         write_equivalence_json(out_dir / "equivalence.json", equivalence)
@@ -325,6 +327,7 @@ def main(argv: list[str] | None = None) -> int:
             require_post_synth_sim=args.require_post_synth_sim,
             eda_backend=args.eda_backend,
             testbench_error=testbench_error,
+            fixture=inputs,
         )
         report.synthesis_result = synthesis_result
         write_synthesis_json(

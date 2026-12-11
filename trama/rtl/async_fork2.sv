@@ -15,7 +15,11 @@ module async_fork2 #(
   assign out1_data = in_data;
   assign out0_req = in_req;
   assign out1_req = in_req;
+`ifdef TRAMA_FORK_EVENT_STEPS
+  always @($global_clock) begin
+`else
   always_latch begin
+`endif
     if (out0_ack && out1_ack)
       in_ack <= 1'b1;
     else if (!out0_ack && !out1_ack)

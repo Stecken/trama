@@ -18,7 +18,7 @@ netlist. The reports are `equivalence.json` and
 `asic/reports/post_synth_equivalence.json` in the output directory.
 
 For the supported deterministic graphs, the checker compares each output
-stream and its token count. The supported single-client Counter also reports
+stream and its token count. Each supported Counter also reports
 its service state. The TestCPU request-stream harness compares acknowledgments,
 all 32 registers, and all 256 aligned data words. Program-driven control flow
 has a separate retirement comparison.

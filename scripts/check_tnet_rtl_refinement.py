@@ -23,7 +23,11 @@ def main() -> int:
     print(f"TNet/RTL refinement: {result['status']} -> {args.output}")
     pipeline = result["pipeline_rtl_refinement"]
     print(f"TNet/RTL retirement comparison: {pipeline['status']}")
-    return 0 if result["status"] == "passed_bounded_compositional" and pipeline["status"] == "passed" else 1
+    core = result["program_core_refinement"]
+    wrappers = {name: row["status"] for name, row in core["issue_wrappers"].items()}
+    print(f"Programmable core: {core['status']}, issue wrappers: {wrappers}")
+    return 0 if (result["status"] == "passed_bounded_compositional" and pipeline["status"] == "passed"
+                 and core["status"] == "passed" and all(status == "passed" for status in wrappers.values())) else 1
 
 
 if __name__ == "__main__":

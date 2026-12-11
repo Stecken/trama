@@ -46,6 +46,40 @@ def add_paths(models: str, sdf: str) -> str:
     return "`timescale 1ns/1ps\n" + result
 
 
+def simple_instance_names(netlist: str, sdf: str) -> tuple[str, str]:
+    # Icarus resolves SDF interconnect endpoints by hierarchical name. Give
+    # escaped generate-block cell instances simple names in both artifacts.
+    cells = {}
+
+    def rename(match: re.Match[str]) -> str:
+        new = f"trama_sdf_cell_{len(cells)}"
+        old = match[2]
+        if new in netlist or old in cells:
+            raise ValueError(f"ambiguous cell alias {old}")
+        cells[old] = new
+        return f"{match[1]}{new} ("
+
+    netlist = re.sub(r"(?m)^(\s*\w+\s+)\\(\S+)\s+\(", rename, netlist)
+    for old, new in cells.items():
+        escaped = "".join(c if c.isalnum() or c == "_" else "\\" + c for c in old)
+        if sdf.count(f"(INSTANCE {escaped})") != 1:
+            raise ValueError(f"missing or repeated SDF cell {old}")
+        sdf = re.sub(r"(?<=[ (])" + re.escape(escaped) + r"(?=[/) ])", new, sdf)
+    return netlist, sdf
+
+
+def prepare_routed_models(work: Path, design: str) -> tuple[Path, str]:
+    directory = work / "measurements" / design
+    raw_sdf = (directory / "routed.sdf").read_text(encoding="utf-8")
+    source = work / "results/nangate45" / design / "base/6_final.v"
+    netlist, sdf = simple_instance_names(source.read_text(encoding="utf-8"), raw_sdf)
+    (directory / "annotated.sdf").write_bytes(sdf.encode("ascii"))
+    (directory / "cells.v").write_text(netlist, encoding="utf-8")
+    models = (work / "nangate_models.v").read_text(encoding="utf-8")
+    (directory / "model_paths.v").write_text(add_paths(models, sdf), encoding="utf-8")
+    return directory, sdf
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("models", type=Path)

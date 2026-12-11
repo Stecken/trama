@@ -159,6 +159,10 @@ Expected headline results for the current artifact:
   assertions while obligations are outside the generated harness. Separate
   [inductive proofs](FORMAL_COMPLETENESS_PLAN.md) cover the stated TestCPU and
   asynchronous backend scopes.
-- Energy is a weighted activity estimate in abstract units, not a calibrated
-  joule-level power measurement.
+- The default reproduction reports weighted TNet activity in abstract units.
+  The separate [programmable ASIC experiment](tooling/OPENROAD_EDA.md#matched-programmable-asics)
+  estimates pJ per retired instruction from VCD, extracted parasitics and a
+  common Liberty library. Its separate 64-iteration workload records each
+  retirement interval under dense, sparse and burst issue. Calibration
+  against measured hardware is open.
 - The [claims matrix](CLAIMS_MATRIX.md) records the normative claim boundary.

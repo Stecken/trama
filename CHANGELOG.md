@@ -2,8 +2,35 @@
 
 ## [Unreleased]
 
-- The asynchronous backend synthesizes compound arithmetic and bitwise
-  expressions in unsigned `map` operators with fixed-width results.
+- Generated merge channels now use their declared FIFO capacities, fixing a
+  handshake deadlock when a fork drives both inputs. RTL and synthesized
+  trace comparisons can report a replayable TNet merge schedule.
+- The compiler supports named pure scalar maps. The generated direct
+  fork/merge has an exhaustive digital order and drain check for every policy.
+- The 32-bit two-slot FIFO passed layout DRC on compact Nangate45 and
+  Sky130HD floorplans and LVS on Sky130HD.
+- An ASIC set/reset option fixes premature FIFO acknowledgment in the tested
+  Nangate45 layout. Routed delay simulations cover backpressure and reset.
+- The synchronous baseline now reaches the end of a full 256-instruction
+  image and initializes fixture memory for reference comparisons.
+- Adjacent calls can share a 32-bit counter. The RTL comparison checks the
+  responses and the final counter value against a single TNet firing schedule.
+- The complete programmable request-edge CPU and a synchronous baseline run
+  the same loaded program on ECP5 cell models, with five placement seeds.
+- The synchronous program core has an ISA induction proof with arbitrary
+  issue stalls. Named and inline predicates can compare modular unsigned
+  expressions in maps, filters and routes.
+- A Nangate45 request-delay option fixes early offers in the tested merge
+  layouts. All three policies pass the extracted contention sweep and DRC.
+- The physical evaluation reports hierarchical and flat area for both
+  programmable CPUs and for a complete generated merge/counter pipeline.
+  The two routed CPUs have energy estimates across three issue profiles,
+  independent antenna checks and retirement latency distributions.
+- The asynchronous backend synthesizes compound fixed-width unsigned updates
+  for maps, scans, bounded feedback and grouped reductions. Four PDR proofs
+  verify the accumulator and output storage under backpressure.
+- Independent merge trees can replay a TNet schedule for the observed output
+  without enumerating channel states when source heads identify the words.
 - A version preparation command updates the changelog and release notes, and
   the release workflow can create the matching tag and GitHub draft.
 

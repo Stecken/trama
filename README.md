@@ -55,6 +55,7 @@ and the [OpenROAD workflow](docs/tooling/OPENROAD_EDA.md).
 | [Documentation index](docs/README.md) | Language, model, hardware backend, and tool guides |
 | [Specification](SPEC.md) | Architectural goals and semantic conventions |
 | [Asynchronous backend](docs/ASYNC_BACKEND_REFINEMENT.md) | Implemented operator cases and their verification scope |
+| [Matched programmable CPUs](docs/tooling/OPENROAD_EDA.md#matched-programmable-asics) | Routed ASIC area, timing and workload energy estimates for both issue mechanisms |
 | [Claims matrix](docs/CLAIMS_MATRIX.md) | Evidence required for correctness, timing, energy, and silicon claims |
 | [Open work](docs/PENDING_WORK.md) | Remaining implementation, proof, and measurement tasks |
 | [Changes](CHANGELOG.md) · [Releases](docs/RELEASING.md) | Version history, build artifacts, and release workflow |

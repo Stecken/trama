@@ -4,9 +4,13 @@
 `ifdef TRAMA_ELASTIC_EVENT_STEPS
 `define TRAMA_ELASTIC_LATCH always @($global_clock)
 `define TRAMA_ELASTIC_EDGE(signal) always @($global_clock)
+`define TRAMA_ELASTIC_NOR(q,a,b) always @($global_clock) q <= ~(a | b)
+`define TRAMA_ELASTIC_FEEDBACK reg
 `else
 `define TRAMA_ELASTIC_LATCH always_latch
 `define TRAMA_ELASTIC_EDGE(signal) always @(posedge signal or negedge reset_n)
+`define TRAMA_ELASTIC_NOR(q,a,b) assign q = ~(a | b)
+`define TRAMA_ELASTIC_FEEDBACK wire
 `endif
 
 module async_elastic_stage #(
@@ -58,12 +62,22 @@ module async_elastic_stage #(
 
   // Acknowledge one incoming request. The acknowledgment stays high even
   // if the consumer frees the slot before the producer lowers its request.
+`ifdef TRAMA_ASIC_SR_CONTROL
+  // Separate set/reset paths prevent a blocked request opening a data
+  // latch before its enable closes in a standard-cell implementation.
+  (* keep *) wire in_ack_set = reset_n && in_req && accept_enable && !full;
+  (* keep *) wire in_ack_clear = !reset_n || !in_req;
+  (* keep *) `TRAMA_ELASTIC_FEEDBACK in_ack_bar;
+  `TRAMA_ELASTIC_NOR(in_ack_bar, in_ack_set, in_ack);
+  `TRAMA_ELASTIC_NOR(in_ack, in_ack_clear, in_ack_bar);
+`else
   `TRAMA_ELASTIC_LATCH begin
     if (!reset_n || !in_req)
       in_ack <= 1'b0;
     else if (accept_enable && !full)
       in_ack <= 1'b1;
   end
+`endif
 
   `TRAMA_ELASTIC_EDGE(in_ack) begin
     if (!reset_n) begin
@@ -88,16 +102,26 @@ module async_elastic_stage #(
   // Return the request after the consume event has actually emptied the
   // slot. Dropping it combinationally on ack would feed a narrow ack pulse
   // back into the next stage before the ownership transition could finish.
+`ifdef TRAMA_ASIC_SR_CONTROL
+  (* keep *) wire out_req_set = reset_n && full && !out_ack;
+  (* keep *) wire out_req_clear = !reset_n || !full;
+  (* keep *) `TRAMA_ELASTIC_FEEDBACK out_req_bar;
+  `TRAMA_ELASTIC_NOR(out_req_bar, out_req_set, out_req);
+  `TRAMA_ELASTIC_NOR(out_req, out_req_clear, out_req_bar);
+`else
   `TRAMA_ELASTIC_LATCH begin
     if (!reset_n || !full)
       out_req <= 1'b0;
     else if (!out_ack)
       out_req <= 1'b1;
   end
+`endif
 endmodule
 
 `undef TRAMA_ELASTIC_LATCH
 `undef TRAMA_ELASTIC_EDGE
+`undef TRAMA_ELASTIC_NOR
+`undef TRAMA_ELASTIC_FEEDBACK
 
 module async_elastic_buffer #(
   parameter WIDTH = 32,

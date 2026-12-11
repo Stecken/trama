@@ -32,7 +32,7 @@ service Counter {
 
 `Counter.inc(delta)` consumes one delta token, updates the counter state, and produces the updated counter value.
 The unsigned 32-bit state and returned value wrap modulo `2^32`. A generated
-single-client Counter receives its initial value through a port and exposes
+Counter receives its initial value through a port and exposes
 the current value for observation. The initial value is stable through reset
 and the first accepted request.
 
@@ -70,7 +70,12 @@ Each service instance has an ordering domain:
 service:<service_id>
 ```
 
-Calls to the same `Counter` instance are ordered in accepted request order. Calls to different `Counter` instances may proceed independently. The MVP rejects multiple unordered service-call nodes targeting the same service instance because TRAMA v0.6 does not yet have an explicit service-ordering router.
+An uninterrupted chain of `map_effect(fn x => count.inc(x))` calls can use
+one counter. The emitter combines those calls into one update per input
+and returns the last response. A merge can also order several input streams
+before a counter. Independent writers to the same instance are rejected.
+Different counter instances may proceed independently. The schedule and
+arithmetic are documented in the [backend refinement](ASYNC_BACKEND_REFINEMENT.md#consecutive-calls-to-one-counter).
 
 ## TNet Appearance
 

@@ -66,6 +66,18 @@ class RTLRefinementTests(unittest.TestCase):
             result = collect_tnet_rtl_refinement(root / "testcpu", root / "testcpu_alu_formal")
             self.assertEqual(result["program_core_refinement"]["status"], "passed")
             self.assertEqual(result["program_core_refinement"]["mixed_sequence_vcd"], str(trace))
+            self.assertEqual(result["program_core_refinement"]["issue_wrappers"]["sync"]["status"], "incomplete")
+            sync_proof = root / "testcpu_program_sync_prove"
+            sync_proof.mkdir()
+            (sync_proof / "PASS").touch()
+            sync_cover = root / "testcpu_program_sync_cover"
+            (sync_cover / "engine_0").mkdir(parents=True)
+            (sync_cover / "PASS").touch()
+            for i in range(3):
+                (sync_cover / "engine_0" / f"trace{i}.vcd").write_text("$enddefinitions $end\n")
+            result = collect_tnet_rtl_refinement(root / "testcpu", root / "testcpu_alu_formal")
+            self.assertEqual(result["program_core_refinement"]["issue_wrappers"]["sync"]["status"], "passed")
+            self.assertEqual(result["program_core_refinement"]["issue_wrappers"]["gated"]["status"], "incomplete")
 
     def test_missing_formal_evidence_is_incomplete(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
